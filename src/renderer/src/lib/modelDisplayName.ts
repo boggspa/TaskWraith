@@ -72,6 +72,8 @@ const KNOWN_MODEL_LABELS: Record<string, string> = {
   'flash-lite': 'Gemini Flash Lite',
 
   // ── Codex (GPT) ───────────────────────────────────────────
+  'gpt-6.2-astra': 'GPT-6.2-Astra',
+  'gpt-6.2-sol': 'GPT-6.2-Sol',
   'gpt-6-astra': 'GPT-6-Astra',
   'gpt-6.1-sol': 'GPT-6.1-Sol',
   'gpt-6.1-terra': 'GPT-6.1 Terra',
@@ -96,6 +98,7 @@ const KNOWN_MODEL_LABELS: Record<string, string> = {
   'claude-sonnet-5-5': 'Claude Sonnet 5.5',
   'claude-sonnet-5': 'Claude Sonnet 5',
   'preview:anthropic:claude-sonnet-5': 'Claude Sonnet 5',
+  'claude-fable-5-2': 'Claude Fable 5.2',
   'claude-fable-5-1': 'Claude Fable 5.1',
   'claude-fable-5': 'Claude Fable 5',
   'claude-fable-5-1m': 'Claude Fable 5 (1M)',

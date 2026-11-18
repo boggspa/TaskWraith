@@ -136,6 +136,9 @@ describe('TaskWraith TUI provider presentation', () => {
     expect(taskWraithModelLabel('codex', 'gpt-6-sol')).toBe('GPT-6-Sol')
     expect(taskWraithModelLabel('codex', 'gpt-6-luna')).toBe('GPT-6-Luna')
     expect(taskWraithModelLabel('codex', 'gpt-6.1-sol')).toBe('GPT-6.1-Sol')
+    // The GPT-6.2 pair (2026-11-17) needs its own rows for the same reason.
+    expect(taskWraithModelLabel('codex', 'gpt-6.2-astra')).toBe('GPT-6.2-Astra')
+    expect(taskWraithModelLabel('codex', 'gpt-6.2-sol')).toBe('GPT-6.2-Sol')
     expect(taskWraithModelLabel('claude', 'claude-sonnet-5-5')).toBe('Sonnet 5.5')
     expect(taskWraithModelLabel('kimi', 'kimi-k3')).toBe('K3 (1M)')
     expect(taskWraithModelLabel('kimi', 'kimi-k3-256k')).toBe('K3 (256K)')

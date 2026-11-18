@@ -342,6 +342,38 @@ export const BAKED_IN_RATES: Record<ProviderId, ProviderRateTable> = {
         sourceUrl: 'https://developers.openai.com/api/docs/models/gpt-5.6-luna',
         lastVerified: RATE_TABLE_VERSION
       },
+      // GPT-6.2 Astra and Sol — 2026-11-17. The pricing page publishes both
+      // tiers outright: prompts with more than 272K input tokens bill at 2x
+      // input/cache and 1.5x output for the full request. Both sit on the
+      // Fast-mode table at 2x the standard short-context rate.
+      {
+        modelId: 'gpt-6.2-astra',
+        inputUsdPerMillion: 8.0,
+        outputUsdPerMillion: 40.0,
+        cachedInputUsdPerMillion: 0.4,
+        longContextThresholdTokens: 272_000,
+        longContextInputUsdPerMillion: 16.0,
+        longContextOutputUsdPerMillion: 60.0,
+        longContextCachedInputUsdPerMillion: 0.8,
+        sourceUrl: 'https://developers.openai.com/api/docs/pricing',
+        lastVerified: RATE_TABLE_VERSION,
+        notes:
+          'Standard tier; prompts with more than 272K input tokens bill the full request at the long-context tier. Fast mode bills 2x ($16/$80) upstream; table keeps the standard tier. Codex CLI typically billed via ChatGPT subscription, not per-token.'
+      },
+      {
+        modelId: 'gpt-6.2-sol',
+        inputUsdPerMillion: 2.0,
+        outputUsdPerMillion: 10.0,
+        cachedInputUsdPerMillion: 0.1,
+        longContextThresholdTokens: 272_000,
+        longContextInputUsdPerMillion: 4.0,
+        longContextOutputUsdPerMillion: 15.0,
+        longContextCachedInputUsdPerMillion: 0.2,
+        sourceUrl: 'https://developers.openai.com/api/docs/pricing',
+        lastVerified: RATE_TABLE_VERSION,
+        notes:
+          'Standard tier; prompts with more than 272K input tokens bill the full request at the long-context tier. Fast mode bills 2x ($4/$20) upstream; table keeps the standard tier. Codex CLI typically billed via ChatGPT subscription, not per-token.'
+      },
       // GPT-6 Astra — flagship, leads the picker from 2026-09-03. Unlike the
       // 5.6 trio above, its long-context tier IS modelled: the pricing page
       // publishes the rates outright rather than leaving them as a multiplier.
@@ -496,6 +528,16 @@ export const BAKED_IN_RATES: Record<ProviderId, ProviderRateTable> = {
         sourceUrl: 'https://www.anthropic.com/pricing',
         lastVerified: RATE_TABLE_VERSION,
         notes: '1M context window at standard rates — no long-context premium published.'
+      },
+      {
+        modelId: 'claude-fable-5-2',
+        inputUsdPerMillion: 8.0,
+        outputUsdPerMillion: 40.0,
+        cachedInputUsdPerMillion: 0.2,
+        sourceUrl: 'https://platform.claude.com/docs/en/about-claude/pricing',
+        lastVerified: RATE_TABLE_VERSION,
+        notes:
+          'Current Fable release, released 2026-11-09 at $8/$40 (platform pricing page). Cache reads are $0.20/MTok (0.025x input). 1M context is the default — no -1m variant. Fast mode bills 2x ($16/$80) upstream; table keeps the standard tier.'
       },
       {
         modelId: 'claude-fable-5-1',

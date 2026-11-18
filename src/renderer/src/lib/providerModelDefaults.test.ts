@@ -97,12 +97,14 @@ describe('Codex provider model defaults', () => {
     ).toEqual(['low', 'medium', 'high', 'xhigh', 'max'])
   })
 
-  it('leads the picker with Astra, GPT-6.1 Sol and Terra, GPT-6 Sol and Luna, then the GPT-5.6 trio, with 6.1 Sol the default', () => {
+  it('leads the picker with the GPT-6.2 pair, Astra, GPT-6.1 Sol and Terra, GPT-6 Sol and Luna, then the GPT-5.6 trio, with 6.1 Sol the default', () => {
     const ids = CODEX_DEFAULT_MODELS.map((model) => model.id)
-    // Astra leads from 2026-09-03; GPT-6.1 Sol (2026-09-29), GPT-6.1 Terra
-    // (2026-10-27), then GPT-6 Sol and Luna (2026-09-22) follow it, above the
+    // The GPT-6.2 pair leads from 2026-11-17; Astra (2026-09-03), GPT-6.1 Sol
+    // and Terra then GPT-6 Sol and Luna (2026-09-22) follow it, above the
     // 5.6 trio in Sol → Terra → Luna order.
-    expect(ids.slice(0, 8)).toEqual([
+    expect(ids.slice(0, 10)).toEqual([
+      'gpt-6.2-astra',
+      'gpt-6.2-sol',
       'gpt-6-astra',
       'gpt-6.1-sol',
       'gpt-6.1-terra',
@@ -116,6 +118,26 @@ describe('Codex provider model defaults', () => {
     expect(ids.indexOf('gpt-5.6-sol')).toBeLessThan(ids.indexOf('gpt-5.5'))
     // The default must NOT follow the reorder to position 0 — it is 6.1 Sol.
     expect(CODEX_DEFAULT_MODEL).toBe('gpt-6.1-sol')
+  })
+
+  it('offers the GPT-6.2 pair with a Light default and Fast mode', () => {
+    const byId = new Map(CODEX_DEFAULT_MODELS.map((model) => [model.id, model]))
+    expect(byId.get('gpt-6.2-astra')).toMatchObject({
+      label: 'GPT-6.2-Astra',
+      defaultReasoningEffort: 'low',
+      additionalSpeedTiers: ['fast']
+    })
+    expect(
+      byId.get('gpt-6.2-astra')?.supportedReasoningEfforts?.map((o) => o.reasoningEffort)
+    ).toEqual(['low', 'medium', 'high', 'xhigh', 'max', 'ultracode'])
+    expect(byId.get('gpt-6.2-sol')).toMatchObject({
+      label: 'GPT-6.2-Sol',
+      defaultReasoningEffort: 'low',
+      additionalSpeedTiers: ['fast']
+    })
+    expect(
+      byId.get('gpt-6.2-sol')?.supportedReasoningEfforts?.map((o) => o.reasoningEffort)
+    ).toEqual(['low', 'medium', 'high', 'xhigh', 'max'])
   })
 
   it('offers Astra the full low..ultracode ladder in the pre-IPC fallback', () => {
@@ -187,6 +209,7 @@ describe('Claude provider model defaults', () => {
   it('exposes Sonnet 5 and Fable 5 as real rows while keeping Mythos out of the picker', () => {
     const ids = CLAUDE_DEFAULT_MODELS.map((model) => model.id)
     expect(ids).not.toContain('default')
+    expect(ids).toContain('claude-fable-5-2')
     expect(ids).toContain('claude-fable-5-1')
     expect(ids).toContain('claude-fable-5')
     expect(ids).not.toContain('claude-mythos-5')
@@ -213,6 +236,7 @@ describe('Claude provider model defaults', () => {
     expect(isClaudeModelId('fable')).toBe(true)
     expect(isClaudeModelId('mythos')).toBe(true)
     expect(isClaudeModelId('claude-sonnet-5')).toBe(true)
+    expect(isClaudeModelId('claude-fable-5-2')).toBe(true)
     expect(isClaudeModelId('claude-fable-5-1')).toBe(true)
     expect(isClaudeModelId('claude-fable-5')).toBe(true)
     expect(isClaudeModelId('claude-fable-5-1m')).toBe(true)
@@ -242,12 +266,14 @@ describe('Claude provider model defaults', () => {
     expect(ids).not.toContain('claude-mythos-5')
   })
 
-  it('offers Fast mode on supported Opus rows but not Fable 5', () => {
+  it('offers Fast mode on supported Opus rows and Fable 5.2, but not Fable 5 or 5.1', () => {
     const byId = new Map(CLAUDE_DEFAULT_MODELS.map((model) => [model.id, model]))
     expect(byId.get('claude-opus-5-5')?.additionalSpeedTiers).toContain('fast')
     expect(byId.get('claude-opus-5')?.additionalSpeedTiers).toContain('fast')
     expect(byId.get('claude-opus-4-8-1m')?.additionalSpeedTiers).toContain('fast')
     expect(byId.get('claude-opus-4-7-1m')?.additionalSpeedTiers).toContain('fast')
+    // Fable 5.2 (2026-11-09) is the first Fable with a paid Fast tier.
+    expect(byId.get('claude-fable-5-2')?.additionalSpeedTiers).toContain('fast')
     expect(byId.get('claude-fable-5')?.additionalSpeedTiers ?? []).not.toContain('fast')
     expect(byId.get('claude-fable-5-1')?.additionalSpeedTiers ?? []).not.toContain('fast')
     expect(byId.get('claude-sonnet-5-5')?.additionalSpeedTiers ?? []).not.toContain('fast')
@@ -304,9 +330,13 @@ describe('Claude provider model defaults', () => {
     ).toEqual(['low', 'medium', 'high', 'xhigh', 'max', 'ultracode'])
   })
 
-  it('offers Fable 5.1 as the current Fable row and relabels Fable 5 as Legacy', () => {
+  it('offers Fable 5.2 as the current Fable row and relabels Fable 5.1 as Legacy', () => {
     const byId = new Map(CLAUDE_DEFAULT_MODELS.map((model) => [model.id, model]))
-    expect(byId.get('claude-fable-5-1')).toMatchObject({ label: 'Fable 5.1' })
+    expect(byId.get('claude-fable-5-2')).toMatchObject({
+      label: 'Fable 5.2',
+      defaultReasoningEffort: 'high'
+    })
+    expect(byId.get('claude-fable-5-1')).toMatchObject({ label: 'Fable 5.1 Legacy' })
     expect(byId.get('claude-fable-5')).toMatchObject({
       label: 'Fable 5 Legacy',
       description: '1M context window — legacy Fable'
@@ -314,6 +344,7 @@ describe('Claude provider model defaults', () => {
     expect(CLAUDE_DEFAULT_MODELS.map((model) => model.id)).toEqual([
       'claude-opus-5-5',
       'claude-opus-5',
+      'claude-fable-5-2',
       'claude-fable-5-1',
       'claude-sonnet-5-5',
       'claude-sonnet-5',

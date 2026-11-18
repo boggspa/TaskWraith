@@ -291,10 +291,11 @@ const CATALOG: Readonly<Record<string, Omit<HostProviderCatalogEntry, 'providerI
       displayProvider: 'Codex',
       shortCode: 'CODEX',
       models: [
-        // GPT-6.1 Sol (2026-09-29) leads the offers on the standard Host
-        // ladder and carries the default flag, matching the Codex default
+        // GPT-6.2 Astra and Sol (2026-11-17) lead the offers; GPT-6.1 Sol
+        // (2026-09-29) keeps the default flag, matching the Codex default
         // everywhere else; GPT-6 Sol and Luna (from 2026-09-22) follow.
-        // GPT-6.1 Terra (2026-10-27) sits directly behind 6.1 Sol.
+        model('gpt-6.2-astra', 'GPT-6.2-Astra', STANDARD_REASONING),
+        model('gpt-6.2-sol', 'GPT-6.2-Sol', STANDARD_REASONING),
         model('gpt-6.1-sol', 'GPT-6.1-Sol', STANDARD_REASONING, true),
         model('gpt-6.1-terra', 'GPT-6.1 Terra'),
         model('gpt-6-sol', 'GPT-6-Sol'),
@@ -317,7 +318,8 @@ const CATALOG: Readonly<Record<string, Omit<HostProviderCatalogEntry, 'providerI
         // the default flag, matching the Claude default everywhere else.
         model('claude-opus-5-5', 'Opus 5.5', CLAUDE_REASONING, true),
         model('claude-opus-5', 'Opus 5', CLAUDE_REASONING),
-        model('claude-fable-5-1', 'Fable 5.1', CLAUDE_REASONING),
+        model('claude-fable-5-2', 'Fable 5.2', CLAUDE_REASONING),
+        model('claude-fable-5-1', 'Fable 5.1 Legacy', CLAUDE_REASONING),
         model('claude-sonnet-5-5', 'Sonnet 5.5', CLAUDE_REASONING),
         model('claude-sonnet-5', 'Sonnet 5', CLAUDE_REASONING),
         model('claude-fable-5', 'Fable 5 Legacy', CLAUDE_REASONING),

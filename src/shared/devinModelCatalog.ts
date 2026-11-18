@@ -6,7 +6,8 @@
  * (18033302), retrieved 2026-09-11 on a signed-in self-serve seat; first
  * generated from 3000.6.7 (260a97c8) on 2026-09-01; the Claude Opus 5.5 family
  * was added from 3000.11.1 (cc4e349ca55e) on 2026-09-22, and Claude Sonnet 5.5
- * from the same build on 2026-09-29. Every variant `uid` below
+ * from the same build on 2026-09-29. Claude Fable 5.2 was added from the CLI's
+ * own listing on 2026-11-17. Every variant `uid` below
  * is a `model_uid` from that output — the exact value `devin acp --model <uid>`
  * receives — and every label is the CLI's own.
  *
@@ -292,6 +293,51 @@ export const DEVIN_MODEL_CATALOG: readonly DevinModelFamily[] = [
     ],
     defaultEffort: null,
     pricing: { input: 0.5, cachedInput: 0.1, output: 2 }
+  },
+  {
+    // Listed by the Devin CLI on 2026-11-17 at Anthropic's own $8 / $0.2 /
+    // $40 rate card, with a `-fast` twin of every reasoning variant (twice
+    // the price). The speed-tier variants are omitted by the curation rule
+    // above — same model, double price.
+    id: 'claude-fable-5-2',
+    label: 'Claude Fable 5.2',
+    familySlug: 'claude-fable-5.2',
+    aliases: [],
+    vendor: 'Anthropic',
+    variants: [
+      {
+        uid: 'claude-fable-5-2-medium',
+        label: 'Claude Fable 5.2 Medium',
+        effort: 'medium',
+        pricing: { input: 8, cachedInput: 0.2, output: 40 }
+      },
+      {
+        uid: 'claude-fable-5-2-low',
+        label: 'Claude Fable 5.2 Low',
+        effort: 'low',
+        pricing: { input: 8, cachedInput: 0.2, output: 40 }
+      },
+      {
+        uid: 'claude-fable-5-2-high',
+        label: 'Claude Fable 5.2 High',
+        effort: 'high',
+        pricing: { input: 8, cachedInput: 0.2, output: 40 }
+      },
+      {
+        uid: 'claude-fable-5-2-xhigh',
+        label: 'Claude Fable 5.2 XHigh',
+        effort: 'xhigh',
+        pricing: { input: 8, cachedInput: 0.2, output: 40 }
+      },
+      {
+        uid: 'claude-fable-5-2-max',
+        label: 'Claude Fable 5.2 Max',
+        effort: 'max',
+        pricing: { input: 8, cachedInput: 0.2, output: 40 }
+      }
+    ],
+    defaultEffort: 'medium',
+    pricing: { input: 8, cachedInput: 0.2, output: 40 }
   },
   {
     id: 'claude-fable-5-1',

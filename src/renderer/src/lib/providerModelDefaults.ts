@@ -73,12 +73,47 @@ function withCuratedUltraTaskSupport<T extends CodexModelOption>(
 }
 
 const CODEX_DEFAULT_MODEL_ROWS = activeCodexModelRows([
-  // GPT-6 Astra leads the picker; GPT-6.1 Sol below it is the default.
+  // GPT-6.2 Astra and Sol (2026-11-17) lead the picker; GPT-6.1 Sol below
+  // them is still the default.
   // GA rows with OFFICIAL metadata (2026-07-09, upstream Codex catalog +
   // developers.openai.com): hyphenated display names, Sol defaults to LOW,
   // `max` on all three, top `ultra` tier (internal token 'ultracode') on
   // Sol + Terra only. This is the pre-IPC fallback list — the authoritative
   // rows come from the main process (CODEX_STATIC_MODELS + live model/list).
+  {
+    // GPT-6.2 Astra (2026-11-17): the Codex models page lists it first and
+    // leaves the starting effort to the client, so it takes the low..ultra
+    // ladder with a Light default and Fast mode from the pricing page.
+    id: 'gpt-6.2-astra',
+    label: 'GPT-6.2-Astra',
+    description: 'Our most capable model for demanding projects.',
+    supportedReasoningEfforts: [
+      { reasoningEffort: 'low' },
+      { reasoningEffort: 'medium' },
+      { reasoningEffort: 'high' },
+      { reasoningEffort: 'xhigh' },
+      { reasoningEffort: 'max' },
+      { reasoningEffort: 'ultracode' }
+    ],
+    defaultReasoningEffort: 'low',
+    additionalSpeedTiers: ['fast']
+  },
+  {
+    // GPT-6.2 Sol (2026-11-17): low..max with a Light default and Fast mode;
+    // no `ultra` documented for it yet, so ultracode waits for the live catalog.
+    id: 'gpt-6.2-sol',
+    label: 'GPT-6.2-Sol',
+    description: 'Everyday coding and editing at a lower cost.',
+    supportedReasoningEfforts: [
+      { reasoningEffort: 'low' },
+      { reasoningEffort: 'medium' },
+      { reasoningEffort: 'high' },
+      { reasoningEffort: 'xhigh' },
+      { reasoningEffort: 'max' }
+    ],
+    defaultReasoningEffort: 'low',
+    additionalSpeedTiers: ['fast']
+  },
   {
     // GPT-6 Astra (2026-09-03). Offered ahead of live discovery — the CLI
     // bundles the catalog entry but withholds the row from `model/list` while
@@ -311,8 +346,17 @@ const CLAUDE_DEFAULT_MODEL_ROWS = [
     additionalSpeedTiers: ['fast']
   },
   {
+    // Fable 5.2 (2026-11-09): High API default effort, Fast mode available.
+    id: 'claude-fable-5-2',
+    label: 'Fable 5.2',
+    description: '1M context window — adaptive thinking',
+    supportedReasoningEfforts: CLAUDE_OPUS_REASONING_EFFORTS,
+    defaultReasoningEffort: 'high',
+    additionalSpeedTiers: ['fast']
+  },
+  {
     id: 'claude-fable-5-1',
-    label: 'Fable 5.1',
+    label: 'Fable 5.1 Legacy',
     description: '1M context window — adaptive thinking',
     supportedReasoningEfforts: CLAUDE_OPUS_REASONING_EFFORTS,
     defaultReasoningEffort: 'medium'
@@ -1033,6 +1077,7 @@ const CLAUDE_MODEL_IDS = new Set([
   'claude-opus-5-5',
   'claude-opus-5',
   'claude-opus-4-8-1m',
+  'claude-fable-5-2',
   'claude-fable-5-1',
   'claude-fable-5',
   'claude-fable-5-1m',

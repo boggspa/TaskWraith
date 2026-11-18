@@ -309,8 +309,11 @@ function museReasoningOptions(
 
 const CODEX_MODEL_ROWS: CombinedModelPickerModelOption[] = [
   // The default leads this fallback list (modelOptions[0] is defaultModelId):
-  // GPT-6.1 Sol (2026-09-29), then Astra, above the 6.0 pair.
+  // GPT-6.1 Sol (2026-09-29), then the GPT-6.2 pair (2026-11-17), above
+  // Astra and the 6.0 pair.
   { id: 'gpt-6.1-sol', label: 'GPT-6.1-Sol' },
+  { id: 'gpt-6.2-astra', label: 'GPT-6.2-Astra' },
+  { id: 'gpt-6.2-sol', label: 'GPT-6.2-Sol' },
   { id: 'gpt-6-astra', label: 'GPT-6-Astra' },
   // GPT-6.1 Terra (2026-10-27) follows Astra, above the 6.0 pair.
   { id: 'gpt-6.1-terra', label: 'GPT-6.1 Terra' },
@@ -339,7 +342,8 @@ const CLAUDE_MODEL_ROWS: CombinedModelPickerModelOption[] = [
   // it); Legacy cluster below the current models — mirrors the main catalog.
   { id: 'claude-opus-5-5', label: 'Opus 5.5' },
   { id: 'claude-opus-5', label: 'Opus 5' },
-  { id: 'claude-fable-5-1', label: 'Fable 5.1' },
+  { id: 'claude-fable-5-2', label: 'Fable 5.2' },
+  { id: 'claude-fable-5-1', label: 'Fable 5.1 Legacy' },
   { id: 'claude-sonnet-5-5', label: 'Sonnet 5.5' },
   { id: 'claude-sonnet-5', label: 'Sonnet 5' },
   { id: 'claude-fable-5', label: 'Fable 5 Legacy' },
@@ -629,9 +633,9 @@ const OLLAMA_MODELS = withCuratedUltraTaskSupport(OLLAMA_MODEL_ROWS)
 
 const CODEX_FAST_CAPABLE = new Set<string>([
   'gpt-5.5',
-  // GPT-6 Sol and Luna (2026-09-22) and GPT-6.1 Sol (2026-09-29) sit on
-  // OpenAI's Fast-mode pricing table; GPT-6.1 Terra (2026-10-27) carries the
-  // Fast tier in Codex CLI 0.159.0's catalogue.
+  // The GPT-6.2, GPT-6.1 and GPT-6 rows below support Codex Fast mode.
+  'gpt-6.2-astra',
+  'gpt-6.2-sol',
   'gpt-6.1-sol',
   'gpt-6.1-terra',
   'gpt-6-sol',
@@ -643,12 +647,13 @@ const CODEX_FAST_CAPABLE = new Set<string>([
   'gpt-5.6-terra',
   'gpt-5.6-luna'
 ])
-// Claude Fast mode is limited to supported Opus models. Fable 5 / 5.1
-// deliberately keep their full reasoning ladder but do not expose the paid
-// Fast toggle.
+// Claude Fast mode covers the supported Opus models and Fable 5.2 (the first
+// Fable with a paid Fast tier, $16/$80). Fable 5 / 5.1 deliberately keep their
+// full reasoning ladder but do not expose the Fast toggle.
 const CLAUDE_FAST_CAPABLE = new Set<string>([
   'claude-opus-5-5',
   'claude-opus-5',
+  'claude-fable-5-2',
   'claude-opus-4-8-1m',
   'claude-opus-4-7-1m'
 ])
@@ -737,14 +742,14 @@ export function getEnsembleReasoningOptions(
   switch (provider) {
     case 'codex': {
       // Mirrors main's codexModelSupportsMaxReasoning / -UltracodeReasoning
-      // tiers: Astra, 5.6 Sol, and 5.6 Terra get max + ultra('ultracode');
-      // GPT-6.1 Sol, GPT-6.1 Terra, GPT-6 Sol, GPT-6 Luna and 5.6 Luna get max only (their
-      // official model pages document none..max and no `ultra`); everything else stops at
-      // xhigh. Stale pre-un-gate placeholder ids count as their concrete slugs.
+      // Fallback tiers: Astra (6.2 and 6.0), 5.6 Sol and 5.6 Terra include
+      // Ultracode. GPT-6.2 Sol, GPT-6.1 Sol and Terra, GPT-6 Sol and Luna,
+      // and 5.6 Luna end at Max. Older placeholder ids use the same ladder.
       const codexModel = String(modelId || '')
         .trim()
         .toLowerCase()
       if (
+        codexModel === 'gpt-6.2-astra' ||
         codexModel === 'gpt-6-astra' ||
         codexModel === 'gpt-5.6-sol' ||
         codexModel === 'gpt-5.6-terra' ||
@@ -754,6 +759,7 @@ export function getEnsembleReasoningOptions(
         return CODEX_FULL_REASONING
       }
       if (
+        codexModel === 'gpt-6.2-sol' ||
         codexModel === 'gpt-6.1-sol' ||
         codexModel === 'gpt-6.1-terra' ||
         codexModel === 'gpt-6-sol' ||

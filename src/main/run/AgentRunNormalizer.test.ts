@@ -576,7 +576,9 @@ describe('normalizeAgentRunPayload — wrapper-level invariants (faked deps)', (
       )
 
     expect(normalizeClaude('claude-fable-5').claudeFastMode).toBeUndefined()
+    expect(normalizeClaude('claude-fable-5-1').claudeFastMode).toBeUndefined()
     expect(normalizeClaude('claude-fable-5-1m').claudeFastMode).toBeUndefined()
+    expect(normalizeClaude('claude-fable-5-2').claudeFastMode).toBe(true)
     expect(normalizeClaude('claude-opus-4-8-1m').claudeFastMode).toBe(true)
   })
 

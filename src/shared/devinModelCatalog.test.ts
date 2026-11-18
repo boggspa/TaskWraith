@@ -249,6 +249,13 @@ describe('devinModelCatalog', () => {
     expect(devinModelDescription(findDevinCatalogRow('claude-fable-5-1')!)).toBe(
       'Anthropic via Devin · $10 in / $50 out per 1M tokens · new'
     )
+    // Fable 5.2 (2026-11-17): the CLI lists it at Anthropic's $8 / $40 rate
+    // card, and the CLI does not flag the family as new.
+    expect(devinModelDescription(findDevinCatalogRow('claude-fable-5-2')!)).toBe(
+      'Anthropic via Devin · $8 in / $40 out per 1M tokens'
+    )
+    expect(resolveDevinVariantId('claude-fable-5-2', 'max')).toBe('claude-fable-5-2-max')
+    expect(resolveDevinVariantId('claude-fable-5-2', 'low')).toBe('claude-fable-5-2-low')
     expect(devinModelDescription(findDevinCatalogRow('grok-4-6')!)).toBe(
       'xAI via Devin · $2 in / $6 out per 1M tokens · new · beta'
     )
