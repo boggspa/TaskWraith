@@ -150,9 +150,9 @@ describe('notification registry', () => {
       (n) => n.id === NEW_ADDITIONS_NOTIFICATION_ID
     )
     const groups = newAdditions?.groups ?? []
-    expect(newAdditions?.id).toBe('new-additions-2026-10-27-terra-k3-1-pro')
+    expect(newAdditions?.id).toBe('new-additions-2026-11-17-fable52-gpt62')
     expect(
-      newAdditions?.body.startsWith('GPT-6.1 Terra in Codex, Kimi K3.1 Pro, Gemini 4 Argon')
+      newAdditions?.body.startsWith('Claude Fable 5.2, GPT-6.2 Sol and GPT-6.2 Astra in Codex')
     ).toBe(true)
     expect(groups.map((g) => g.provider)).toEqual([
       // Codex leads for GPT-6.1 Terra and Kimi follows for K3.1 Pro
@@ -212,6 +212,7 @@ describe('notification registry', () => {
       'Haiku 5.5',
       'Sonnet 5.5',
       'Opus 5.5',
+      'Fable 5.2',
       'Fable 5.1'
     ])
     expect(claude?.models[0]?.blurb).toMatch(
@@ -219,12 +220,13 @@ describe('notification registry', () => {
     )
     expect(claude?.models[1]?.blurb).toMatch(/1M context.*adaptive thinking.*\$2\/\$10/i)
     expect(claude?.models[2]?.blurb).toMatch(/1M context.*adaptive thinking.*\$4\/\$20/i)
-    expect(claude?.models[3]?.blurb).toMatch(/1M context.*adaptive thinking.*Legacy/i)
-    // Codex: GPT-6.1 Terra (2026-10-27), GPT-6.1 Sol (2026-09-29), then GPT-6
-    // Sol and Luna (2026-09-22), lead the group above Astra (2026-09-03), each
-    // blurb carrying the window, ladder and list price.
+    expect(claude?.models[3]?.blurb).toMatch(/1M context.*adaptive thinking.*\$8\/\$40.*Fast mode/i)
+    expect(claude?.models[4]?.blurb).toMatch(/1M context.*adaptive thinking.*Legacy/i)
+    // The GPT-6.2 pair leads while the previous Codex rows keep their order.
     const codex = groups.find((g) => g.provider === 'codex')
     expect(codex?.models.map((m) => m.name)).toEqual([
+      'GPT-6.2 Sol',
+      'GPT-6.2 Astra',
       'GPT-6.1 Terra',
       'GPT-6.1 Sol',
       'GPT-6 Sol',
@@ -232,14 +234,18 @@ describe('notification registry', () => {
       'GPT-6 Astra'
     ])
     expect(codex?.models[0]?.blurb).toMatch(
+      /everyday coding.*1\.05M context.*Light through Max.*\$2\/\$10/i
+    )
+    expect(codex?.models[1]?.blurb).toMatch(/most capable model.*1\.05M context.*\$8\/\$40/i)
+    expect(codex?.models[2]?.blurb).toMatch(
       /visual reasoning.*computer use.*1\.05M context.*Low through Max.*\$1\/\$5/i
     )
-    expect(codex?.models[1]?.blurb).toMatch(
+    expect(codex?.models[3]?.blurb).toMatch(
       /near-Astra.*1\.05M context.*Low through Max.*\$2\/\$10/i
     )
-    expect(codex?.models[2]?.blurb).toMatch(/1\.05M context.*Low through Max.*\$2\/\$10/i)
-    expect(codex?.models[3]?.blurb).toMatch(/high-volume.*1\.05M.*\$0\.10\/\$0\.50/i)
-    expect(codex?.models[4]?.blurb).toMatch(/most capable GPT-6.*organisation/i)
+    expect(codex?.models[4]?.blurb).toMatch(/1\.05M context.*Low through Max.*\$2\/\$10/i)
+    expect(codex?.models[5]?.blurb).toMatch(/high-volume.*1\.05M.*\$0\.10\/\$0\.50/i)
+    expect(codex?.models[6]?.blurb).toMatch(/most capable GPT-6.*organisation/i)
     const devin = groups.find((g) => g.provider === 'devin')
     expect(devin?.models.map((m) => m.name)).toEqual([
       'SWE-2',

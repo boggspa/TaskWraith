@@ -21,7 +21,11 @@
  * already reports the requested value, and TaskWraith never sends that write.
  */
 import { modelRequiresApiKey } from '../../shared/apiKeyModelIndicator'
-import { isMistralThinkingCapableModel } from '../../shared/mistralModels'
+import {
+  isMistralThinkingCapableModel,
+  mistralNativeThinkingLevels,
+  normalizeMistralNativeThinkingLevel
+} from '../../shared/mistralModels'
 import { taskWraithModelLabel } from '../../shared/taskWraithProviderPresentation'
 import { MISTRAL_SEAT_MODELS, type MistralThinkingLevel } from './MistralCliArgs'
 import { mistralModelRate } from './MistralUsage'
@@ -54,8 +58,7 @@ export const MISTRAL_API_MODEL_IMAGE_INPUT: Readonly<Record<string, boolean>> = 
 
 /**
  * Starting level for a thinking-capable API model when the run names none.
- * Vibe sends medium, high and max all as the API's `high`, which Mistral
- * recommends for agentic and coding work.
+ * Keep the existing high default for rows with a TaskWraith thinking picker.
  */
 const MISTRAL_API_DEFAULT_THINKING: MistralThinkingLevel = 'high'
 
@@ -69,9 +72,8 @@ export interface MistralApiModelVibeConfig {
  * The Vibe environment that opens a session on a key-marked seat model, or
  * null for a subscription model or an id outside this seat's catalogue.
  *
- * A model without a thinking ladder always opens at `off`, whatever level the
- * run carried over, so Vibe never sends `reasoning_effort` to a model that
- * does not take it.
+ * Only forward a requested effort when the model has a TaskWraith thinking
+ * picker or a verified native ladder. Keep the existing default for both.
  */
 export function mistralApiModelVibeConfig(
   model: string | null | undefined,
@@ -80,9 +82,13 @@ export function mistralApiModelVibeConfig(
   const alias = typeof model === 'string' ? model.trim() : ''
   if (!(MISTRAL_SEAT_MODELS as readonly string[]).includes(alias)) return null
   if (!modelRequiresApiKey('mistral', alias)) return null
-  const thinkingLevel: MistralThinkingLevel = isMistralThinkingCapableModel(alias)
-    ? (requestedThinking ?? MISTRAL_API_DEFAULT_THINKING)
-    : 'off'
+  const nativeLevels = mistralNativeThinkingLevels(alias)
+  const hasThinkingPicker = isMistralThinkingCapableModel(alias)
+  const defaultThinking = hasThinkingPicker ? MISTRAL_API_DEFAULT_THINKING : 'off'
+  const thinkingLevel =
+    nativeLevels || hasThinkingPicker
+      ? normalizeMistralNativeThinkingLevel(alias, requestedThinking ?? defaultThinking)
+      : 'off'
   const rate = mistralModelRate(alias)
   const entry = {
     name: alias,
@@ -92,6 +98,7 @@ export function mistralApiModelVibeConfig(
     input_price: rate.inputUsdPerMillion,
     output_price: rate.outputUsdPerMillion,
     thinking: thinkingLevel,
+    ...(nativeLevels ? { thinking_levels: nativeLevels } : {}),
     supports_images: MISTRAL_API_MODEL_IMAGE_INPUT[alias] === true
   }
   return {

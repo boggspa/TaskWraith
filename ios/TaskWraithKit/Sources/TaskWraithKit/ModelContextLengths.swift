@@ -62,6 +62,11 @@ public enum ModelContextLengths {
                 // ensembleProviderDefaults.ts lists between gpt-6-astra (which
                 // has no iOS row) and the 5.6 trio.
                 (id: "gpt-6.1-sol",          label: "GPT-6.1-Sol"),
+                // GPT-6.2 Astra and Sol (2026-11-17) — mirrors the rows that
+                // ensembleProviderDefaults.ts lists directly above GPT-6
+                // Astra (which has no iOS row).
+                (id: "gpt-6.2-astra",       label: "GPT-6.2-Astra"),
+                (id: "gpt-6.2-sol",         label: "GPT-6.2-Sol"),
                 // GPT-6.1 Terra (2026-10-27) follows 6.1 Sol.
                 (id: "gpt-6.1-terra",        label: "GPT-6.1 Terra"),
                 (id: "gpt-6-sol",            label: "GPT-6-Sol"),
@@ -79,7 +84,8 @@ public enum ModelContextLengths {
                 // (StaticProviderModels.ts CLAUDE_STATIC_MODELS).
                 (id: "claude-opus-5-5",     label: "Opus 5.5"),
                 (id: "claude-opus-5",       label: "Opus 5"),
-                (id: "claude-fable-5-1",    label: "Fable 5.1"),
+                (id: "claude-fable-5-2",    label: "Fable 5.2"),
+                (id: "claude-fable-5-1",    label: "Fable 5.1 Legacy"),
                 (id: "claude-sonnet-5-5",   label: "Sonnet 5.5"),
                 (id: "claude-sonnet-5",     label: "Sonnet 5"),
                 (id: "claude-fable-5",      label: "Fable 5 Legacy"),

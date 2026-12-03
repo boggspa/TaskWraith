@@ -2251,12 +2251,15 @@ private struct TWReasoningStop: Identifiable {
 /// capability sets + the requested list). Cursor Composer 2.5 uses a model swap
 /// instead (FastControl.modelSwap); Grok is permanently Fast (locked).
 private let twFastToggleModelIds: Set<String> = [
-    // Codex (GPT-6.1 Sol, GPT-6 Sol and Luna sit on OpenAI's Fast-mode pricing
-    // table; GPT-6.1 Terra carries Codex's Fast tier)
+    // Codex (GPT-6.2 Astra and Sol, GPT-6.1 Sol, GPT-6 Sol and Luna sit on
+    // OpenAI's Fast-mode pricing table)
+    "gpt-6.2-astra", "gpt-6.2-sol",
     "gpt-6.1-sol", "gpt-6.1-terra", "gpt-6-sol", "gpt-6-luna",
     "gpt-5.6-sol", "gpt-5.6-terra", "gpt-5.6-luna", "gpt-5.5", "gpt-5.4",
-    // Claude (supported Opus base + 1M variants; Fable 5 has no Fast tier)
+    // Claude (supported Opus base + 1M variants; Fable 5.2 is the first Fable
+    // with a Fast tier — Fable 5 and 5.1 have none)
     "claude-opus-5-5", "claude-opus-5",
+    "claude-fable-5-2",
     "claude-opus-4-8", "claude-opus-4-8-1m",
     "claude-opus-4-7", "claude-opus-4-7-1m",
     "claude-opus-4-6", "claude-opus-4-6-1m",

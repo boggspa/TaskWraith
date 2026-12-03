@@ -110,7 +110,12 @@ describe('generateModelAliases', () => {
     expect(aliases).toContain('claude sonnet 4.7')
   })
 
-  it('claude: fable single-digit version — the -1m marker is a suffix, not a minor version', () => {
+  it('claude: fable single-digit and minor versions', () => {
+    const aliases52 = generateModelAliases('claude', 'claude-fable-5-2')
+    expect(aliases52).toContain('fable')
+    expect(aliases52).toContain('fable 5.2')
+    expect(aliases52).toContain('claude fable 5.2')
+
     const aliases = generateModelAliases('claude', 'claude-fable-5-1m')
     expect(aliases).toContain('fable')
     expect(aliases).toContain('fable 5')

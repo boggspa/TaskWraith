@@ -10,8 +10,12 @@ struct IosParityFixesTests {
     @Test func fableFiveDoesNotExposeClaudeFastMode() {
         #expect(!twModelUsesFastToggle("claude-fable-5"))
         #expect(!twModelUsesFastToggle("claude-fable-5-1m"))
+        #expect(!twModelUsesFastToggle("claude-fable-5-1"))
         #expect(twModelUsesFastToggle("claude-opus-4-8-1m"))
         #expect(twModelUsesFastToggle("claude-opus-5-5"))
+        // Fable 5.2 (2026-11-09) is the first Fable on the platform Fast-mode
+        // list ($16/$80 upstream).
+        #expect(twModelUsesFastToggle("claude-fable-5-2"))
         // Sonnet 5.5 is not on the platform Fast-mode list.
         #expect(!twModelUsesFastToggle("claude-sonnet-5-5"))
     }
@@ -23,6 +27,9 @@ struct IosParityFixesTests {
         #expect(twModelUsesFastToggle("gpt-6-luna"))
         #expect(twModelUsesFastToggle("GPT-6-Luna"))
         #expect(twModelUsesFastToggle("gpt-6.1-sol"))
+        // The GPT-6.2 pair (2026-11-17) is on the same table.
+        #expect(twModelUsesFastToggle("gpt-6.2-astra"))
+        #expect(twModelUsesFastToggle("gpt-6.2-sol"))
         #expect(twModelUsesFastToggle("gpt-6.1-terra"))
     }
 
@@ -102,8 +109,8 @@ struct IosParityFixesTests {
 
         let codex = model.providerModels["codex"] ?? []
         #expect(
-            Array(codex.map(\.id).prefix(5))
-                == ["gpt-6.1-sol", "gpt-6.1-terra", "gpt-6-sol", "gpt-6-luna", "gpt-5.5"])
+            Array(codex.map(\.id).prefix(7))
+                == ["gpt-6.1-sol", "gpt-6.2-sol", "gpt-6.2-astra", "gpt-6.1-terra", "gpt-6-sol", "gpt-6-luna", "gpt-5.5"])
         for (id, label) in [
             ("gpt-6.1-sol", "GPT-6.1-Sol"), ("gpt-6.1-terra", "GPT-6.1 Terra"),
             ("gpt-6-sol", "GPT-6-Sol"), ("gpt-6-luna", "GPT-6-Luna"),

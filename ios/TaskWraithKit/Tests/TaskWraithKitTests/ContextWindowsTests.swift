@@ -100,6 +100,13 @@ struct ContextWindowsTests {
         #expect(ContextWindows.resolve(provider: "codex", model: "gpt-6-luna") == 1_050_000)
         // GPT-6.1 Sol (2026-09-29) and Sonnet 5.5 (2026-09-28), pinned on the table.
         #expect(ContextWindows.byModel["gpt-6.1-sol"] == 1_050_000)
+        // GPT-6.2 Astra and Sol (2026-11-17) and Claude Fable 5.2, pinned on
+        // the table so a dropped row cannot fall back silently.
+        #expect(ContextWindows.byModel["gpt-6.2-astra"] == 1_050_000)
+        #expect(ContextWindows.byModel["gpt-6.2-sol"] == 1_050_000)
+        #expect(ContextWindows.resolve(provider: "codex", model: "gpt-6.2-sol") == 1_050_000)
+        #expect(ContextWindows.byModel["claude-fable-5-2"] == 1_000_000)
+        #expect(ContextWindows.resolve(provider: "claude", model: "claude-fable-5-2") == 1_000_000)
         // GPT-6.1 Terra (2026-10-27) and Kimi K3.1 Pro (2026-10-27).
         #expect(ContextWindows.byModel["gpt-6.1-terra"] == 1_050_000)
         #expect(ContextWindows.resolve(provider: "kimi", model: "kimi-k3.1-pro") == 1_048_576)

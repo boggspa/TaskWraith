@@ -733,7 +733,7 @@ describe('HostNodeMistralProvider', () => {
     await expect(running).resolves.toMatchObject({ status: 'cancelled' })
   })
 
-  it('opens a pinned Mistral Large 4 session at the thread thinking level', async () => {
+  it('normalizes a pinned Large 4 session to its highest supported effort', async () => {
     const { instance, child, spawnEnvs } = open({
       configuredThread: thread({ modelId: 'mistral-large-4', reasoningId: 'max' }),
       environment: { PATH: '/usr/bin', MISTRAL_API_KEY: 'studio-key' }
@@ -749,7 +749,12 @@ describe('HostNodeMistralProvider', () => {
     await vi.waitFor(() => expect(sent.join('')).toContain('"method":"initialize"'))
     expect(spawnEnvs[0]?.VIBE_ACTIVE_MODEL).toBe('mistral-large-4')
     expect(JSON.parse(String(spawnEnvs[0]?.VIBE_MODELS))).toEqual([
-      expect.objectContaining({ alias: 'mistral-large-4', thinking: 'max', supports_images: true })
+      expect.objectContaining({
+        alias: 'mistral-large-4',
+        thinking: 'high',
+        thinking_levels: ['low', 'medium', 'high'],
+        supports_images: true
+      })
     ])
     expect(instance.cancel('run-1')).toBe(true)
     child.emit('close', 0)

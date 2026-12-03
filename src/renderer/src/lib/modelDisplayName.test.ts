@@ -92,6 +92,11 @@ describe('humaniseModelId', () => {
       expect(humaniseModelIdCompact('codex', 'gpt-6-luna')).toBe('GPT-6-Luna')
       expect(humaniseModelIdTableCell('codex', 'gpt-6-sol')).toBe('GPT-6-Sol')
       expect(humaniseModelId('codex', 'gpt-6.1-sol')).toBe('GPT-6.1-Sol')
+      // The GPT-6.2 pair (2026-11-17) follows the same hyphenated style.
+      expect(humaniseModelId('codex', 'gpt-6.2-astra')).toBe('GPT-6.2-Astra')
+      expect(humaniseModelId('codex', 'gpt-6.2-sol')).toBe('GPT-6.2-Sol')
+      expect(humaniseModelIdCompact('codex', 'gpt-6.2-sol')).toBe('GPT-6.2-Sol')
+      expect(humaniseModelIdTableCell('codex', 'gpt-6.2-astra')).toBe('GPT-6.2-Astra')
     })
   })
 
@@ -450,6 +455,9 @@ describe('humaniseModelId', () => {
       expect(labels['claude-opus-5-5']).toBe('Claude Opus 5.5')
       expect(labels['gpt-6-sol']).toBe('GPT-6-Sol')
       expect(labels['gpt-6.1-sol']).toBe('GPT-6.1-Sol')
+      expect(labels['gpt-6.2-astra']).toBe('GPT-6.2-Astra')
+      expect(labels['gpt-6.2-sol']).toBe('GPT-6.2-Sol')
+      expect(labels['claude-fable-5-2']).toBe('Claude Fable 5.2')
       expect(labels['claude-sonnet-5-5']).toBe('Claude Sonnet 5.5')
       expect(labels['claude-haiku-5-5']).toBe('Claude Haiku 5.5')
       expect(labels['gpt-6-luna']).toBe('GPT-6-Luna')

@@ -198,11 +198,19 @@ describe('HostProviderCatalog', () => {
 
   it('offers Opus 5.5 as the leading, default Claude row on the full Claude ladder', () => {
     const claude = hostProviderCatalogEntry('claude')
-    expect(claude?.models.map((model) => model.modelId).slice(0, 3)).toEqual([
+    expect(claude?.models.map((model) => model.modelId).slice(0, 4)).toEqual([
       'claude-opus-5-5',
       'claude-opus-5',
+      'claude-fable-5-2',
       'claude-fable-5-1'
     ])
+    // Fable 5.2 (2026-11-09) leads the Fable rows; Fable 5.1 is Legacy.
+    expect(claude?.models.find((model) => model.modelId === 'claude-fable-5-2')?.label).toBe(
+      'Fable 5.2'
+    )
+    expect(claude?.models.find((model) => model.modelId === 'claude-fable-5-1')?.label).toBe(
+      'Fable 5.1 Legacy'
+    )
     const opus55 = claude?.models.find((model) => model.modelId === 'claude-opus-5-5')
     expect(opus55).toMatchObject({ label: 'Opus 5.5', available: true, default: true })
     expect(
@@ -244,9 +252,11 @@ describe('HostProviderCatalog', () => {
     ).toEqual(['low', 'medium', 'high'])
   })
 
-  it('offers GPT-6.1 Sol (the default), GPT-6.1 Terra, GPT-6 Sol and Luna as the leading Codex rows on the standard ladder', () => {
+  it('offers the GPT-6.2 pair, GPT-6.1 Sol (the default), Terra, GPT-6 Sol and Luna as the leading Codex rows on the standard ladder', () => {
     const codex = hostProviderCatalogEntry('codex')
-    expect(codex?.models.map((model) => model.modelId).slice(0, 5)).toEqual([
+    expect(codex?.models.map((model) => model.modelId).slice(0, 7)).toEqual([
+      'gpt-6.2-astra',
+      'gpt-6.2-sol',
       'gpt-6.1-sol',
       'gpt-6.1-terra',
       'gpt-6-sol',

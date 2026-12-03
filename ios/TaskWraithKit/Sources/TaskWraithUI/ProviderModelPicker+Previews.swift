@@ -47,8 +47,13 @@ enum ProviderModelPickerPreviewData {
                     supportedReasoningEfforts: claudeEfforts,
                     defaultReasoningEffort: "medium"),
                 .init(
+                    id: "claude-fable-5-2",
+                    label: "Fable 5.2",
+                    supportedReasoningEfforts: claudeEfforts,
+                    defaultReasoningEffort: "high"),
+                .init(
                     id: "claude-fable-5-1",
-                    label: "Fable 5.1",
+                    label: "Fable 5.1 Legacy",
                     supportedReasoningEfforts: claudeEfforts,
                     defaultReasoningEffort: "high"),
                 .init(

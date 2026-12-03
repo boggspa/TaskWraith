@@ -33,6 +33,8 @@ describe('codexModelContextConfig', () => {
   }
 
   it('returns the explicit 1M config for long-context Codex models', () => {
+    expect(codexModelContextConfig('gpt-6.2-astra')).toEqual(longContextConfig)
+    expect(codexModelContextConfig('gpt-6.2-sol')).toEqual(longContextConfig)
     expect(codexModelContextConfig('gpt-6-astra')).toEqual(longContextConfig)
     expect(codexModelContextConfig('gpt-6.1-sol')).toEqual(longContextConfig)
     expect(codexModelContextConfig('gpt-6.1-terra')).toEqual(longContextConfig)
@@ -258,7 +260,8 @@ describe('normalizeCliProviderModel (claude)', () => {
   })
 
   it('keeps returned Fable and Mythos ids runnable', () => {
-    expect(normalizeCliProviderModel('claude', 'fable')).toBe('claude-fable-5-1')
+    expect(normalizeCliProviderModel('claude', 'fable')).toBe('claude-fable-5-2')
+    expect(normalizeCliProviderModel('claude', 'claude-fable-5-2')).toBe('claude-fable-5-2')
     expect(normalizeCliProviderModel('claude', 'claude-fable-5-1')).toBe('claude-fable-5-1')
     expect(normalizeCliProviderModel('claude', 'mythos')).toBe('claude-mythos-5')
     expect(normalizeCliProviderModel('claude', 'claude-fable-5')).toBe('claude-fable-5')
@@ -305,12 +308,15 @@ describe('normalizeCliProviderModel (claude)', () => {
 })
 
 describe('claudeModelSupportsFastMode', () => {
-  it('allows supported Opus variants but rejects Fable 5', () => {
+  it('allows supported Opus variants and Fable 5.2 but rejects Fable 5 and 5.1', () => {
     expect(claudeModelSupportsFastMode('claude-opus-5-5')).toBe(true)
     expect(claudeModelSupportsFastMode('claude-opus-5')).toBe(true)
     expect(claudeModelSupportsFastMode('claude-opus-4-8-1m')).toBe(true)
     expect(claudeModelSupportsFastMode('claude-opus-4-7')).toBe(true)
+    // Fable 5.2 (2026-11-09) is the first Fable on the platform Fast-mode list.
+    expect(claudeModelSupportsFastMode('claude-fable-5-2')).toBe(true)
     expect(claudeModelSupportsFastMode('claude-fable-5')).toBe(false)
+    expect(claudeModelSupportsFastMode('claude-fable-5-1')).toBe(false)
     expect(claudeModelSupportsFastMode('claude-fable-5-1m')).toBe(false)
     // Sonnet 5.5 is not on the platform's Fast-mode list.
     expect(claudeModelSupportsFastMode('claude-sonnet-5-5')).toBe(false)
@@ -545,11 +551,14 @@ describe('getStaticProviderModels (provider-specific catalogs)', () => {
     const models = getStaticProviderModels('codex') as StaticModelShape[]
     expect(models.find((model) => model.isDefault)?.id).toBe('gpt-6.1-sol')
     const ids = models.map((model) => model.id)
-    // GPT-6 Astra leads from 2026-09-03 but must NOT take the default: upstream
-    // shipped it "without changing the default model".
-    // GPT-6.1 Sol (2026-09-29), GPT-6.1 Terra (2026-10-27), then GPT-6 Sol and
-    // Luna (2026-09-22), follow Astra, above the 5.6 generation.
-    expect(ids.slice(0, 8)).toEqual([
+    // GPT-6.2 Astra and Sol (2026-11-17) lead from their launch; GPT-6 Astra
+    // (2026-09-03) follows but must NOT take the default: upstream shipped it
+    // "without changing the default model".
+    // GPT-6.1 Sol and Terra, then GPT-6 Sol and Luna (2026-09-22), follow
+    // Astra, above the 5.6 generation.
+    expect(ids.slice(0, 10)).toEqual([
+      'gpt-6.2-astra',
+      'gpt-6.2-sol',
       'gpt-6-astra',
       'gpt-6.1-sol',
       'gpt-6.1-terra',
@@ -561,6 +570,51 @@ describe('getStaticProviderModels (provider-specific catalogs)', () => {
     ])
     expect(ids.indexOf('gpt-6-astra')).toBeLessThan(ids.indexOf('gpt-5.5'))
     expect(ids.indexOf('gpt-5.6-sol')).toBeLessThan(ids.indexOf('gpt-5.5'))
+  })
+
+  it('offers the GPT-6.2 pair with their ladders, a Light default and the Fast tier', () => {
+    const models = getStaticProviderModels('codex') as StaticModelShape[]
+    const astra = models.find((model) => model.id === 'gpt-6.2-astra')
+    expect(astra).toMatchObject({
+      label: 'GPT-6.2-Astra',
+      defaultReasoningEffort: 'low',
+      additionalSpeedTiers: ['fast']
+    })
+    // The Codex models page documents the Ultra tier for the 6.2 line, which
+    // TaskWraith carries as its internal `ultracode` token.
+    expect(astra?.supportedReasoningEfforts?.map((e) => e.reasoningEffort)).toEqual([
+      'low',
+      'medium',
+      'high',
+      'xhigh',
+      'max',
+      'ultracode'
+    ])
+    const sol = models.find((model) => model.id === 'gpt-6.2-sol')
+    expect(sol).toMatchObject({
+      label: 'GPT-6.2-Sol',
+      defaultReasoningEffort: 'low',
+      additionalSpeedTiers: ['fast']
+    })
+    // No `ultra` is documented for 6.2 Sol, so `ultracode` waits for the live
+    // catalog — the same treatment GPT-6.1 Sol got.
+    expect(sol?.supportedReasoningEfforts?.map((e) => e.reasoningEffort)).toEqual([
+      'low',
+      'medium',
+      'high',
+      'xhigh',
+      'max'
+    ])
+    // Neither takes the default: GPT-6.1 Sol stays the fallback.
+    expect(astra?.isDefault).toBeFalsy()
+    expect(sol?.isDefault).toBeFalsy()
+    expect(models.filter((model) => model.isDefault).map((model) => model.id)).toEqual([
+      'gpt-6.1-sol'
+    ])
+    // Neither row is in the account catalog Codex CLI 0.159.0 fetched on
+    // 2026-11-17, so both ride the staged-rollout append.
+    expect(CODEX_STAGED_ROLLOUT_MODEL_IDS.has('gpt-6.2-astra')).toBe(true)
+    expect(CODEX_STAGED_ROLLOUT_MODEL_IDS.has('gpt-6.2-sol')).toBe(true)
   })
 
   it('offers GPT-6 Astra with its official ladder without taking the default', () => {
@@ -630,6 +684,8 @@ describe('getStaticProviderModels (provider-specific catalogs)', () => {
     const models = getStaticProviderModels('codex') as StaticModelShape[]
     for (const modelId of [
       'gpt-5.5',
+      'gpt-6.2-astra',
+      'gpt-6.2-sol',
       'gpt-6-astra',
       'gpt-6.1-sol',
       'gpt-6.1-terra',
@@ -925,6 +981,8 @@ describe('mergeCodexLiveModelRows', () => {
     // Sol is GA (2026-10-07) and comes from the live list, never from an append.
     expect(merged?.map((model) => model.id)).toEqual([
       'gpt-5.5',
+      'gpt-6.2-astra',
+      'gpt-6.2-sol',
       'gpt-6-astra',
       'gpt-6-sol',
       'gpt-6-luna',
@@ -952,6 +1010,8 @@ describe('mergeCodexLiveModelRows', () => {
 
   it('appends nothing extra once live discovery carries every managed row', () => {
     const live = [
+      { id: 'gpt-6.2-astra' },
+      { id: 'gpt-6.2-sol' },
       { id: 'gpt-6-astra' },
       { id: 'gpt-6.1-sol' },
       { id: 'gpt-6-sol' },
@@ -967,8 +1027,10 @@ describe('mergeCodexLiveModelRows', () => {
     const merged = mergeCodexLiveModelRows(live, staticFallback, {
       includePreviewAppends: true
     })
-    expect(merged).toHaveLength(11)
+    expect(merged).toHaveLength(13)
     expect(merged?.map((model) => model.id)).toEqual([
+      'gpt-6.2-astra',
+      'gpt-6.2-sol',
       'gpt-6-astra',
       'gpt-6.1-sol',
       'gpt-6-sol',
@@ -1160,6 +1222,7 @@ describe('getStaticProviderModels (claude)', () => {
   it('hides Claude preview placeholders unless explicitly requested', () => {
     const ids = models.map((m) => m.id)
     expect(ids).not.toContain('default')
+    expect(ids).toContain('claude-fable-5-2')
     expect(ids).toContain('claude-fable-5-1')
     expect(ids).toContain('claude-fable-5')
     expect(ids).not.toContain('claude-mythos-5')
@@ -1206,9 +1269,14 @@ describe('getStaticProviderModels (claude)', () => {
     })
   })
 
-  it('offers Fable 5.1 as the current Fable row and relabels Fable 5 as Legacy', () => {
+  it('offers Fable 5.2 as the current Fable row and relabels Fable 5.1 as Legacy', () => {
+    expect(byId.get('claude-fable-5-2')).toMatchObject({
+      label: 'Fable 5.2',
+      description: '1M context window — adaptive thinking',
+      defaultReasoningEffort: 'high'
+    })
     expect(byId.get('claude-fable-5-1')).toMatchObject({
-      label: 'Fable 5.1',
+      label: 'Fable 5.1 Legacy',
       description: '1M context window — adaptive thinking'
     })
     expect(byId.get('claude-fable-5')).toMatchObject({
@@ -1219,6 +1287,7 @@ describe('getStaticProviderModels (claude)', () => {
     expect(models.map((m) => m.id)).toEqual([
       'claude-opus-5-5',
       'claude-opus-5',
+      'claude-fable-5-2',
       'claude-fable-5-1',
       'claude-sonnet-5-5',
       'claude-sonnet-5',
@@ -1232,11 +1301,12 @@ describe('getStaticProviderModels (claude)', () => {
     ])
   })
 
-  it('keeps the paid Fast tier on supported Opus rows but not Fable 5', () => {
+  it('keeps the paid Fast tier on supported Opus rows and Fable 5.2, but not Fable 5 or 5.1', () => {
     expect(byId.get('claude-opus-5-5')?.additionalSpeedTiers).toContain('fast')
     expect(byId.get('claude-opus-5')?.additionalSpeedTiers).toContain('fast')
     expect(byId.get('claude-opus-4-8-1m')?.additionalSpeedTiers).toContain('fast')
     expect(byId.get('claude-opus-4-7-1m')?.additionalSpeedTiers).toContain('fast')
+    expect(byId.get('claude-fable-5-2')?.additionalSpeedTiers).toContain('fast')
     expect(byId.get('claude-fable-5')?.additionalSpeedTiers ?? []).not.toContain('fast')
     expect(byId.get('claude-fable-5-1')?.additionalSpeedTiers ?? []).not.toContain('fast')
   })

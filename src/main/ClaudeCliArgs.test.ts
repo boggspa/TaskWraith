@@ -74,6 +74,8 @@ describe('normalizeClaudeEffortFlagForModel', () => {
     expect(normalizeClaudeEffortFlagForModel('xhigh', 'claude-opus-5-5')).toBe('xhigh')
     expect(normalizeClaudeEffortFlagForModel('ultracode', 'claude-opus-5-5')).toBe('max')
     expect(normalizeClaudeEffortFlagForModel('xhigh', 'claude-opus-4-8')).toBe('xhigh')
+    expect(normalizeClaudeEffortFlagForModel('xhigh', 'claude-fable-5-2')).toBe('xhigh')
+    expect(normalizeClaudeEffortFlagForModel('ultracode', 'claude-fable-5-2')).toBe('max')
     expect(normalizeClaudeEffortFlagForModel('ultracode', 'claude-fable-5-1m')).toBe('max')
     expect(normalizeClaudeEffortFlagForModel('xhigh', 'claude-mythos-5')).toBe('xhigh')
     expect(normalizeClaudeEffortFlagForModel('xhigh', 'custom-model')).toBe('xhigh')
