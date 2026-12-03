@@ -1,3 +1,4 @@
+import { isTeamRoundId, teamPeerRoster } from '../team/TeamRound'
 import { resolve } from 'node:path'
 import { statsAreEstimated } from '../../shared/tokenEstimate'
 import { isPlaceholderThreadTitle } from '../../shared/threadTitles'
@@ -1384,6 +1385,9 @@ interface PendingParticipantSeatChange {
 }
 
 interface ActiveRoundRuntime {
+  teamWaveStarted?: true
+  /** Shared pre-round history for all peers, including those queued for capacity. */
+  teamOpeningMessages?: ChatMessage[]
   chatId: string
   roundId: string
   roundStartObservation?: ReturnType<typeof createEnsembleRoundStartObservation>
@@ -3011,7 +3015,7 @@ export class EnsembleOrchestrator {
 
   canAbsorbMidRunSteering(chatId: string, roundId?: string): boolean {
     const runtime = this.roundsByChatId.get(chatId)
-    if (!runtime || runtime.cancelled) return false
+    if (!runtime || runtime.cancelled || isTeamRoundId(runtime.roundId)) return false
     if (roundId && runtime.roundId !== roundId) return false
     const activeRound = this.deps.getChat(chatId)?.ensemble?.activeRound
     return Boolean(
@@ -3439,7 +3443,10 @@ export class EnsembleOrchestrator {
     // round's lifetime; queued prompts get the same treatment so a
     // mid-round /discuss queue entry still flips its eventual round.
     const imageAttachments = normalizeEnsembleImageAttachments(input.imageAttachments)
-    const parsed = parseSelfReflectivePrefix(input.prompt)
+    const teamChat = this.deps.getChat(input.chatId)?.ensemble?.collaborationMode === 'team'
+    if (teamChat && input.dmTargetParticipantId)
+      throw new Error('Team requests go to every enabled peer. Remove the directed recipient.')
+    const parsed = teamChat ? { prompt: input.prompt, selfReflective: false } : parseSelfReflectivePrefix(input.prompt)
     const prompt =
       parsed.prompt.trim() ||
       (imageAttachments.length > 0 ? 'Please inspect the attached file(s).' : '')
@@ -3506,6 +3513,7 @@ export class EnsembleOrchestrator {
       }
     }
     if (existing && !existing.cancelled) {
+      if (isTeamRoundId(existing.roundId)) return { status: 'busy', roundId: existing.roundId }
       this.cancelWakeupsOnUserInput(existing)
       if (input.mode === 'steer') {
         // Never cancel + beginRound for a live round. Absorb every shape into
@@ -4402,6 +4410,7 @@ export class EnsembleOrchestrator {
 
   markYielded(runId: string, reason?: string, target?: string): EnsembleYieldOutcome {
     const run = this.actionableRunForTool(runId)
+    if (isTeamRoundId(run?.roundId)) return { kind: 'no_active_run' }
     if (!run) {
       return this.isRecentlyTerminalRun(runId)
         ? { kind: 'already_settled' }
@@ -8621,6 +8630,7 @@ export class EnsembleOrchestrator {
   ): Promise<BossApprovalReviewDecision | null> {
     if (signal?.aborted) return Promise.resolve(null)
     const requester = this.actionableRunForTool(candidate.runId)
+    if (isTeamRoundId(requester?.roundId)) return Promise.resolve(null)
     if (!requester) return Promise.resolve(null)
     const runtime = this.roundsByChatId.get(requester.chatId)
     const chat = this.deps.getChat(requester.chatId)
@@ -14271,12 +14281,18 @@ export class EnsembleOrchestrator {
       chat.workspaceId !== storedChat.workspaceId ||
       chat.workspacePath !== storedChat.workspacePath ||
       chat.scope !== storedChat.scope ||
-      chat.chatKind !== storedChat.chatKind
+      chat.chatKind !== storedChat.chatKind ||
+      chat.ensemble.collaborationMode !== storedChat.ensemble.collaborationMode
     ) {
       throw new Error('Prepared Ensemble chat changed immutable round authority.')
     }
-    const roundId = `ensemble-${this.deps.now()}-${Math.random().toString(36).slice(2)}`
-    const orderedFull = getOrderedEnsembleParticipants(chat.ensemble, prompt)
+    const isTeam = chat.ensemble.collaborationMode === 'team'
+    if (isTeam && dmTargetParticipantId)
+      throw new Error('Team requests go to every enabled peer. Remove the directed recipient.')
+    if (isTeam && !concurrentLanesEnabled())
+      throw new Error('Team execution requires the host concurrent-lanes setting.')
+    const roundId = `${isTeam ? 'team' : 'ensemble'}-${this.deps.now()}-${Math.random().toString(36).slice(2)}`
+    const orderedFull = isTeam ? teamPeerRoster(chat.ensemble) : getOrderedEnsembleParticipants(chat.ensemble, prompt)
     // A2 (1.0.3) — when DM, filter to just the targeted participant.
     // We still allow disabled participants when explicitly targeted —
     // the user clicked their chip and held Cmd, that's an unambiguous
@@ -14299,7 +14315,7 @@ export class EnsembleOrchestrator {
     // survived the truncation. An unknown/removed id (roster changed since
     // the capture) fails soft to the full order: a wider resume beats a
     // thrown error mid-gesture.
-    const rewindResumeIndex = rewind?.resumeFromParticipantId
+    const rewindResumeIndex = !isTeam && rewind?.resumeFromParticipantId
       ? orderedFull.findIndex((participant) => participant.id === rewind.resumeFromParticipantId)
       : -1
     const rotationParticipants =
@@ -14307,7 +14323,7 @@ export class EnsembleOrchestrator {
         ? orderedFull.slice(rewindResumeIndex)
         : orderedFull
     const requestedParticipants = dmTargetParticipant ? [dmTargetParticipant] : rotationParticipants
-    const backgroundMentionResolution = resolveBackgroundMentionRouting({
+    const backgroundMentionResolution = isTeam ? { participantIds: new Set<string>(), ambiguities: [], disabledTargets: [] } : resolveBackgroundMentionRouting({
       text: prompt,
       participants: chat.ensemble.participants
     })
@@ -14320,7 +14336,7 @@ export class EnsembleOrchestrator {
     // Background seats are rostered and addressable, but never consume an
     // ordinary serial/review-wave turn. Only explicitly addressed seats enter
     // this round, and they enter through detached lanes below.
-    const ordered = requestedParticipants.filter(
+    const ordered = isTeam ? requestedParticipants : requestedParticipants.filter(
       (participant) => !isBackgroundParticipant(participant)
     )
     const roundParticipants = [...ordered, ...backgroundParticipants]
@@ -14339,7 +14355,7 @@ export class EnsembleOrchestrator {
     // otherwise a one-participant DM can inherit a roster-wide concurrent
     // policy, either widening scope or failing the concurrent participant
     // count check below.
-    const requestedFanoutPolicy = dmTargetParticipant
+    const requestedFanoutPolicy = isTeam || dmTargetParticipant
       ? 'off'
       : resolveRequestedEnsembleFanoutPolicy(chat.ensemble, {
           concurrentMode,
@@ -14380,7 +14396,7 @@ export class EnsembleOrchestrator {
     const secondInCommandParticipantId = captainParticipantIds[0]
     const configuredSynthesizerParticipantId =
       resolveForegroundSynthesizerParticipantId(chat.ensemble)
-    const roundSynthesizer = electRoundSynthesizer({
+    const roundSynthesizer = isTeam ? undefined : electRoundSynthesizer({
       participants: ordered,
       configuredParticipantId: configuredSynthesizerParticipantId,
       bossmanParticipantId: chat.ensemble.bossmanParticipantId,
@@ -14491,6 +14507,7 @@ export class EnsembleOrchestrator {
         : {}),
       sender,
       prompt: promptForParticipants,
+      ...(isTeam ? { teamOpeningMessages: chat.messages.slice() } : {}),
       ...(dmTargetParticipant ? { dmTargetParticipantId: dmTargetParticipant.id } : {}),
       imageAttachments: normalizedImageAttachments,
       imageThumbnails: normalizedImageThumbnails,
@@ -14813,13 +14830,17 @@ export class EnsembleOrchestrator {
         return
       }
     }
+    if (isTeamRoundId(runtime.roundId)) {
+      if (runtime.teamWaveStarted) return
+      runtime.teamWaveStarted = true
+    }
     // Slice C extension (1.0.3) — convert the fixed for-loop into a
     // mutable remaining-queue so `ensemble_yield(target:...)` can
     // reorder upcoming turns after each completion. The original
     // for-loop iterated `participants` directly; reordering required
     // a queue + while-loop pattern.
     const remaining: EnsembleParticipant[] = [...participants]
-    runtime.remainingParticipants = remaining
+    if (!isTeamRoundId(runtime.roundId)) runtime.remainingParticipants = remaining
     let dispatchAttempts = 0
     let unreachableFailures = 0
     if (
@@ -14852,6 +14873,26 @@ export class EnsembleOrchestrator {
           )
         }
       }
+    }
+
+    if (isTeamRoundId(runtime.roundId)) {
+      const team = this.deps.getChat(runtime.chatId)
+      if (team?.ensemble?.collaborationMode !== 'team') throw new Error('Team identity changed.')
+      if (!concurrentWriteLanesEnabled() && remaining.some((peer) =>
+        !this.resolveFanoutEligibilityPermissions(team, runtime, peer, 'read_only').readOnly
+      )) throw new Error('Concurrent writes are disabled on this host for write-capable Team seats.')
+      let succeeded = false
+      await this.runParallelFanoutPass(runtime, team, remaining, {
+        label: 'Team',
+        promptAuthority: 'user',
+        deriveLaneIntentFromPermissions: true,
+        onCompleteRuns: (runs) => { succeeded = runs.some((run) => run.status === 'answered') }
+      })
+      if (this.ownsRunningRound(runtime)) {
+        this.finishRound(runtime.chatId, runtime.roundId, succeeded ? 'completed' : 'failed')
+        this.clearRuntimeIfCurrent(runtime)
+      }
+      return
     }
 
     if (!options.skipPreamble && options.backgroundParticipants?.length && !runtime.cancelled) {
@@ -18331,14 +18372,17 @@ export class EnsembleOrchestrator {
                     message.metadata?.kind === 'midRunSteering'
                 )
               : undefined
+          const historyChat = runtime.teamOpeningMessages
+            ? { ...dispatchChat, messages: runtime.teamOpeningMessages }
+            : dispatchChat
           const promptChat = userPromptSourceMessage
             ? {
-                ...dispatchChat,
-                messages: dispatchChat.messages.filter(
+                ...historyChat,
+                messages: historyChat.messages.filter(
                   (message) => message.id !== userPromptSourceMessage.id
                 )
               }
-            : dispatchChat
+            : historyChat
       const forceReadOnly = forceReadOnlyForParticipant(participant.id)
       const runScopedExternalPathGrants =
         this.deps.issueRunScopedExternalGrants?.({
@@ -20705,8 +20749,9 @@ export class EnsembleOrchestrator {
           }
         : participant
     )
+    const isTeam = isTeamRoundId(roundId)
     const summaryRecord =
-      status === 'completed'
+      !isTeam && status === 'completed'
         ? findTerminalSynthesizerRoundSummary({
             messages: chat.messages,
             roundId,
@@ -20724,7 +20769,7 @@ export class EnsembleOrchestrator {
       ...persistedQueueFields,
       endedAt,
       participants: nextRoundParticipants,
-      ...(status === 'completed'
+      ...(!isTeam && status === 'completed'
         ? {
             synthesisStatus: resolveRoundSynthesisStatus({
               participants: nextRoundParticipants,
@@ -20770,7 +20815,7 @@ export class EnsembleOrchestrator {
     // (roundId + kind) keep this clock/random-free. Skipped for cancelled
     // rounds (a user Stop isn't a complexity event).
     let nextEscalationSignals = chat.ensemble.escalationSignals
-    if (status === 'completed') {
+    if (!isTeam && status === 'completed') {
       const fresh = detectComplexityEscalation({
         chatId: chat.appChatId,
         roundId,
@@ -20784,7 +20829,7 @@ export class EnsembleOrchestrator {
       nextEscalationSignals = appendEscalationSignals(chat.ensemble.escalationSignals, fresh)
     }
     const nextBossmanControlState =
-      status === 'completed'
+      !isTeam && status === 'completed'
         ? {
             ...(chat.ensemble.bossmanControlState || {}),
             completedRoundCount: (chat.ensemble.bossmanControlState?.completedRoundCount || 0) + 1

@@ -866,3 +866,20 @@ describe('WorkspaceLockMcpAdmissionCoordinator', () => {
     expect(result.runtimeInput).toBe(acquire.mock.calls[0]?.[0])
   })
 })
+
+describe('Team peer control admission', () => {
+  it.each(['ensemble_yield', 'ensemble_fanout', 'ensemble_lane_result', 'ensemble_control'])(
+    'rejects %s from a Team scope, including a context with just the canonical chat binding',
+    async (toolName) => {
+      const coordinator = new WorkspaceLockMcpAdmissionCoordinator(
+        dependencies({
+          getChat: () => ({ ensemble: { collaborationMode: 'team' } })
+        })
+      )
+      const result = await coordinator.admit(
+        input({ toolName, args: toolName === 'ensemble_control' ? { action: 'status' } : {} })
+      )
+      expect(result).toMatchObject({ ok: false, reason: expect.stringContaining('Team peers') })
+    }
+  )
+})

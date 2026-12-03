@@ -1,3 +1,4 @@
+import { isTeamOrderingTool, isTeamRoundId } from './team/TeamRound'
 import { resolve } from 'node:path'
 import { waitForWorkspaceLockStateChange } from './WorkspaceLockAvailability'
 import { bindSharedWorkspaceActor, sharedWorkspaceOperationActive } from './sharedWorkspace/SharedWorkspaceSession'
@@ -33,6 +34,7 @@ export interface WorkspaceLockMcpAdmissionContext {
 }
 
 export interface WorkspaceLockMcpAdmissionChat {
+  ensemble?: { collaborationMode?: string }
   workspacePath?: string
   title?: string
 }
@@ -214,6 +216,12 @@ export class WorkspaceLockMcpAdmissionCoordinator {
       return this.denied(input.toolName, contract.reason, {
         code: contract.code
       })
+    }
+    if (isTeamOrderingTool(contract.effectiveToolName, input.args) &&
+        (isTeamRoundId(input.context.ensembleRun?.roundId) ||
+          (input.context.appChatId &&
+            this.deps.getChat(input.context.appChatId)?.ensemble?.collaborationMode === 'team'))) {
+      return this.denied(input.toolName, 'Team peers cannot direct or await Ensemble lanes.')
     }
     if (
       contract.lock !== 'workspace-paths' &&

@@ -96,6 +96,7 @@ import type {
   ContinuousHopsGoalStatus,
   ContinuousHopsRoundStatus
 } from '../components/ContinuousHopsLimitChip'
+import { TeamRoster } from './TeamRoster'
 import { EnsembleParticipantsAboveRow } from '../components/EnsembleParticipantsAboveRow'
 import { EnsembleRosterPresetPicker } from '../components/EnsembleRosterPresetPicker'
 import { EnsembleSeatNavigatorRail } from '../components/EnsembleSeatNavigatorRail'
@@ -1447,7 +1448,7 @@ function ComposerInner(props: ComposerProps): React.JSX.Element {
   // are retired (Continuous-only; per-model ingest budgets — see
   // shared/ensembleSeatIngest.ts).
   const renderEnsembleOrchestrationRow = (): React.JSX.Element | null => {
-    if (!isCurrentEnsembleChat || !currentChat?.ensemble) return null
+    if (!isCurrentEnsembleChat || !currentChat?.ensemble || currentChat.ensemble.collaborationMode === 'team') return null
     return (
       <EnsembleOrchestrationRow
         activeFanoutPolicy={activeEnsembleFanoutPolicy}
@@ -2482,13 +2483,13 @@ function ComposerInner(props: ComposerProps): React.JSX.Element {
                 <h1>
                   {isCurrentGlobalChat ? (
                     <>
-                      <span>New Ensemble chat in </span>
+                      <span>New {currentChat?.ensemble?.collaborationMode === 'team' ? 'Team' : 'Ensemble'} chat in </span>
                       <strong className={workspaceNameClass}>General Chat</strong>
                       <span>.</span>
                     </>
                   ) : (
                     <>
-                      <span>New Ensemble chat in </span>
+                      <span>New {currentChat?.ensemble?.collaborationMode === 'team' ? 'Team' : 'Ensemble'} chat in </span>
                       <strong className={workspaceNameClass}>
                         {currentWorkspace?.displayName || 'TaskWraith'}
                       </strong>
@@ -2858,7 +2859,7 @@ function ComposerInner(props: ComposerProps): React.JSX.Element {
                   ensemble state. Workflow welcome already used this hierarchy;
                   normal ensemble welcome used to render a standalone hero copy,
                   which left the controls visually detached from the chip row. */}
-                  {currentChat?.chatKind === 'ensemble' && (
+                  {currentChat?.chatKind === 'ensemble' && currentChat.ensemble?.collaborationMode !== 'team' && (
                     <EnsembleRosterPresetPicker
                       ensemble={currentChat.ensemble}
                       disabled={isCurrentEnsembleRoundRunning}
@@ -2869,7 +2870,17 @@ function ComposerInner(props: ComposerProps): React.JSX.Element {
                       secondRow={renderEnsembleOrchestrationRow()}
                     />
                   )}
-                  {currentChat?.chatKind === 'ensemble' && (
+                  {currentChat?.ensemble?.collaborationMode === 'team' ? (
+                    <TeamRoster
+                      config={currentChat.ensemble}
+                      selected={effectiveSelectedParticipantId}
+                      onSelect={handleSelectParticipant}
+                      busy={isCurrentEnsembleRoundRunning}
+                      onChange={(participants) => commitEnsembleRosterChange({
+                        ...currentChat, ensemble: { ...currentChat.ensemble!, participants }
+                      })}
+                    />
+                  ) : currentChat?.chatKind === 'ensemble' && (
                     <EnsembleParticipantsAboveRow
                       chat={currentChat}
                       participantProjection={currentComposerMentionParticipants}
@@ -5380,7 +5391,7 @@ function ComposerInner(props: ComposerProps): React.JSX.Element {
               <ComposerEnsembleToggleButton
                 enabled={isCurrentEnsembleChat}
                 visible={Boolean(
-                  currentChat &&
+                  currentChat && currentChat.ensemble?.collaborationMode !== 'team' &&
                   !isCurrentChatLinkedChild &&
                   (isEnsembleModeEnabled || isCurrentEnsembleChat)
                 )}

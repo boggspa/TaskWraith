@@ -1,3 +1,4 @@
+import { createTeamConfig } from '../team/TeamRound'
 import {
   assertPeopleDonorMutationAllowed,
   pendingPeopleDonorMutation
@@ -7912,7 +7913,7 @@ export class AppStore {
   }
 
   static createEnsembleChat(
-    args: { workspaceId?: string; workspacePath?: string } = {},
+    args: { workspaceId?: string; workspacePath?: string; collaborationMode?: 'team' } = {},
     configuredProviders?: Set<ProviderId>
   ): ChatRecord {
     this.assertHistoryMutationAllowed({
@@ -7923,12 +7924,14 @@ export class AppStore {
     const activeProvider = coerceProviderForPersistence(settings.activeProvider, settings)
     const scope: ChatRecord['scope'] =
       args.workspaceId && args.workspacePath ? 'workspace' : 'global'
+    const config = createDefaultEnsembleConfig(activeProvider, configuredProviders)
+    const isTeam = args.collaborationMode === 'team'
     const chat: ChatRecord = {
       appChatId: randomUUID(),
       scope,
       chatKind: 'ensemble',
       provider: activeProvider,
-      title: 'New Ensemble',
+      title: isTeam ? 'New Team' : 'New Ensemble',
       ...(scope === 'workspace'
         ? { workspaceId: args.workspaceId, workspacePath: args.workspacePath }
         : {}),
@@ -7938,7 +7941,7 @@ export class AppStore {
       workflowMode: 'normal',
       messages: [],
       runs: [],
-      ensemble: createDefaultEnsembleConfig(activeProvider, configuredProviders)
+      ensemble: isTeam ? createTeamConfig(config) : config
     }
     if (settings.storeLocalChatHistory) {
       this.saveChat(chat)

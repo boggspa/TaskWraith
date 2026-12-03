@@ -307,55 +307,82 @@ describe('launchWelcomeBackgroundThread', () => {
     expect(reapAbandonedChats).toHaveBeenCalledWith('background')
   })
 
-  it('dispatches immediately and preserves a draft edited during chat creation', async () => {
-    const source = chat({ scope: 'global', workspaceId: undefined, workspacePath: undefined })
-    const fresh = chat({
-      appChatId: 'background-global',
-      scope: 'global',
-      workspaceId: undefined,
-      workspacePath: undefined
-    })
-    const executeRun = vi.fn()
-    const clearDraft = vi.fn()
+  it.each(['single', 'team'] as const)(
+    'dispatches a global %s and preserves a draft edited during creation',
+    async (mode) => {
+      const group: Partial<ChatRecord> =
+        mode === 'team'
+          ? {
+              chatKind: 'ensemble',
+              ensemble: {
+                enabled: true,
+                maxParticipants: 2,
+                collaborationMode: 'team',
+                participants: []
+              }
+            }
+          : {}
 
-    await launchWelcomeBackgroundThread(
-      {
-        target: {
-          chat: source,
-          prompt: 'First prompt',
-          sessionTrust: false,
-          imageAttachments: [],
-          discordContextSelection: null
+      const source = chat({
+        ...group,
+        scope: 'global',
+        workspaceId: undefined,
+        workspacePath: undefined
+      })
+      const fresh = chat({
+        ...group,
+        appChatId: 'background-global',
+        scope: 'global',
+        workspaceId: undefined,
+        workspacePath: undefined
+      })
+      const createEnsembleChat = vi.fn(async () => fresh)
+      const executeRun = vi.fn()
+      const clearDraft = vi.fn()
+
+      await launchWelcomeBackgroundThread(
+        {
+          target: {
+            chat: source,
+            prompt: 'First prompt',
+            sessionTrust: false,
+            imageAttachments: [],
+            discordContextSelection: null
+          },
+          request: { ...request(source), scope: 'global', prompt: 'First prompt' }
         },
-        request: { ...request(source), scope: 'global', prompt: 'First prompt' }
-      },
-      {
-        createWorkspaceChat: vi.fn(async () => fresh),
-        createGlobalChat: vi.fn(async () => fresh),
-        createEnsembleChat: vi.fn(async () => fresh),
-        saveChat: vi.fn(async (created) => created),
-        recordChat: vi.fn(),
-        projectIdsForChat: vi.fn(() => []),
-        addChatToProject: vi.fn(),
-        createRunId: () => 'background-run',
-        queueRun: vi.fn(),
-        executeRun,
-        currentDraft: () => 'Second prompt',
-        clearDraft,
-        clearSubmittedContext: vi.fn(),
-        reapAbandonedChats: vi.fn(),
-        formatScheduledRunTime: (value) => value
-      }
-    )
+        {
+          createWorkspaceChat: vi.fn(async () => fresh),
+          createGlobalChat: vi.fn(async () => fresh),
+          createEnsembleChat,
+          saveChat: vi.fn(async (created) => created),
+          recordChat: vi.fn(),
+          projectIdsForChat: vi.fn(() => []),
+          addChatToProject: vi.fn(),
+          createRunId: () => 'background-run',
+          queueRun: vi.fn(),
+          executeRun,
+          currentDraft: () => 'Second prompt',
+          clearDraft,
+          clearSubmittedContext: vi.fn(),
+          reapAbandonedChats: vi.fn(),
+          formatScheduledRunTime: (value) => value
+        }
+      )
 
-    expect(executeRun).toHaveBeenCalledTimes(1)
-    expect(executeRun.mock.calls[0][0]).toMatchObject({
-      appRunId: 'background-run',
-      scope: 'global',
-      chatRecord: expect.objectContaining({ appChatId: 'background-global' })
-    })
-    expect(clearDraft).not.toHaveBeenCalled()
-  })
+      if (mode === 'team') {
+        expect(createEnsembleChat).toHaveBeenCalledWith({ collaborationMode: 'team' })
+        expect(executeRun.mock.calls[0][0].chatRecord.ensemble.collaborationMode).toBe('team')
+      } else expect(createEnsembleChat).not.toHaveBeenCalled()
+      expect(executeRun).toHaveBeenCalledTimes(1)
+      expect(executeRun.mock.calls[0][0]).toMatchObject({
+        appRunId: 'background-run',
+        scope: 'global',
+        chatRecord: expect.objectContaining({ appChatId: 'background-global' })
+      })
+      expect(clearDraft).not.toHaveBeenCalled()
+    }
+  )
 })
 
 describe('welcome background thread wiring', () => {

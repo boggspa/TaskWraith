@@ -1,4 +1,5 @@
 import { stripExternalProviderThreadImportContinuity } from '../../shared/externalProviderThreadImport'
+import { normalizeTeamConfig } from '../team/TeamRound'
 import { normalizeEnsembleAuthority } from '../../shared/ensembleAuthority'
 import { canonicalizeExternalPathGrantMetadata } from './ExternalPathGrants'
 import { normalizeChatWorkflowMode } from './slices/workflowNormalizers'
@@ -78,6 +79,15 @@ export function normalizeCatalogueChatRecord(
             Array.isArray(stored?.participants) && stored.participants.length > 0
               ? stored.participants
               : defaults.participants
+          if (stored?.collaborationMode === 'team') {
+            return normalizeTeamConfig({
+              ...stored,
+              participants: Array.isArray(stored.participants) ? stored.participants : [],
+              activeRound: stored.activeRound
+                ? discardForeignEnsembleTurnTransition(stored.activeRound, runtimeInstanceId)
+                : undefined
+            })
+          }
           const authority = normalizeEnsembleAuthority({
             participants,
             bossmanParticipantId: stored?.bossmanParticipantId ?? defaults.bossmanParticipantId,

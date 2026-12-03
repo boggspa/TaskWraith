@@ -167,6 +167,7 @@ const CHROME_FIELDS = fields({
   ensemble: fields({
     ...scalars(
       [
+        'collaborationMode',
         'ensembleId',
         'name',
         'brief',

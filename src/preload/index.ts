@@ -2385,7 +2385,7 @@ const api = {
   createChat: (workspaceId: string, workspacePath: string) =>
     ipcRenderer.invoke('create-chat', workspaceId, workspacePath),
   createGlobalChat: () => ipcRenderer.invoke('create-global-chat'),
-  createEnsembleChat: (args?: { workspaceId?: string; workspacePath?: string }) =>
+  createEnsembleChat: (args?: { workspaceId?: string; workspacePath?: string; collaborationMode?: 'team' }) =>
     ipcRenderer.invoke('create-ensemble-chat', args),
   postBlackboardEntry: (payload: {
     chatId: string

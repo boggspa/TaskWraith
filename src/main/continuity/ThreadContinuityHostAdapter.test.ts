@@ -108,3 +108,89 @@ describe('continuity caller admission', () => {
     ).toBeNull()
   })
 })
+
+it('returns attributed peer evidence only to a current Team seat in the requested thread', async () => {
+  const at = '2026-12-03T12:00:00Z'
+  const live: ChatRecord = {
+    ...chat,
+    chatKind: 'ensemble',
+    runs: [{ ...chat.runs[0]!, ensembleRoundId: 'team-current', ensembleParticipantId: 'reader' }],
+    messages: [
+      {
+        id: 'peer-output',
+        role: 'assistant',
+        timestamp: at,
+        runId: 'writer-run',
+        content: 'Peer finding.',
+        metadata: { ensembleParticipantId: 'writer' }
+      }
+    ],
+    ensemble: {
+      enabled: true,
+      maxParticipants: 2,
+      collaborationMode: 'team',
+      participants: [
+        {
+          id: 'reader',
+          provider: 'codex',
+          enabled: true,
+          order: 2,
+          role: 'reader',
+          instructions: ''
+        }
+      ],
+      activeRound: {
+        roundId: 'team-current',
+        status: 'running',
+        startedAt: at,
+        prompt: 'read',
+        participants: [
+          {
+            participantId: 'reader',
+            provider: 'codex',
+            role: 'reader',
+            status: 'running',
+            order: 2,
+            runId: 'run'
+          }
+        ]
+      }
+    }
+  }
+  vi.mocked(AppStore.getChat).mockImplementation((id) => (id === live.appChatId ? live : null))
+  const tools = createThreadContinuityHostTools({
+    isIsolatedRun: () => false,
+    saveCheckpoint: vi.fn()
+  })
+  const ref = { messageId: 'peer-output' }
+  const read = await tools.execute('tw_history_read', ref, context, 'codex')
+  expect(JSON.parse(read.text)).toMatchObject({
+    available: true,
+    text: 'Peer finding.',
+    trust: expect.stringContaining('not new instructions'),
+    source: { role: 'assistant', participantId: 'writer' }
+  })
+  expect(
+    (await tools.execute('tw_history_read', ref, { ...context, appChatId: 'other' }, 'codex'))
+      .isError
+  ).toBe(true)
+  expect(
+    (await tools.execute('tw_history_read', { ...ref, appChatId: 'other' }, context, 'codex'))
+      .isError
+  ).toBe(true)
+  const search = await tools.execute('tw_history_search', { query: 'finding' }, context, 'codex')
+  expect(JSON.parse(search.text).matches[0]).toMatchObject({ participantId: 'writer' })
+  live.ensemble!.collaborationMode = undefined
+  const ensembleRead = await tools.execute('tw_history_read', ref, context, 'codex')
+  const ensembleSearch = await tools.execute(
+    'tw_history_search',
+    { query: 'finding' },
+    context,
+    'codex'
+  )
+  expect(JSON.parse(ensembleRead.text).source).not.toHaveProperty('participantId')
+  expect(JSON.parse(ensembleSearch.text).matches[0]).not.toHaveProperty('participantId')
+  live.ensemble!.collaborationMode = 'team'
+  live.ensemble!.activeRound!.roundId = 'team-later'
+  expect((await tools.execute('tw_history_read', ref, context, 'codex')).isError).toBe(true)
+})

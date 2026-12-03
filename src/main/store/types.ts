@@ -1989,6 +1989,8 @@ export interface EnsembleBossmanStatusRequest {
 }
 
 export interface EnsembleConfig {
+  /** Absent on existing ordered Ensembles. Team seats start each request as peers. */
+  collaborationMode?: 'team'
   enabled: boolean
   maxParticipants: number
   /**

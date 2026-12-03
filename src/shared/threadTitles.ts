@@ -9,6 +9,7 @@ export const THREAD_TITLE_LOCAL_AI_MAX_CHARS = 60
 export const PLACEHOLDER_THREAD_TITLES: ReadonlySet<string> = new Set([
   'New Chat',
   'New Ensemble',
+  'New Team',
   'New Workflow'
 ])
 

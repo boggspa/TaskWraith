@@ -148,7 +148,8 @@ export function createThreadContinuityToolExecutors(deps: ThreadContinuityDeps) 
               limit: number(args.limit, 'limit', 1, 10),
               searchDetails: args.searchDetails as boolean | undefined
             },
-            guardedRead
+            guardedRead,
+            chat.ensemble?.collaborationMode === 'team'
           )
         } else if (tool === 'tw_history_read') {
           validateKeys(args, ['messageId', 'activityId', 'field', 'offset', 'maxBytes'])
@@ -165,7 +166,8 @@ export function createThreadContinuityToolExecutors(deps: ThreadContinuityDeps) 
               offset: number(args.offset, 'offset', 0, 32 * 1024 * 1024),
               maxBytes: number(args.maxBytes, 'maxBytes', 4, 8192)
             },
-            guardedRead
+            guardedRead,
+            chat.ensemble?.collaborationMode === 'team'
           )
         } else {
           validateKeys(args, ['op', 'text', 'references', 'expectedRevision'])
