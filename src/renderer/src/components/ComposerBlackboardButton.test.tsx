@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs'
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, vi } from 'vitest'
+import type { ReactElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import type { BlackboardEntry, ChatRecord } from '../../../main/store/types'
 import {
@@ -11,6 +12,7 @@ import {
   buildComposerBlackboardColumns,
   buildBlackboardGroups
 } from './ComposerBlackboardButton'
+import { BlackboardRemoveAllButton } from './BlackboardRemoveAllButton'
 
 const blackboardCss = readFileSync(
   new URL('../assets/css/08-theme-picker-overrides.css', import.meta.url),
@@ -266,5 +268,45 @@ describe('ComposerBlackboardDeleteButton (static render)', () => {
     )
 
     expect(html).toContain('disabled')
+  })
+})
+
+describe('BlackboardRemoveAllButton', () => {
+  it('asks before removing all posts and honors cancellation', () => {
+    const confirm = vi.fn().mockReturnValueOnce(false).mockReturnValueOnce(true)
+    const onRemove = vi.fn()
+    vi.stubGlobal('window', { confirm })
+    try {
+      const button = BlackboardRemoveAllButton({
+        className: 'composer-blackboard-clear-all',
+        removing: false,
+        disabled: false,
+        onRemove
+      }) as ReactElement<{ onClick: () => void }>
+      expect(renderToStaticMarkup(button)).toContain('>Remove all</button>')
+      button.props.onClick()
+      expect(confirm).toHaveBeenCalledWith(
+        'Remove all posts from this Blackboard? This cannot be undone.'
+      )
+      expect(onRemove).not.toHaveBeenCalled()
+
+      button.props.onClick()
+      expect(onRemove).toHaveBeenCalledOnce()
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it('disables the action while the board is being cleared', () => {
+    const html = renderToStaticMarkup(
+      <BlackboardRemoveAllButton
+        className="pinned-blackboard-clear-all"
+        removing
+        disabled={false}
+        onRemove={() => undefined}
+      />
+    )
+    expect(html).toContain('disabled')
+    expect(html).toContain('>Removing…</button>')
   })
 })

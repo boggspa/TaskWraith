@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import type { BlackboardEntry } from '../store/types'
+import type { BlackboardEntry, ChatRecord } from '../store/types'
 import {
   BLACKBOARD_DIGEST_HEADER,
   BLACKBOARD_EXTERNAL_DIGEST_HEADER,
@@ -10,6 +10,7 @@ import {
   BLACKBOARD_MAX_STORE_LEN,
   BLACKBOARD_MAX_TTL_MINUTES,
   BLACKBOARD_MAX_VALUE_LEN,
+  applyBlackboardPostToChat,
   deriveBlackboardFromRoundSummary,
   formatBlackboardCapacityNotice,
   formatBlackboardForPrompt,
@@ -51,6 +52,29 @@ function entry(overrides: Partial<BlackboardEntry> = {}): BlackboardEntry {
     ...(overrides.mediaRefs ? { mediaRefs: overrides.mediaRefs } : {})
   }
 }
+
+describe('applyBlackboardPostToChat', () => {
+  it('preserves a clear and posts made while another post prepared its images', () => {
+    const removed = entry({ id: 'removed', key: 'old note' })
+    const pending = entry({ id: 'pending', key: 'note with an image' })
+    const newer = entry({ id: 'newer', key: 'posted after the clear' })
+    const ensemble = { blackboard: [removed] }
+    const beforeClear = {
+      appChatId: pending.chatId,
+      ensemble
+    } as ChatRecord
+    const current = { ...beforeClear, ensemble: { ...ensemble, blackboard: [] } }
+    const afterNewerPost = applyBlackboardPostToChat(current, newer)
+    if (!afterNewerPost.ok) throw new Error(afterNewerPost.error)
+
+    const result = applyBlackboardPostToChat(afterNewerPost.updatedChat, pending)
+
+    expect(result).toMatchObject({
+      ok: true,
+      updatedChat: { ensemble: { blackboard: [newer, pending], blackboardTombstones: [] } }
+    })
+  })
+})
 
 describe('validateBlackboardPollOptions', () => {
   it('normalizes 2–6 unique plain-text options', () => {

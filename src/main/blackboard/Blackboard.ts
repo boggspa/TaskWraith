@@ -17,6 +17,7 @@ import type {
   BlackboardEvictionTombstone,
   BlackboardPoll,
   BlackboardScope,
+  ChatRecord,
   TranscriptMediaRef
 } from '../store/types'
 import {
@@ -494,6 +495,35 @@ export function upsertBlackboardEntry(
     entries: working,
     tombstones: boundEvictionTombstones(tombstones)
   }
+}
+
+/** Use the current chat after image ingestion so a pending post preserves recent board edits. */
+export function applyBlackboardPostToChat(chat: ChatRecord | null, entry: BlackboardEntry) {
+  if (!chat?.ensemble) {
+    return { ok: false as const, error: 'Blackboard entries require an Ensemble chat.' }
+  }
+  const entries = chat.ensemble.blackboard ?? []
+  const result = upsertBlackboardEntry(entries, entry, {
+    currentRoundId: chat.ensemble.activeRound?.roundId || entry.roundId,
+    tombstones: chat.ensemble.blackboardTombstones
+  })
+  if (!result.ok) {
+    const notice =
+      formatBlackboardCapacityNotice(entries) || 'Retire stale notes before posting again.'
+    return { ok: false as const, error: `${result.code}: ${notice}` }
+  }
+  const updatedAt = Date.now()
+  const updatedChat: ChatRecord = {
+    ...chat,
+    ensemble: {
+      ...chat.ensemble,
+      blackboard: result.entries,
+      blackboardTombstones: result.tombstones,
+      updatedAt: new Date(updatedAt).toISOString()
+    },
+    updatedAt
+  }
+  return { ok: true as const, updatedChat }
 }
 
 /**

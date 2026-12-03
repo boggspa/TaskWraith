@@ -9,6 +9,7 @@ import {
   BlackboardImageAttachmentPicker,
   useBlackboardImageDropZone
 } from './BlackboardImageAttachmentPicker'
+import { BlackboardRemoveAllButton } from './BlackboardRemoveAllButton'
 import { MarkdownMessage } from './MarkdownMessage'
 
 // Grouping/order/sort helpers moved to the shared BlackboardEntryCard module
@@ -192,11 +193,7 @@ function BlackboardSection({
     }
   }
   const clearAllEntries = async () => {
-    if (!chat?.appChatId || visibleCount === 0 || deletingEntryId || clearingAll) return
-    const confirmed = window.confirm(
-      `Delete all ${visibleCount} Blackboard ${visibleCount === 1 ? 'entry' : 'entries'}? This cannot be undone.`
-    )
-    if (!confirmed) return
+    if (!chat?.appChatId || !canPost || entries.length === 0 || deletingEntryId || clearingAll) return
     setClearingAll(true)
     setActionError(null)
     try {
@@ -213,16 +210,13 @@ function BlackboardSection({
       <div className="pinned-section-heading">
         <span>Blackboard</span>
         {visibleCount > 0 && <small>{visibleCount}</small>}
-        {canPost && visibleCount > 0 && (
-          <button
-            type="button"
+        {canPost && entries.length > 0 && (
+          <BlackboardRemoveAllButton
             className="pinned-blackboard-clear-all"
-            onClick={clearAllEntries}
-            disabled={deletingEntryId !== null || clearingAll}
-            title={clearingAll ? 'Deleting all entries...' : 'Delete all Blackboard entries'}
-          >
-            {clearingAll ? 'Deleting...' : 'Delete all'}
-          </button>
+            onRemove={clearAllEntries}
+            disabled={deletingEntryId !== null}
+            removing={clearingAll}
+          />
         )}
       </div>
       {canPost && (

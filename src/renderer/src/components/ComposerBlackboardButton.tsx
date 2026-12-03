@@ -29,6 +29,7 @@ import {
   BlackboardImageAttachmentPicker,
   useBlackboardImageDropZone
 } from './BlackboardImageAttachmentPicker'
+import { BlackboardRemoveAllButton } from './BlackboardRemoveAllButton'
 import { BlackboardGlyph } from './icons/BlackboardGlyph'
 
 /**
@@ -310,11 +311,7 @@ export function ComposerBlackboardButton(props: ComposerBlackboardButtonProps): 
 
   const clearAllEntries = async (): Promise<void> => {
     const chatId = props.chat?.appChatId
-    if (!chatId || !canDelete || entryCount === 0 || deletingEntryId || clearingAll) return
-    const confirmed = window.confirm(
-      `Delete all ${entryCount} Blackboard ${entryCount === 1 ? 'entry' : 'entries'}? This cannot be undone.`
-    )
-    if (!confirmed) return
+    if (!chatId || !canDelete || entries.length === 0 || deletingEntryId || clearingAll) return
     setClearingAll(true)
     setDeleteError(null)
     try {
@@ -409,16 +406,13 @@ export function ComposerBlackboardButton(props: ComposerBlackboardButtonProps): 
               {entryCount > 0 && (
                 <span className="composer-blackboard-popover-count">{entryCount}</span>
               )}
-              {canDelete && entryCount > 0 && (
-                <button
-                  type="button"
+              {canDelete && entries.length > 0 && (
+                <BlackboardRemoveAllButton
                   className="composer-blackboard-clear-all"
-                  onClick={clearAllEntries}
-                  disabled={deletingEntryId !== null || clearingAll}
-                  title={clearingAll ? 'Deleting all entries...' : 'Delete all Blackboard entries'}
-                >
-                  {clearingAll ? 'Deleting...' : 'Delete all'}
-                </button>
+                  onRemove={clearAllEntries}
+                  disabled={deletingEntryId !== null}
+                  removing={clearingAll}
+                />
               )}
             </div>
             <div className="composer-blackboard-list" role="list">

@@ -2635,6 +2635,7 @@ import { resolveRosterUpdateBossmanAssignment } from './EnsembleRosterUpdate'
 import { buildEnsembleYieldToolResult } from './EnsembleYieldToolResult'
 import { handleScoutBrief, type ScoutBriefConfidence, type ScoutBriefRecord } from './ScoutBrief'
 import {
+  applyBlackboardPostToChat,
   formatBlackboardCapacityNotice,
   makeBlackboardEntry,
   markBlackboardEntriesSeen,
@@ -43779,32 +43780,18 @@ async function executeUnscopedGeminiMcpTool(
               !toolIsError && persistedImages?.ok
                 ? makeBlackboardEntry({ ...entryInput, mediaRefs: persistedImages.mediaRefs })
                 : null
-            const upsert = entry
-              ? upsertBlackboardEntry(chat.ensemble.blackboard || [], entry, {
-                  currentRoundId: activeRound?.roundId || roundResolution.roundId,
-                  tombstones: chat.ensemble.blackboardTombstones,
-                  prunedAt: createdAt
-                })
+            const update = entry
+              ? applyBlackboardPostToChat(AppStore.getChat(chat.appChatId), entry)
               : null
-            if (!toolIsError && (!entry || !upsert || !upsert.ok)) {
+            if (!toolIsError && (!entry || !update?.ok)) {
               toolIsError = true
               text = mcpEnsembleJson({
                 ok: false,
                 tool: 'blackboard_post',
                 error: 'Blackboard entry could not be finalized after image ingestion.'
               })
-            } else if (!toolIsError && entry && upsert?.ok) {
-              const updated: ChatRecord = {
-                ...chat,
-                ensemble: {
-                  ...chat.ensemble,
-                  blackboard: upsert.entries,
-                  blackboardTombstones: upsert.tombstones,
-                  updatedAt: createdAt
-                },
-                updatedAt: Date.now()
-              }
-              saveAndBroadcastChat(updated)
+            } else if (!toolIsError && entry && update?.ok) {
+              saveAndBroadcastChat(update.updatedChat)
               const transcriptEvent = buildBlackboardPostTranscriptEvent(entry, participant)
               ensembleOrchestratorRef?.appendStatusForRun(
                 context.appRunId || '',
@@ -50731,27 +50718,9 @@ if (isGeminiMcpBridgeProcess) {
           if (!entry) {
             return { ok: false, reason: 'Blackboard entry requires non-empty key and value.' }
           }
-          const upsert = upsertBlackboardEntry(chat.ensemble.blackboard || [], entry, {
-            currentRoundId: chat.ensemble.activeRound?.roundId || roundResolution.roundId,
-            tombstones: chat.ensemble.blackboardTombstones,
-            prunedAt: createdAt
-          })
-          if (!upsert.ok) {
-            return {
-              ok: false,
-              reason: `${upsert.code}: ${formatBlackboardCapacityNotice(chat.ensemble.blackboard || []) || 'Retire stale notes before posting again.'}`
-            }
-          }
-          const updated = {
-            ...chat,
-            ensemble: {
-              ...chat.ensemble,
-              blackboard: upsert.entries,
-              blackboardTombstones: upsert.tombstones,
-              updatedAt: createdAt
-            },
-            updatedAt: Date.now()
-          }
+          const update = applyBlackboardPostToChat(AppStore.getChat(chat.appChatId), entry)
+          if (!update.ok) return { ok: false, reason: update.error }
+          const updated = update.updatedChat
           saveAndBroadcastChat(updated)
           const canonical = canonicalRemoteWorkspaceId(updated.workspaceId)
           if (canonical) pushRemoteThreadSnapshot(updated, canonical)
@@ -63829,27 +63798,9 @@ if (isGeminiMcpBridgeProcess) {
           mediaRefs: persistedImages.mediaRefs
         })
         if (!entry) throw new Error('Blackboard entry could not be finalized.')
-        const upsert = upsertBlackboardEntry(chat.ensemble.blackboard || [], entry, {
-          currentRoundId: chat.ensemble.activeRound?.roundId || roundResolution.roundId,
-          tombstones: chat.ensemble.blackboardTombstones,
-          prunedAt: createdAt
-        })
-        if (!upsert.ok) {
-          throw new Error(
-            `${upsert.code}: ${formatBlackboardCapacityNotice(chat.ensemble.blackboard || []) || 'Retire stale notes before posting again.'}`
-          )
-        }
-        const updated: ChatRecord = {
-          ...chat,
-          ensemble: {
-            ...chat.ensemble,
-            blackboard: upsert.entries,
-            blackboardTombstones: upsert.tombstones,
-            updatedAt: createdAt
-          },
-          updatedAt: Date.now()
-        }
-        saveAndBroadcastChat(updated)
+        const update = applyBlackboardPostToChat(AppStore.getChat(chatId), entry)
+        if (!update.ok) throw new Error(update.error)
+        saveAndBroadcastChat(update.updatedChat)
         return { ok: true, entry }
       }
     )
