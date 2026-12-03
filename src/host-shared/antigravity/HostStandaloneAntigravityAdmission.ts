@@ -33,6 +33,7 @@ const SAFE_REASONING_LABELS: Readonly<Record<string, string>> = {
   low: 'Low',
   medium: 'Medium',
   high: 'High',
+  xhigh: 'Extra High',
   on: 'On'
 }
 

@@ -5,7 +5,7 @@
  * composer picker instead lists each HOST model once with a human-readable
  * name and drives the variant through the shared reasoning slider.
  *
- * The grouping is PATTERN-based (an explicit `-high|-medium|-low` suffix),
+ * The grouping is PATTERN-based (a recognized reasoning suffix),
  * not a static relabel table, so live-discovered future variants group the
  * same way and an unknown id degrades to a prettified passthrough row.
  * `-thinking` is deliberately NOT an effort suffix — it names a distinct
@@ -37,13 +37,18 @@ function stripAntigravityAcpModelNamespace(modelId: string): string {
   return trimmed
 }
 
-export type AntigravityEffort = 'high' | 'medium' | 'low'
+export type AntigravityEffort = 'low' | 'medium' | 'high' | 'xhigh'
 export type AntigravityReasoningEffort = AntigravityEffort | 'on'
 
 /** Slider presentation order (matches the Grok/Cursor ladder, low → high). */
-export const ANTIGRAVITY_EFFORT_ORDER: readonly AntigravityEffort[] = ['low', 'medium', 'high']
+export const ANTIGRAVITY_EFFORT_ORDER: readonly AntigravityEffort[] = [
+  'low',
+  'medium',
+  'high',
+  'xhigh'
+]
 
-const VARIANT_EFFORT_SUFFIX = /-(high|medium|low)$/
+const VARIANT_EFFORT_SUFFIX = /-(xhigh|high|medium|low)$/
 export const FAST_MODEL_IDS = new Set(['flash-3.7', 'flash-3.6', 'flash-3.5'])
 
 const FIXED_REASONING_MODELS: Record<string, AntigravityReasoningEffort> = {
@@ -114,7 +119,7 @@ function collectDisplayNameTokens(modelId: string): string[] {
 export interface AntigravityVariantGroup {
   baseId: string
   displayName: string
-  /** Present variants in slider order (low → high). */
+  /** Present variants in ascending effort order. */
   variants: Array<{ effort: AntigravityEffort; id: string; ultraTaskSupported?: boolean }>
   /** Catalogue-first variant — what a fresh click on the row selects. */
   defaultId: string
@@ -265,7 +270,9 @@ export function groupAntigravityModelRows(
 /** Ladder label for one antigravity stop. The fixed-reasoning rows carry `on`,
  * which reads as "Thinking" — it is a mode, not an effort level. */
 export function antigravityEffortLabel(effort: AntigravityReasoningEffort): string {
-  return effort === 'on' ? 'Thinking' : effort.charAt(0).toUpperCase() + effort.slice(1)
+  if (effort === 'on') return 'Thinking'
+  if (effort === 'xhigh') return 'Extra High'
+  return effort.charAt(0).toUpperCase() + effort.slice(1)
 }
 
 export interface AntigravityReasoningLadderOption {
@@ -287,8 +294,7 @@ export function antigravityVariantGroupForModel(
 
 /**
  * The wire model UltraTask rides on for `modelId`. A variant family maps onto
- * its HIGHEST present variant (its ceiling — `-high` today, but derived rather
- * than hardcoded so a family that ships without one still has a target); a
+ * its highest present variant. A
  * fixed-reasoning row is already at its ceiling and maps onto itself. Null when
  * the model has no reasoning of its own for UltraTask to sit on top of.
  */
