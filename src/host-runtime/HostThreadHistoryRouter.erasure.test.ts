@@ -49,11 +49,12 @@ const routers: HostThreadHistoryRouter[] = []
 
 const turn = (): Promise<void> => new Promise((resolve) => setImmediate(resolve))
 
-async function until(condition: () => boolean, what: string): Promise<void> {
-  for (let turns = 0; !condition(); turns += 1) {
-    if (turns > 2000) throw new Error(`never: ${what}`)
-    await turn()
-  }
+function signal(): { promise: Promise<void>; resolve: () => void } {
+  let resolve!: () => void
+  const promise = new Promise<void>((done) => {
+    resolve = done
+  })
+  return { promise, resolve }
 }
 
 beforeEach(() => {
@@ -92,14 +93,13 @@ function seededRecord(chatId: string): { journal: IncrementalChatJournal; record
   return { journal, record }
 }
 
-function seedPortOf(): HostThreadLogSeedPort & { asked: number; hold: Promise<void> | null } {
+function seedPortOf(onSeed?: () => Promise<void>): HostThreadLogSeedPort & { asked: number } {
   const port = {
     asked: 0,
-    hold: null as Promise<void> | null,
     async seed({ chatId }: { chatId: string }): Promise<HostThreadLogRecord | null> {
       port.asked += 1
+      if (onSeed) await onSeed()
       await turn()
-      if (port.hold) await port.hold
       return createIncrementalChatJournal(directory, {
         noteDurabilityDebt: () => {},
         canWrite: () => false
@@ -217,22 +217,25 @@ describe('the history router’s erasure fence', () => {
   it('awaits a poll already in flight before the fence returns', async () => {
     seededRecord(CHAT)
     await own(CHAT, 'desk-1')
-    const seedPort = seedPortOf()
-    let releaseSeed: (() => void) | null = null
-    seedPort.hold = new Promise<void>((resolve) => {
-      releaseSeed = resolve
+    const started = signal()
+    const release = signal()
+    const seedPort = seedPortOf(() => {
+      started.resolve()
+      return release.promise
     })
     const { router } = routerOf({ seedPort })
     const request = router.threadHistory(tail())
-    await until(() => seedPort.asked > 0, 'the seed was asked')
+    await started.promise
     let quiesced = false
     const erasing = router.erasing(CHAT).then(() => {
       quiesced = true
     })
-    await turn()
-    await turn()
-    expect(quiesced).toBe(false)
-    releaseSeed!()
+    try {
+      await turn()
+      expect(quiesced).toBe(false)
+    } finally {
+      release.resolve()
+    }
     await erasing
     expect(quiesced).toBe(true)
     // The request the poll belonged to falls back to the full copy.

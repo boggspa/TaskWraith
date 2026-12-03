@@ -23,8 +23,8 @@
     "distribution": "release",
     "studioCompanion": false,
     "tuiNodeRuntime": {
-      "version": "22.23.3",
-      "releasedOn": "2026-09-23",
+      "version": "22.23.5",
+      "releasedOn": "2026-11-11",
       "maximumAgeDays": 60
     }
   },
@@ -92,7 +92,7 @@
     "format:ratchet": "node scripts/format-ratchet.cjs",
     "hooks:install": "git config core.hooksPath .githooks && echo \"[hooks] core.hooksPath -> .githooks\"",
     "prerelease:verify": "node scripts/run-npm-ci.cjs && npm run security:deps",
-    "ci": "npm run verify:kimi-runtime-qualifications && npm run verify:cursor-runtime-qualifications && npm run verify:tui-runtime-policy && npm run verify:identity-handoff && npm run security:deps && npm run lint:errors && npm run typecheck && npm run guard:architecture && npm run guard:renderer-bundle && npm run guard:provider-intent && npm run guard:doctrine-integrity && npm run guard:third-party-notices && npm run guard:ios-plist && npm run guard:platform-path-literals && npm run guard:platform-portability && npm run guard:platform-evidence && npm run guard:control-bytes && npm run test && npm run test:precommit-hook && npm run guard:no-bundled-secrets && npm run smoke:node-pty && npm run format:ratchet && npm run guard:source-pins",
+    "ci": "npm run verify:kimi-runtime-qualifications && npm run verify:cursor-runtime-qualifications && npm run verify:identity-handoff && npm run security:deps && npm run lint:errors && npm run typecheck && npm run guard:architecture && npm run guard:renderer-bundle && npm run guard:provider-intent && npm run guard:doctrine-integrity && npm run guard:third-party-notices && npm run guard:ios-plist && npm run guard:platform-path-literals && npm run guard:platform-portability && npm run guard:platform-evidence && npm run guard:control-bytes && npm run test && npm run test:precommit-hook && npm run guard:no-bundled-secrets && npm run smoke:node-pty && npm run format:ratchet && npm run guard:source-pins && npm run verify:tui-runtime-policy",
     "start": "electron-vite preview",
     "dev": "npm run host:build --silent && electron-vite dev",
     "build": "npm run verify:kimi-runtime-qualifications && npm run verify:cursor-runtime-qualifications && npm run verify:identity-handoff && npm run typecheck && electron-vite build && npm run tui:build && npm run host:build",
@@ -110,7 +110,7 @@
     "prepare:tui-runtime": "node scripts/prepare-tui-runtime.cjs",
     "prepare:tui-runtime:mac": "node scripts/prepare-tui-runtime.cjs --targets=darwin-arm64,darwin-x64",
     "prepare:tui-runtime:win": "node scripts/prepare-tui-runtime.cjs --targets=win32-x64,win32-arm64",
-    "postinstall": "electron-builder install-app-deps",
+    "postinstall": "install-electron && electron-builder install-app-deps",
     "smoke:node-pty": "node scripts/smoke-node-pty.cjs",
     "smoke:gemini-mcp-args": "node scripts/smoke-gemini-mcp-args.cjs",
     "smoke:gemini-api-sdk": "node scripts/smoke-gemini-api-sdk.cjs",
@@ -212,10 +212,10 @@
     "rehype-sanitize": "^6.0.0",
     "remark-gfm": "^4.0.1",
     "three": "^0.181.0",
-    "ws": "^8.21.0"
+    "ws": "^8.23.1"
   },
   "overrides": {
-    "@hono/node-server": "2.0.12",
+    "@hono/node-server": "2.1.11",
     "js-yaml": "4.3.2"
   },
   "devDependencies": {
@@ -230,7 +230,7 @@
     "@types/ws": "^8.18.1",
     "@vitejs/plugin-react": "^5.1.1",
     "@vitest/coverage-v8": "4.1.11",
-    "electron": "^41.10.5",
+    "electron": "^43.8.13",
     "electron-builder": "^26.0.12",
     "electron-vite": "^5.0.0",
     "esbuild": "^0.25.12",

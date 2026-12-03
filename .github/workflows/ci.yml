@@ -64,7 +64,7 @@ jobs:
     steps:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
-          node-version: '22.23.3'
+          node-version: '22.23.5'
       # No checkout, dependency installation, publication, or permission
       # escalation. Surface inaccessible drafts before the full matrix ends.
       - name: Verify the runner can read the approved handoff payload
@@ -125,7 +125,7 @@ jobs:
           fetch-depth: 0
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
-          node-version: '22.23.3'
+          node-version: '22.23.5'
           cache: npm
       - run: npm ci
       # Configuration-honest breadcrumb for the platform-evidence loop: records
@@ -154,7 +154,12 @@ jobs:
           src/host-runtime/HostThreadPublicationGuard.test.ts
           src/host-runtime/HostTransactionLog.test.ts
           src/host-node/HostQueuedStartInterference.subprocess.test.ts
-      - run: npm run ci
+      - name: Verify bundled TUI runtime policy
+        id: tui-runtime-policy
+        run: npm run verify:tui-runtime-policy
+      - name: Run desktop CI checks
+        if: success() || (failure() && steps.tui-runtime-policy.conclusion == 'failure')
+        run: npm run ci
       # The native macOS bridge daemon gates Screen Watch / creative-app /
       # editor actions, so its Swift unit tests must pass before changes land.
       # The bridge is macOS-only and needs the Xcode Swift toolchain
@@ -223,7 +228,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
-          node-version: '22.23.3'
+          node-version: '22.23.5'
           cache: npm
       - run: npm ci
       - name: Verify tag and release metadata
@@ -311,7 +316,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
-          node-version: '22.23.3'
+          node-version: '22.23.5'
           cache: npm
       - run: npm ci
       - name: Verify tag and release metadata
@@ -411,7 +416,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
-          node-version: '22.23.3'
+          node-version: '22.23.5'
           cache: npm
       - run: npm ci
       - name: Download signed Windows candidate
@@ -483,7 +488,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
-          node-version: '22.23.3'
+          node-version: '22.23.5'
           cache: npm
       - run: npm ci
       - name: Download verified macOS artifacts
@@ -742,7 +747,7 @@ jobs:
         run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
-          node-version: '22.23.3'
+          node-version: '22.23.5'
           cache: npm
       # Match the validated local packaging toolchain. npm 10.9.9 emits
       # duplicate CycloneDX graph refs for repeated installed packages.
@@ -874,7 +879,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
-          node-version: '22.23.3'
+          node-version: '22.23.5'
       # Only the installed-archive verifier runs here. It needs the lockfile's
       # ASAR/YAML readers; no native dependency build or package mutation.
       - run: npm ci --ignore-scripts
@@ -921,7 +926,7 @@ jobs:
         run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
-          node-version: '22.23.3'
+          node-version: '22.23.5'
           cache: npm
       # Keep metadata generation identical to the verified macOS toolchain;
       # the source checkout remains the explicit unsigned_build_ref.
