@@ -33,7 +33,7 @@ export interface UnstartedDraftFilterContext {
  * (`AppStore.createChat` / `createGlobalChat` → 'New Chat',
  * `createEnsembleChat` → 'New Ensemble') and the reaper's `DEFAULT_TITLES`.
  */
-const DEFAULT_TITLES: ReadonlySet<string> = new Set(['New Chat', 'New Ensemble'])
+const DEFAULT_TITLES: ReadonlySet<string> = new Set(['New Chat', 'New Ensemble', 'New Team'])
 
 /**
  * True when `chat` is an unstarted draft that should be HIDDEN from the sidebar
@@ -120,6 +120,7 @@ export function findSurvivableUnstartedDraftId(
  * the reaper-taught rule: never repurpose records across chat types.
  */
 export interface ReusableDraftCreateTarget {
+  collaborationMode?: 'team'
   scope: 'global' | 'workspace'
   chatKind: 'single' | 'ensemble'
   /** Required — and matched — only when scope === 'workspace'. */
@@ -128,6 +129,7 @@ export interface ReusableDraftCreateTarget {
 
 /** The record slice the create-path reuse matcher inspects. */
 export interface ReusableDraftChatLike extends ReusableChatLike {
+  ensemble?: { collaborationMode?: 'team' }
   appChatId: string
   scope?: 'global' | 'workspace'
   chatKind?: 'single' | 'ensemble'
@@ -161,6 +163,7 @@ export function findReusablePristineDraft<T extends ReusableDraftChatLike>(
   return chats.find((chat) => {
     if (chat.archived) return false
     if (chat.chatKind !== target.chatKind) return false
+    if (chat.ensemble?.collaborationMode !== target.collaborationMode) return false
     if (chat.scope !== target.scope) return false
     if (target.scope === 'workspace' && chat.workspaceId !== target.workspaceId) return false
     if (ctx.isExcluded?.(chat.appChatId)) return false

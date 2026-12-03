@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
+import { activeTeamHistorySeat, normalizeTeamConfig } from '../team/TeamRound'
 import { reconcileStaleChatRuns } from '../ChatRunReconciler'
 import type { AgentRunPayload, RunDispatchObserver } from '../run/AgentRunTypes'
 import type { AppSettings, ChatRecord, EnsembleParticipant, ProviderId } from '../store/types'
@@ -775,5 +776,139 @@ describe('EnsembleOrchestrator host-wide admission', () => {
       active: 0,
       queued: 0
     })
+  })
+})
+
+describe('Team peers using host admission', () => {
+  it('keeps queued peers on the opening history after an earlier peer finishes', async () => {
+    const record = chat('team-batched', [
+      participant('a', 'codex', 1),
+      participant('b', 'codex', 2)
+    ])
+    record.messages.push({
+      id: 'prior-row',
+      role: 'user',
+      content: 'Prior human context.',
+      timestamp: '2026-09-03T18:00:00Z'
+    })
+    record.ensemble = normalizeTeamConfig(record.ensemble!)
+    const admission = controlledScheduler({ maxActive: 1, maxForeground: 1 })
+    const h = harness([record], admission)
+    h.orchestrator.startRound({
+      chatId: record.appChatId,
+      prompt: 'Independent reviews.',
+      event: { sender: {} as Electron.WebContents }
+    })
+    await vi.waitFor(() => expect(h.dispatched).toHaveLength(1))
+    const first = h.dispatched[0]!
+    h.orchestrator.handleProviderOutput(
+      first.provider,
+      { appRunId: first.appRunId, appChatId: first.appChatId },
+      { type: 'content', text: 'Early peer finding from this round.' }
+    )
+    finish(h, first)
+    h.settle(first.appRunId!)
+    await vi.waitFor(() => {
+      while (admission.scheduledCount() > 0) admission.runOne()
+      expect(h.dispatched).toHaveLength(2)
+    })
+    const second = h.dispatched[1]!
+    expect(
+      h.chats
+        .get(record.appChatId)
+        ?.messages.some((m) => m.content.includes('Early peer finding from this round.'))
+    ).toBe(true)
+    expect(first.prompt).toContain('Prior human context.')
+    expect(second.prompt).toContain('Prior human context.')
+    expect(second.prompt).not.toContain('Early peer finding from this round.')
+    await h.orchestrator.cancelRound(record.appChatId, 'Test complete.')
+    h.settle(second.appRunId!)
+    await admission.scheduler.whenIdle()
+  })
+
+  it('cancels the exact peer runs when stopped while providers are active', async () => {
+    const record = chat('team-stop', [participant('a', 'codex', 1), participant('b', 'claude', 2)])
+    record.ensemble = normalizeTeamConfig(record.ensemble!)
+    const cancelRun = vi.fn(async () => true)
+    const sign = vi.fn(() => 'signed-peer-posture')
+    const admission = controlledScheduler()
+    const h = harness([record], admission, { cancelRun, signRunPermissionPosture: sign })
+    const send = {
+      chatId: record.appChatId,
+      prompt: 'Work independently.',
+      event: { sender: {} as Electron.WebContents }
+    }
+    h.orchestrator.startRound(send)
+    await vi.waitFor(() => expect(h.dispatched).toHaveLength(2))
+    expect(h.orchestrator.startRound(send).status).toBe('busy')
+    for (const peer of h.dispatched) {
+      expect(sign).toHaveBeenCalledWith(
+        peer.approvalMode,
+        peer.effectivePermissions,
+        expect.objectContaining({
+          appRunId: peer.appRunId,
+          appChatId: record.appChatId,
+          ensembleParticipantId: peer.ensembleRun!.participantId,
+          ensembleLaneId: peer.ensembleRun!.laneId
+        })
+      )
+    }
+    await h.orchestrator.cancelRound(record.appChatId, 'User stopped Team.')
+    for (const peer of h.dispatched) {
+      expect(cancelRun).toHaveBeenCalledWith(peer.provider, peer.appRunId)
+      h.settle(peer.appRunId!)
+    }
+    await admission.scheduler.whenIdle()
+    expect(h.chats.get(record.appChatId)?.ensemble?.activeRound?.status).toBe('cancelled')
+  })
+
+  it('starts all enabled peers before one settles and finishes without a synthesis turn', async () => {
+    const record = chat(
+      'peer-chat',
+      [
+        participant('one', 'codex', 2),
+        { ...participant('two', 'codex', 1), stageRole: 'background' },
+        { ...participant('disabled', 'claude', 3), enabled: false }
+      ],
+      { bossId: 'one' }
+    )
+    record.ensemble = normalizeTeamConfig(record.ensemble!)
+    const admission = controlledScheduler()
+    const h = harness([record], admission)
+    h.orchestrator.startRound({
+      chatId: record.appChatId,
+      prompt: 'Review the change',
+      event: { sender: {} as Electron.WebContents }
+    })
+    await vi.waitFor(() => expect(h.dispatched).toHaveLength(2))
+    expect(h.dispatched.map((p) => p.ensembleRun?.participantId).sort()).toEqual(['one', 'two'])
+    expect(new Set(h.dispatched.map((p) => p.appRunId)).size).toBe(2)
+    for (const p of h.dispatched) {
+      expect(p.prompt).toContain('You are Team peer')
+      expect(p.prompt).not.toContain('ensemble_yield')
+      expect(p.effectivePermissions?.readOnly).toBe(false)
+      const live = h.chats.get(record.appChatId)!
+      expect(activeTeamHistorySeat(live, p.appRunId!, p.ensembleRun!.participantId)).toBe(true)
+      expect(activeTeamHistorySeat(live, p.appRunId!, 'disabled')).toBe(false)
+      expect(h.orchestrator.markYielded(p.appRunId!, '', 'one')).toEqual({ kind: 'no_active_run' })
+      h.orchestrator.handleProviderOutput(
+        p.provider,
+        { appRunId: p.appRunId, appChatId: p.appChatId },
+        { type: 'content', text: 'Independent result.' }
+      )
+      finish(h, p)
+      h.settle(p.appRunId!)
+    }
+    await vi.waitFor(() =>
+      expect(h.chats.get(record.appChatId)?.ensemble?.activeRound?.status).toBe('completed')
+    )
+    expect(h.dispatched).toHaveLength(2)
+    expect(
+      activeTeamHistorySeat(h.chats.get(record.appChatId)!, h.dispatched[0]!.appRunId!, 'one')
+    ).toBe(false)
+    expect(
+      h.chats.get(record.appChatId)?.ensemble?.activeRound?.synthesizerParticipantId
+    ).toBeUndefined()
+    await admission.scheduler.whenIdle()
   })
 })

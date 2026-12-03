@@ -1,3 +1,4 @@
+import { activeTeamHistorySeat } from '../team/TeamRound'
 import { AppStore } from '../store'
 import type { ChatRecord, ProviderId } from '../store/types'
 import type { WirePromptCaptureInput } from '../run/WirePromptEvents'
@@ -36,6 +37,11 @@ export function resolveContinuityCaller(
   const participant = run.ensembleParticipantId
     ? chat.ensemble?.participants.find((candidate) => candidate.id === run.ensembleParticipantId)
     : undefined
+  if (
+    chat.ensemble?.collaborationMode === 'team' &&
+    !activeTeamHistorySeat(chat, run.runId, seatId)
+  )
+    return null
   if (run.ensembleParticipantId && !participant) return null
   if (chat.chatKind === 'ensemble' && !participant) return null
   return {

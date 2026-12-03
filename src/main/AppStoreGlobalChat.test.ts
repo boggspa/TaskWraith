@@ -24,6 +24,18 @@ describe('AppStore global chats', () => {
     fs.mkdirSync(join(userDataPath, 'chats'), { recursive: true })
   })
 
+  it('creates Teams with peer identity and preserves it on a fresh store read', () => {
+    const team = AppStore.createEnsembleChat(
+      { collaborationMode: 'team' },
+      new Set(['codex', 'claude'])
+    )
+    expect(team.title).toBe('New Team')
+    const stored = AppStore.getChat(team.appChatId)
+    expect(stored?.ensemble?.collaborationMode).toBe('team')
+    expect(stored?.ensemble?.bossmanParticipantId).toBeUndefined()
+    expect(stored?.ensemble?.captainParticipantIds).toEqual([])
+  })
+
   it('creates, saves, and loads global chats without workspace fields', () => {
     const chat = AppStore.createGlobalChat()
 

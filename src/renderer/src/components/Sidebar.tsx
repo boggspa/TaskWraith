@@ -185,7 +185,7 @@ interface SidebarProps {
   onSelectWorkspaceDialog: () => void
   onNewChat: (wsId: string, wsPath: string) => void
   onNewGlobalChat: () => void
-  onNewEnsemble: () => void
+  onNewEnsemble: (workspace?: null, mode?: 'team') => void
   ensembleModeEnabled?: boolean
   /**
    * The user clicked (or arrow-keyed) the Chat / Code segmented control onto a
@@ -5885,6 +5885,18 @@ export function Sidebar({
                   {visibleEnsembleChats.length > 0 && (
                     <span className="sidebar-section-count">{visibleEnsembleChats.length}</span>
                   )}
+                </button>
+                <button
+                  type="button"
+                  className="sidebar-section-header-action"
+                  aria-label="New Team"
+                  title="New Team"
+                  onClick={() => {
+                    expandSidebarSection('ensembles')
+                    onNewEnsemble(null, 'team')
+                  }}
+                >
+                  <PeopleSymbolIcon />
                 </button>
                 <button
                   type="button"

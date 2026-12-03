@@ -31,6 +31,7 @@ export interface WelcomeBackgroundLaunchDependencies {
   createWorkspaceChat: (workspaceId: string, workspacePath: string) => Promise<ChatRecord>
   createGlobalChat: () => Promise<ChatRecord>
   createEnsembleChat: (args?: {
+    collaborationMode?: 'team'
     workspaceId?: string
     workspacePath?: string
   }) => Promise<ChatRecord>
@@ -159,7 +160,10 @@ export function cloneWelcomeBackgroundChat(
 ): ChatRecord {
   const sourceKind = source.chatKind === 'ensemble' ? 'ensemble' : 'single'
   const freshKind = fresh.chatKind === 'ensemble' ? 'ensemble' : 'single'
-  if (sourceKind !== freshKind) {
+  if (
+    sourceKind !== freshKind ||
+    source.ensemble?.collaborationMode !== fresh.ensemble?.collaborationMode
+  ) {
     throw new Error('Background thread factory returned the wrong chat kind.')
   }
   if (chatScope(source) !== chatScope(fresh)) {
@@ -200,10 +204,14 @@ export async function launchWelcomeBackgroundThread(
   const sourceScope = chatScope(sourceChat)
   let freshChat: ChatRecord
   if (sourceChat.chatKind === 'ensemble') {
-    freshChat = await dependencies.createEnsembleChat(
+    const workspace =
       sourceScope === 'workspace' && sourceChat.workspaceId && sourceChat.workspacePath
         ? { workspaceId: sourceChat.workspaceId, workspacePath: sourceChat.workspacePath }
         : undefined
+    freshChat = await dependencies.createEnsembleChat(
+      sourceChat.ensemble?.collaborationMode === 'team'
+        ? { ...workspace, collaborationMode: 'team' }
+        : workspace
     )
   } else if (sourceScope === 'global') {
     freshChat = await dependencies.createGlobalChat()

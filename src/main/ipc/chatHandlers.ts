@@ -619,7 +619,7 @@ export function registerChatHandlers(deps: ChatHandlerDeps): void {
   }))
   ipcMain.handle(
     'create-ensemble-chat',
-    async (event, args?: { workspaceId?: string; workspacePath?: string }) => {
+    async (event, args?: { workspaceId?: string; workspacePath?: string; collaborationMode?: 'team' }) => {
       deps.assertSenderCanManageChatCollection(event, 'create-ensemble-chat')
       if (deps.getSettings().ensembleModeEnabled === false) {
         throw new Error('Ensemble Mode is disabled.')
