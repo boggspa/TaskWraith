@@ -1,4 +1,5 @@
 import { promises as fs } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 
@@ -91,28 +92,29 @@ describe('parseMistralVibeConfigModels', () => {
 
 describe('readMistralVibeConfigModels', () => {
   it('reads config.toml from the given Vibe home and tolerates a missing file', async () => {
-    const dir = join(
-      await fs.mkdtemp(join(process.env.TMPDIR || '/tmp', 'vibe-config-test-')),
-      '.vibe'
-    )
-    await fs.mkdir(dir, { recursive: true })
-    await fs.writeFile(join(dir, 'config.toml'), FULL_CONFIG)
-    expect((await readMistralVibeConfigModels(dir)).map((model) => model.alias)).toContain(
-      'mistral-large-4'
-    )
-
-    expect(await readMistralVibeConfigModels(join(dir, 'nope'))).toEqual([])
-    expect(await readMistralVibeConfigModels('/definitely/missing/.vibe')).toEqual([])
+    const fixture = await fs.mkdtemp(join(tmpdir(), 'vibe-config-test-'))
+    const dir = join(fixture, '.vibe')
+    try {
+      await fs.mkdir(dir, { recursive: true })
+      await fs.writeFile(join(dir, 'config.toml'), FULL_CONFIG)
+      expect((await readMistralVibeConfigModels(dir)).map((model) => model.alias)).toContain(
+        'mistral-large-4'
+      )
+      expect(await readMistralVibeConfigModels(join(dir, 'nope'))).toEqual([])
+    } finally {
+      await fs.rm(fixture, { recursive: true, force: true })
+    }
   })
 })
 
 describe('mistralVibeHome', () => {
   it('honours a VIBE_HOME override and defaults to ~/.vibe', () => {
-    expect(mistralVibeHome({ VIBE_HOME: '/opt/custom/vibe' }, '/home/user')).toBe(
-      '/opt/custom/vibe'
-    )
-    expect(mistralVibeHome({}, '/home/user')).toBe('/home/user/.vibe')
-    expect(mistralVibeHome({ VIBE_HOME: '   ' }, '/home/user')).toBe('/home/user/.vibe')
+    const home = join(tmpdir(), 'vibe-test-user')
+    const override = join(tmpdir(), 'custom-vibe')
+    const defaultHome = join(home, '.vibe')
+    expect(mistralVibeHome({ VIBE_HOME: override }, home)).toBe(override)
+    expect(mistralVibeHome({}, home)).toBe(defaultHome)
+    expect(mistralVibeHome({ VIBE_HOME: '   ' }, home)).toBe(defaultHome)
   })
 })
 
