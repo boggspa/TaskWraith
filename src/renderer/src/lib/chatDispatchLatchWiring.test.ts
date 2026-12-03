@@ -60,6 +60,24 @@ describe('composer dispatch latch wiring', () => {
     expect(handleRun).toContain('queueRunRequest(request)')
   })
 
+  it('consumes a direct solo draft while main composes and settles it on dispatch', () => {
+    const body = sourceBetween(appSource, '  const executeRun = async', '  const executeRunRef =')
+    const begin = body.indexOf('soloSendDraft = beginComposerDraftSubmission(')
+    const compose = body.indexOf('const composition = window.api.composeRun(')
+    expect(compose).toBeGreaterThan(-1)
+    expect(begin).toBeGreaterThan(compose)
+    expect(begin).toBeLessThan(body.indexOf('await composition'))
+    const settle = body.slice(body.lastIndexOf('} finally {'))
+    expect(settle).toContain('if (dispatchAccepted) soloSendDraft?.commit()')
+    expect(settle).toContain('else soloSendDraft?.restoreIfUntouched()')
+  })
+
+  it('publishes the changed chat without fetching the entire catalogue after dispatch', () => {
+    const body = sourceBetween(appSource, '  const executeRun = async', '  const executeRunRef =')
+    expect(body).toContain('chatMutations.promoteToFront(chatToUpdate)')
+    expect(body).not.toContain('refreshChatList(')
+  })
+
   // Released in a `finally`, so a throw between claim and registration cannot
   // wedge the chat for the rest of the session.
   it('releases the claim when the dispatch settles, on every path', () => {

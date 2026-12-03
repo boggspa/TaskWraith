@@ -14601,6 +14601,7 @@ function App(): React.JSX.Element {
     let currentRunIdForCleanup = runRequest?.appRunId
     let dispatchAccepted = false
     let ensembleRoundIpcInvoked = false
+    let soloSendDraft: ReturnType<typeof beginComposerDraftSubmission> = null
     let requestForClaimCleanup = runRequest
     // Hoisted so the outer catch can honour the ordering invariant: a run
     // error must never land in the transcript before the user message that
@@ -14936,7 +14937,7 @@ function App(): React.JSX.Element {
       ])
       let composedPayload: Awaited<ReturnType<typeof window.api.composeRun>>
       try {
-        composedPayload = await window.api.composeRun({
+        const composition = window.api.composeRun({
           chatId: runChat.appChatId,
           appRunId: currentRunId,
           // Unattended marker: presence forces a safe posture in ComposerService
@@ -14984,6 +14985,26 @@ function App(): React.JSX.Element {
             : {}),
           chatSnapshot: runChat
         })
+        // Release a direct text send while main composes the run. Starting the
+        // IPC first keeps renderer draft subscribers off its critical path.
+        // Attachment-only repeats still wait until their chips are consumed.
+        if (
+          !request.existingPrompt &&
+          !request.preserveComposer &&
+          request.imageAttachments.length === 0 &&
+          !request.discordContextSelection &&
+          !request.projectReferenceContextSelection &&
+          chatDispatchLatchRef.current.holderRunId(runChat.appChatId) === currentRunId
+        ) {
+          soloSendDraft = beginComposerDraftSubmission({
+            chatId: runChat.appChatId,
+            submittedDraft: request.displayPrompt || request.prompt,
+            getDraft: composerDraftState.getDraft,
+            setDraft: setChatPromptDraft,
+            subscribeToDraft: composerDraftState.subscribeToChat
+          })
+        }
+        composedPayload = await composition
       } catch (error) {
         settleProjectReferenceContextForRequest(request, 'rejected')
         // Diagnostic fix (send-message regression investigation, 2026-05-16):
@@ -15127,6 +15148,7 @@ function App(): React.JSX.Element {
       const chatToUpdate = {
         ...dispatchChatBase,
         provider: effectiveRunProvider,
+        updatedAt: Date.now(),
         messages: Array.isArray(dispatchChatBase.messages) ? dispatchChatBase.messages : [],
         runs: Array.isArray(dispatchChatBase.runs) ? dispatchChatBase.runs : []
       }
@@ -15277,11 +15299,7 @@ function App(): React.JSX.Element {
       if (isRunVisibleAtStart) {
         setCurrentChat(chatToUpdate)
       }
-      setChats((prev) => {
-        const index = prev.findIndex((chat) => chat.appChatId === runChatId)
-        if (index < 0) return [chatToUpdate, ...prev]
-        return prev.map((chat) => (chat.appChatId === runChatId ? chatToUpdate : chat))
-      })
+      chatMutations.promoteToFront(chatToUpdate)
       window.api.saveChat(chatToUpdate)
       const promptLogContent =
         discordContextReads.length > 0
@@ -16266,8 +16284,13 @@ function App(): React.JSX.Element {
       syncRunningState()
 
       if (!request.existingPrompt && !request.preserveComposer) {
-        setChatPromptDraft(runChatId, '')
-        clearComposerAttachmentsForSubmittedRequest(request)
+        if (
+          !soloSendDraft &&
+          composerDraftState.getDraft(runChatId) === (request.displayPrompt || request.prompt)
+        ) {
+          setChatPromptDraft(runChatId, '')
+        }
+        clearSubmittedExecutionStackContext(request, runChatId)
       }
       try {
         if (
@@ -16380,7 +16403,6 @@ function App(): React.JSX.Element {
           )
         }))
       }
-      await refreshChatList()
     } catch (error) {
       if (requestForClaimCleanup) {
         settleProjectReferenceContextForRequest(requestForClaimCleanup, 'rejected')
@@ -16461,6 +16483,8 @@ function App(): React.JSX.Element {
         })
       }
     } finally {
+      if (dispatchAccepted) soloSendDraft?.commit()
+      else soloSendDraft?.restoreIfUntouched()
       // Keyed by run, so a settle that arrives after a later submit already
       // claimed this chat cannot free that newer claim. Idempotent and a no-op
       // for every dispatch lane that never claimed (queue drain, retry, review).
