@@ -231,7 +231,7 @@
     "@types/ws": "^8.18.1",
     "@vitejs/plugin-react": "^5.1.1",
     "@vitest/coverage-v8": "4.1.11",
-    "electron": "^45.6.0",
+    "electron": "^43.8.13",
     "electron-builder": "^26.0.12",
     "electron-vite": "^5.0.0",
     "esbuild": "^0.25.12",
