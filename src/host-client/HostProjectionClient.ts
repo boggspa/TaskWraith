@@ -396,7 +396,8 @@ export class HostProjectionClient extends EventEmitter<HostProjectionClientEvent
     return Boolean(this.welcome?.capabilities.includes(capability))
   }
 
-  async connect(): Promise<HostBootstrapWelcome> {
+  /** A launcher can skip waiting for discovery before it starts the Host. */
+  async connect({ waitForDiscovery = true } = {}): Promise<HostBootstrapWelcome> {
     if (this.connected && this.welcome) return this.welcome
     if (this.socket && !this.socket.destroyed) {
       throw new Error('TaskWraith Host projection connection is already starting.')
@@ -405,15 +406,18 @@ export class HostProjectionClient extends EventEmitter<HostProjectionClientEvent
     this.eventSequenceSeen = -1
 
     try {
-      return await this.connectOnce(false)
+      return await this.connectOnce(false, waitForDiscovery)
     } catch (error) {
       if (!(error instanceof HostProjectionHandshakeClosedBeforeWelcomeError)) throw error
       if (this.options.optionalCapabilities.length === 0) throw error
-      return this.connectOnce(true)
+      return this.connectOnce(true, waitForDiscovery)
     }
   }
 
-  private async connectOnce(baseOnly: boolean): Promise<HostBootstrapWelcome> {
+  private async connectOnce(
+    baseOnly: boolean,
+    waitForDiscovery: boolean
+  ): Promise<HostBootstrapWelcome> {
     const connectDeadline = Date.now() + this.options.connectTimeoutMs
     const explicitDiscoveryPath = this.options.discoveryPath
     let canonicalUserDataPath: string | null = null
@@ -431,7 +435,7 @@ export class HostProjectionClient extends EventEmitter<HostProjectionClientEvent
       await readLocalControlArtifactWhenReady(
         discoveryPath,
         HOST_LOCAL_CONTROL_MAX_DISCOVERY_BYTES,
-        connectDeadline,
+        waitForDiscovery ? connectDeadline : Date.now(),
         () => this.closedByClient
       )
     )

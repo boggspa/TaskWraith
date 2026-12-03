@@ -246,7 +246,8 @@ async function readHostExternalTerminationExpectation(
 
 async function defaultProbe(
   profilePath: string,
-  timeoutMs: number
+  timeoutMs: number,
+  waitForDiscovery: boolean
 ): Promise<HostExternalProbeResult> {
   const client = new HostProjectionClient({
     userDataPath: profilePath,
@@ -260,7 +261,7 @@ async function defaultProbe(
     requestTimeoutMs: timeoutMs
   })
   try {
-    const welcome = await client.connect()
+    const welcome = await client.connect({ waitForDiscovery })
     const process = client.discoveryProcessIdentity ?? undefined
     const payloadVersion = process?.payloadVersion
     // Pin before asking this socket for status: a later status reply must
@@ -447,11 +448,13 @@ export class HostExternalSupervisor {
       await Promise.race([delay(ms), this.closeSignal])
       assertOpen()
     }
-    const probe =
-      this.options.probe ?? ((timeout: number) => defaultProbe(this.options.profilePath, timeout))
     const probeTimeout = this.options.probeTimeoutMs ?? 1_500
-    const probeProduction = async (): Promise<HostExternalProbeResult> => {
-      const result = normalizeProbeResult(await probe(probeTimeout))
+    const probeProduction = async (waitForDiscovery: boolean): Promise<HostExternalProbeResult> => {
+      const result = normalizeProbeResult(
+        this.options.probe
+          ? await this.options.probe(probeTimeout)
+          : await defaultProbe(this.options.profilePath, probeTimeout, waitForDiscovery)
+      )
       try {
         assertProduction(result.welcome)
       } catch (error) {
@@ -461,9 +464,9 @@ export class HostExternalSupervisor {
       return result
     }
     /** A production Host answered, or nothing did (every other failure). */
-    const tryProbe = async (): Promise<HostExternalProbeResult | null> => {
+    const tryProbe = async (waitForDiscovery = true): Promise<HostExternalProbeResult | null> => {
       try {
-        return await probeProduction()
+        return await probeProduction(waitForDiscovery)
       } catch (error) {
         if (error instanceof HostProjectionIncompatibleProtocolError) {
           this.statusValue = 'failed'
@@ -546,11 +549,18 @@ export class HostExternalSupervisor {
     }
 
     this.statusValue = 'probing'
-    let existing: HostExternalProbeResult | null = await tryProbe()
+    // Discovery is published once a Host is ready. On a fresh start, waiting
+    // here would spend the connect budget before spawning the producer.
+    let existing = await tryProbe(false)
     let command: HostExternalLaunchCommand | null
     try {
       command = await this.options.resolveLaunch()
       assertOpen()
+      if (!existing && !command) {
+        // This supervisor cannot launch a Host. Allow a peer time to publish.
+        existing = await tryProbe()
+        assertOpen()
+      }
     } catch (error) {
       closeProbe(existing)
       if (!this.closed) this.statusValue = 'failed'

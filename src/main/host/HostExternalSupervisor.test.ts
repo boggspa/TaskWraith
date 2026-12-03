@@ -58,6 +58,27 @@ const PROFILE = resolve('/p')
 const OTHER_PROFILE = resolve('/q')
 
 describe('HostExternalSupervisor', () => {
+  it('checks discovery immediately, then waits for publication if it cannot launch', async () => {
+    const connect = vi
+      .spyOn(HostProjectionClient.prototype, 'connect')
+      .mockRejectedValueOnce(new HostProjectionTransportError('host_unavailable'))
+      .mockResolvedValueOnce(welcome)
+    const supervisor = new HostExternalSupervisor({
+      profilePath: PROFILE,
+      resolveLaunch: async () => null
+    })
+    try {
+      await expect(supervisor.ensureAvailable()).resolves.toEqual({ kind: 'existing', welcome })
+      expect(connect.mock.calls).toEqual([
+        [{ waitForDiscovery: false }],
+        [{ waitForDiscovery: true }]
+      ])
+    } finally {
+      supervisor.close()
+      connect.mockRestore()
+    }
+  })
+
   it('rejects noncanonical profiles and marks resolver/spawn failures failed', async () => {
     expect(
       () => new HostExternalSupervisor({ profilePath: 'relative', resolveLaunch: async () => null })

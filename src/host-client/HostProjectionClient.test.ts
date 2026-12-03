@@ -241,6 +241,21 @@ describe('discovery readiness', () => {
     })
   })
 
+  it('lets a launcher check for absent discovery without waiting for publication', async () => {
+    const host = await startFakeHost({ hostOffer: FULL_OFFER })
+    const discovery = readFileSync(host.discoveryPath, 'utf8')
+    rmSync(host.discoveryPath)
+    const client = createClient(host.discoveryPath)
+    const outcome = client.connect({ waitForDiscovery: false }).catch((error: unknown) => error)
+    // The normal client would retry and find the file we publish on the next turn.
+    await new Promise<void>((resolve) => setImmediate(resolve))
+    writeFileSync(host.discoveryPath, discovery, { mode: 0o600 })
+    expect(await outcome).toMatchObject({ code: 'host_unavailable' })
+    await expect(client.connect({ waitForDiscovery: false })).resolves.toMatchObject({
+      hostId: 'fake-host'
+    })
+  })
+
   it('cancels a discovery wait when the client closes', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'tw-host-cancel-discovery-'))
     cleanups.push(() => rmSync(dir, { recursive: true, force: true }))
