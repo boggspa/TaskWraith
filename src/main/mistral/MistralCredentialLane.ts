@@ -1,5 +1,6 @@
 import { modelRequiresApiKey } from '../../shared/apiKeyModelIndicator'
 import { mistralApiModelVibeConfig } from './MistralApiModelEnv'
+import { normalizeMistralNativeThinkingLevel } from './MistralNativeReasoning'
 import {
   MISTRAL_CREDENTIAL_ENV_VARS,
   scrubMistralCredentialEnv,
@@ -28,8 +29,8 @@ export interface MistralCredentialLaunchResolution {
    */
   introductionChildEnv: Record<string, string | undefined>
   /**
-   * The thinking level to request for the working turn. The input level on the
-   * subscription lane. On the API-key lane it is the level the pinned session
+   * The thinking level to request for the working turn, normalized for the
+   * selected model. On the API-key lane it is the level the pinned session
    * opens at, so the request never needs a config write.
    */
   thinkingLevel: MistralThinkingLevel | null
@@ -69,6 +70,9 @@ export function resolveMistralCredentialLaunch(
   let childEnv = scrubMistralCredentialEnv({ ...input.resolvedEnv })
   let introductionChildEnv = childEnv
   let thinkingLevel = input.thinkingLevel ?? null
+  if (lane === 'vibe-subscription' && thinkingLevel) {
+    thinkingLevel = normalizeMistralNativeThinkingLevel(input.model, thinkingLevel)
+  }
   if (lane === 'byok-api-key' && !missingApiKey) {
     if (storedApiKeyAvailable) {
       // A TaskWraith-stored key is exact authority for MISTRAL_API_KEY only. Do

@@ -58,6 +58,20 @@ describe('resolveMistralCredentialLaunch', () => {
     ).toBeNull()
   })
 
+  it('maps legacy Medium to High on Vibe GLM-5.3 and keeps the run on quota', () => {
+    const result = resolveMistralCredentialLaunch({
+      model: 'glm-5-3',
+      resolvedEnv: credentialEnv,
+      storedApiKeyPresent: true,
+      ambientApiKeyAllowed: true,
+      thinkingLevel: 'medium'
+    })
+    expect(result.lane).toBe('vibe-subscription')
+    expect(result.thinkingLevel).toBe('high')
+    expect(result.childEnv.MISTRAL_API_KEY).toBeUndefined()
+    expect(result.childEnv.VIBE_MODELS).toBeUndefined()
+  })
+
   it.each([
     'mistral-large-2512',
     'zai-glm-5-2',
@@ -114,12 +128,12 @@ describe('resolveMistralCredentialLaunch', () => {
     const working = JSON.parse(String(result.childEnv.VIBE_MODELS))
     const opening = JSON.parse(String(result.introductionChildEnv.VIBE_MODELS))
     expect(working).toEqual([
-      expect.objectContaining({ alias: 'mistral-large-4', thinking: 'max' })
+      expect.objectContaining({ alias: 'mistral-large-4', thinking: 'high' })
     ])
     expect(opening).toEqual([
       expect.objectContaining({ alias: 'mistral-large-4', thinking: 'off' })
     ])
-    expect(result.thinkingLevel).toBe('max')
+    expect(result.thinkingLevel).toBe('high')
   })
 
   it('pins an ambient-key launch too', () => {
@@ -132,8 +146,13 @@ describe('resolveMistralCredentialLaunch', () => {
     })
     expect(result.childEnv.MISTRAL_API_KEY).toBe('studio-key')
     expect(result.childEnv.VIBE_ACTIVE_MODEL).toBe('zai-glm-5-3')
-    // GLM-5.3 via Mistral has no thinking ladder on this seat.
-    expect(result.thinkingLevel).toBe('off')
+    expect(result.thinkingLevel).toBe('high')
+    expect(JSON.parse(String(result.childEnv.VIBE_MODELS))[0]?.thinking_levels).toEqual([
+      'low',
+      'high',
+      'max'
+    ])
+    expect(JSON.parse(String(result.introductionChildEnv.VIBE_MODELS))[0]?.thinking).toBe('off')
   })
 
   it('fails closed when an API-only model has no authorized key', () => {
