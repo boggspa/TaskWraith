@@ -35,8 +35,8 @@ describe('TUI Node runtime policy', () => {
       fs.readFileSync(path.join(process.cwd(), 'package.json'), 'utf8')
     )
 
-    expect(resolveRuntimeNodeVersion(packageJson, {}, new Date('2026-10-02T12:00:00Z'))).toBe(
-      '22.23.3'
+    expect(resolveRuntimeNodeVersion(packageJson, {}, new Date('2026-11-11T12:00:00Z'))).toBe(
+      '22.23.5'
     )
   })
 
