@@ -21,14 +21,14 @@
  * already reports the requested value, and TaskWraith never sends that write.
  */
 import { modelRequiresApiKey } from '../../shared/apiKeyModelIndicator'
-import { isMistralThinkingCapableModel } from '../../shared/mistralModels'
+import {
+  isMistralThinkingCapableModel,
+  mistralNativeThinkingLevels,
+  normalizeMistralNativeThinkingLevel
+} from '../../shared/mistralModels'
 import { taskWraithModelLabel } from '../../shared/taskWraithProviderPresentation'
 import { MISTRAL_SEAT_MODELS, type MistralThinkingLevel } from './MistralCliArgs'
 import { mistralModelRate } from './MistralUsage'
-import {
-  mistralNativeThinkingLevels,
-  normalizeMistralNativeThinkingLevel
-} from './MistralNativeReasoning'
 
 export const VIBE_MODELS_ENV = 'VIBE_MODELS'
 export const VIBE_ACTIVE_MODEL_ENV = 'VIBE_ACTIVE_MODEL'

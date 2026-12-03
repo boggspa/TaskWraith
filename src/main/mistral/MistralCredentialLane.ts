@@ -1,6 +1,6 @@
 import { modelRequiresApiKey } from '../../shared/apiKeyModelIndicator'
+import { normalizeMistralNativeThinkingLevel } from '../../shared/mistralModels'
 import { mistralApiModelVibeConfig } from './MistralApiModelEnv'
-import { normalizeMistralNativeThinkingLevel } from './MistralNativeReasoning'
 import {
   MISTRAL_CREDENTIAL_ENV_VARS,
   scrubMistralCredentialEnv,
