@@ -74,13 +74,24 @@ struct ModelContextLengthsTests {
         #expect(row?.formatted == "1.0M")
     }
 
-    @Test("claude-fable-5-1 row: 1_000_000 / 1.0M")
+    @Test("claude-fable-5-2 row: 1_000_000 / 1.0M")
+    func claudeFable52() {
+        let groups = ModelContextLengths.buildGroups()
+        let row = groups.first { $0.provider == "claude" }?
+            .models.first { $0.modelId == "claude-fable-5-2" }
+        #expect(row != nil)
+        #expect(row?.label == "Fable 5.2")
+        #expect(row?.contextWindow == 1_000_000)
+        #expect(row?.formatted == "1.0M")
+    }
+
+    @Test("claude-fable-5-1 row: 1_000_000 / 1.0M, relabelled Legacy")
     func claudeFable51() {
         let groups = ModelContextLengths.buildGroups()
         let row = groups.first { $0.provider == "claude" }?
             .models.first { $0.modelId == "claude-fable-5-1" }
         #expect(row != nil)
-        #expect(row?.label == "Fable 5.1")
+        #expect(row?.label == "Fable 5.1 Legacy")
         #expect(row?.contextWindow == 1_000_000)
         #expect(row?.formatted == "1.0M")
     }
@@ -126,6 +137,7 @@ struct ModelContextLengthsTests {
         #expect(claudeModels.map(\.modelId) == [
             "claude-opus-5-5",
             "claude-opus-5",
+            "claude-fable-5-2",
             "claude-fable-5-1",
             "claude-sonnet-5-5",
             "claude-sonnet-5",
@@ -151,12 +163,14 @@ struct ModelContextLengthsTests {
         #expect(row?.formatted == "1.1M")
     }
 
-    @Test("codex gpt-6.1-sol, gpt-6.1-terra, gpt-6-sol and gpt-6-luna rows: 1_050_000 / 1.1M, between gpt-5.5 and the 5.6 trio")
+    @Test("GPT-6.2, GPT-6.1 and GPT-6 rows retain their 1_050_000 context windows and ordering")
     func codexGpt6SolAndLuna() {
         let codex = ModelContextLengths.buildGroups().first { $0.provider == "codex" }?.models ?? []
         for (modelId, label) in [
-            ("gpt-6.1-sol", "GPT-6.1-Sol"), ("gpt-6.1-terra", "GPT-6.1 Terra"),
-            ("gpt-6-sol", "GPT-6-Sol"), ("gpt-6-luna", "GPT-6-Luna"),
+            ("gpt-6.1-sol", "GPT-6.1-Sol"), ("gpt-6.2-astra", "GPT-6.2-Astra"),
+            ("gpt-6.2-sol", "GPT-6.2-Sol"), ("gpt-6.1-terra", "GPT-6.1 Terra"),
+            ("gpt-6-sol", "GPT-6-Sol"),
+            ("gpt-6-luna", "GPT-6-Luna"),
         ] {
             let row = codex.first { $0.modelId == modelId }
             #expect(row != nil)
@@ -164,14 +178,16 @@ struct ModelContextLengthsTests {
             #expect(row?.contextWindow == 1_050_000)
             #expect(row?.formatted == "1.1M")
         }
-        // Mirrors the TS order: gpt-5.5 first, GPT-6.1 Sol and Terra, the GPT-6
-        // pair, then the 5.6 trio.
+        // Mirrors the TS order: gpt-5.5 first, GPT-6.1 Sol, the GPT-6.2 pair,
+        // Terra and the GPT-6 pair, then the 5.6 trio.
         let ids = codex.map(\.modelId)
         #expect(ids.firstIndex(of: "gpt-6.1-sol") == 1)
-        #expect(ids.firstIndex(of: "gpt-6.1-terra") == 2)
-        #expect(ids.firstIndex(of: "gpt-6-sol") == 3)
-        #expect(ids.firstIndex(of: "gpt-6-luna") == 4)
-        #expect(ids.firstIndex(of: "gpt-5.6-sol") == 5)
+        #expect(ids.firstIndex(of: "gpt-6.2-astra") == 2)
+        #expect(ids.firstIndex(of: "gpt-6.2-sol") == 3)
+        #expect(ids.firstIndex(of: "gpt-6.1-terra") == 4)
+        #expect(ids.firstIndex(of: "gpt-6-sol") == 5)
+        #expect(ids.firstIndex(of: "gpt-6-luna") == 6)
+        #expect(ids.firstIndex(of: "gpt-5.6-sol") == 7)
     }
 
     @Test("codex drops the rows retired on 2026-09-18")

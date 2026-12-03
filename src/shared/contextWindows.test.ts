@@ -157,7 +157,7 @@ describe('resolveContextWindow provider-specific Grok windows', () => {
     expect(resolveContextWindow('codex', 'gpt-6-astra', 258_400)).toBe(258_400)
   })
 
-  it.each(['gpt-6.1-sol', 'gpt-6-sol', 'gpt-6-luna'])(
+  it.each(['gpt-6.2-astra', 'gpt-6.2-sol', 'gpt-6.1-sol', 'gpt-6-sol', 'gpt-6-luna'])(
     'carries the documented 1.05M window for %s on the table itself',
     (modelId) => {
       // The codex provider fallback is also 1_050_000, so `resolve` alone cannot
@@ -184,6 +184,9 @@ describe('resolveContextWindow provider-specific Grok windows', () => {
   it('carries the 1M default window for Claude Sonnet 5.5 on its base id', () => {
     expect(knownModelContextWindow('claude-sonnet-5-5')).toBe(1_000_000)
     expect(resolveContextWindow('claude', 'claude-sonnet-5-5')).toBe(1_000_000)
+    // Fable 5.2 (2026-11-09): 1M on the table itself.
+    expect(knownModelContextWindow('claude-fable-5-2')).toBe(1_000_000)
+    expect(resolveContextWindow('claude', 'claude-fable-5-2')).toBe(1_000_000)
   })
 
   it('carries the 1M default window for Claude Haiku 5.5 while Haiku 4.5 stays at 200K', () => {

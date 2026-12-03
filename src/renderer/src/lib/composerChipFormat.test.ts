@@ -11,6 +11,8 @@ import type { OllamaReasoningEffort } from '../../../shared/ollamaReasoning'
 
 describe('shortModelName', () => {
   it('extracts Codex version digit + capitalised suffix', () => {
+    expect(shortModelName('codex', 'GPT-6.2-Astra', 'gpt-6.2-astra')).toBe('6.2-Astra')
+    expect(shortModelName('codex', 'GPT-6.2-Sol', 'gpt-6.2-sol')).toBe('6.2-Sol')
     expect(shortModelName('codex', 'GPT-5.5', 'gpt-5.5')).toBe('5.5')
     expect(shortModelName('codex', 'GPT-5.4-Mini', 'gpt-5.4-mini')).toBe('5.4-Mini')
     expect(shortModelName('codex', 'GPT-5.3-Codex-Spark', 'gpt-5.3-codex-spark')).toBe(
@@ -27,6 +29,7 @@ describe('shortModelName', () => {
   })
 
   it('extracts single-digit Fable/Mythos versions while preserving the -1m marker', () => {
+    expect(shortModelName('claude', 'Claude Fable 5.2', 'claude-fable-5-2')).toBe('Fable 5.2')
     expect(shortModelName('claude', 'Claude Fable 5', 'claude-fable-5')).toBe('Fable 5')
     expect(shortModelName('claude', 'Claude Mythos 5', 'claude-mythos-5')).toBe('Mythos 5')
     // -1m is the TaskWraith context-variant marker, NOT a minor version —

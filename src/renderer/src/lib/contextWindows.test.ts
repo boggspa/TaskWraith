@@ -39,6 +39,7 @@ describe('resolveContextWindow', () => {
     expect(resolveContextWindow('codex', 'gpt-5.4')).toBe(1_050_000)
     expect(resolveContextWindow('codex', 'gpt-5.4-mini')).toBe(400_000)
     expect(resolveContextWindow('claude', 'claude-opus-4-8-1m')).toBe(1_000_000)
+    expect(resolveContextWindow('claude', 'claude-fable-5-2')).toBe(1_000_000)
     expect(resolveContextWindow('claude', 'claude-fable-5-1')).toBe(1_000_000)
     expect(resolveContextWindow('claude', 'claude-fable-5')).toBe(1_000_000)
     expect(resolveContextWindow('claude', 'claude-fable-5-1m')).toBe(1_000_000)

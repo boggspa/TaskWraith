@@ -43,15 +43,28 @@ not the monoline glyph set.
 
 | Model                                         | Reasoning                                       | Fast   | Notes                                                            |
 | --------------------------------------------- | ----------------------------------------------- | ------ | ---------------------------------------------------------------- |
-| **GPT-6-Astra** `gpt-6-astra`                 | Light · Medium · High · Extra · Max · Ultracode | Toggle | Leads the picker from 2026-09-03. Not the seat default.          |
-| **GPT-6.1-Sol** `gpt-6.1-sol`                 | Light · Medium · High · Extra · Max             | Toggle | Near-Astra performance at a lower cost. Rolling out 2026-09-29.  |
+| **GPT-6.2-Astra** `gpt-6.2-astra`             | Light · Medium · High · Extra · Max · Ultracode | Toggle | Leads the picker from 2026-11-17. Not the seat default.          |
+| **GPT-6.2-Sol** `gpt-6.2-sol`                 | Light · Medium · High · Extra · Max             | Toggle | Everyday coding and editing. New Work chats start here.          |
+| **GPT-6-Astra** `gpt-6-astra`                 | Light · Medium · High · Extra · Max · Ultracode | Toggle | Led the picker from 2026-09-03. Not the seat default.            |
+| **GPT-6.1-Sol** `gpt-6.1-sol`    | Light · Medium · High · Extra · Max             | Toggle | Near-Astra performance at a lower cost. Rolling out 2026-09-29.  |
 | **GPT-6.1 Terra** `gpt-6.1-terra`             | Light · Medium · High · Extra · Max             | Toggle | Fast, efficient visual reasoning, computer use and writing. 2026-10-27. |
 | **GPT-6-Sol** `gpt-6-sol`                     | Light · Medium · High · Extra · Max             | Toggle | Complex coding and agentic work. Rolling out from 2026-09-22.    |
 | **GPT-6-Luna** `gpt-6-luna`                   | Light · Medium · High · Extra · Max             | Toggle | Most efficient GPT-6 for focused, high-volume tasks.             |
 | **GPT-5.6-Sol** `gpt-5.6-sol`                 | Light · Medium · High · Extra · Max · Ultracode | Toggle | Latest frontier agentic coding model.                            |
 | **GPT-5.6-Terra** `gpt-5.6-terra`             | Light · Medium · High · Extra · Max · Ultracode | Toggle | Balanced agentic coding for everyday work.                       |
 | **GPT-5.6-Luna** `gpt-5.6-luna`               | Light · Medium · High · Extra · Max             | Toggle | Fast and affordable agentic coding.                              |
-| **GPT-5.5** `gpt-5.5` **(Default)**           | Light · Medium · High · Extra                   | Toggle | Default while the GPT-5.6 rollout remains account-dependent.     |
+| **GPT-5.5** `gpt-5.5`                         | Light · Medium · High · Extra                   | Toggle | Previous generation; the GPT-5.6 rollout was account-dependent.  |
+
+GPT-6.2 Astra and GPT-6.2 Sol (2026-11-17) are live in ChatGPT Work and Codex
+on supported plans: 1,050,000 window, 128K max output, Fast mode at 2x, and
+$8 / $40 (Astra, cache reads $0.40) or $2 / $10 (Sol, cache reads $0.10) per
+1M tokens. Prompts over 272K input tokens bill at 2x input and cache and 1.5x
+output. Codex CLI 0.159.0 carried no metadata row for either id on this
+account's catalogue the same day, so both join
+`CODEX_STAGED_ROLLOUT_MODEL_IDS`. Codex CLI 0.169.0 reported both models
+with Fast and Ultracode. The live catalogue supplies any additional reasoning
+levels and account-dependent speed tiers. GPT-6.1 Sol stays the static seat
+default.
 
 GPT-6.1 Sol (2026-09-29) follows the same pattern: 1,050,000 window, Low..Max
 with a Medium default, Fast mode, no `ultra`, staged. Codex CLI 0.155.1 has no
@@ -94,7 +107,8 @@ keep their labels.
 | --------------------------------------------------- | ----------------------------------------------- | ------ | ------------------------------------------------------ |
 | **Opus 5.5** `claude-opus-5-5`                      | Light · Medium · High · Extra · Max · Ultracode | Toggle | 1M context by default, always-on adaptive thinking.    |
 | **Opus 5** `claude-opus-5`                          | Light · Medium · High · Extra · Max · Ultracode | Toggle | 1M context by default, adaptive thinking.              |
-| **Fable 5.1** `claude-fable-5-1`                    | Light · Medium · High · Extra · Max · Ultracode | —      | 1M context, adaptive thinking.                         |
+| **Fable 5.2** `claude-fable-5-2`                    | Light · Medium · High · Extra · Max · Ultracode | Toggle | 1M context, adaptive thinking. High default effort.    |
+| **Fable 5.1 Legacy** `claude-fable-5-1`             | Light · Medium · High · Extra · Max · Ultracode | —      | 1M context, adaptive thinking.                         |
 | **Sonnet 5.5** `claude-sonnet-5-5`                  | Light · Medium · High · Extra · Max · Ultracode | —      | 1M context, adaptive thinking. High default effort.    |
 | **Sonnet 5** `claude-sonnet-5` **(Default)**        | Light · Medium · High · Extra · Max · Ultracode | —      | 1M context, extended thinking.                         |
 | **Fable 5 Legacy** `claude-fable-5`                 | Light · Medium · High · Extra · Max · Ultracode | —      | 1M context legacy Fable, adaptive thinking.            |
@@ -107,6 +121,15 @@ keep their labels.
 Opus 5.5 (released 2026-09-22; $4 / $20 per 1M tokens, cache reads $0.20) dispatches
 only through Claude Code 2.1.280 or newer: 2.1.276 rejects the id with
 `claude_code_version_too_old`. Opus 5 keeps its row and label.
+
+Fable 5.2 (released 2026-11-09; $8 / $40 per 1M tokens, cache reads $0.20, 1M
+context, 128K max output, always-on adaptive thinking with a High default
+effort) is the current Fable row and the first Fable with a paid Fast tier
+($16 / $80 upstream, no beta header). It also joins the Claude fast-mode
+allow-list `CLAUDE_FAST_MODE_MODEL_IDS`, which the run boundary checks before
+forwarding the setting to Claude. The bare `fable` alias now resolves to it;
+Fable 5.1 moves to Legacy, and forced `tool_choice`, `temperature`, `top_p` and
+`top_k` are rejected on this model.
 
 Sonnet 5.5 (released 2026-09-28; $2 / $10 per 1M tokens, cache reads $0.20, no
 Fast mode) dispatches through Claude Code 2.1.284. Sonnet 5 stays the default.
@@ -328,6 +351,7 @@ llama-server.
 | **SWE-1.7** `swe-1-7` | Cognition | Medium · **Max** | $0.5 / $2.5 | The family the CLI resolves a bare `swe-1.7` to |
 | **SWE-1.7 Lightning** `swe-1-7-lightning` | Cognition | Medium · **Max** | $2.5 / $12.5 | Held the `swe` alias until 3000.6.14 moved it to SWE-2; the CLI now lists this family with no aliases |
 | **Adaptive** `adaptive` | Cognition | — | $0.5 / $2 | Cognition's model router; enterprise admins must enable it |
+| **Claude Fable 5.2** `claude-fable-5-2` | Anthropic | Low · **Medium** · High · Extra High · Max | $8 / $40 | new on the Devin CLI's own list (2026-11-17); the CLI lists a `-fast` twin of every variant at $16 / $80, omitted by the curation rule |
 | **Claude Fable 5.1** `claude-fable-5-1` | Anthropic | Low · **Medium** · High · Extra High · Max | $10 / $50 | new |
 | **Claude Opus 5.5** `claude-opus-5-5` | Anthropic | Low · **Medium** · High · Extra High · Max | $4 / $20 | new; Devin's list price matches Anthropic's first-party rate as of 3000.11.1 (2026-09-29). `opus` still resolves to Opus 5 |
 | **Claude Opus 5** `claude-opus-5` | Anthropic | Low · **Medium** · High · Extra High · Max | $5 / $25 | `opus` alias resolves here |

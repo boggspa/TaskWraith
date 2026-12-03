@@ -171,6 +171,9 @@ const CONTEXT_WINDOWS_BY_MODEL: Record<string, number> = {
   'gpt-6-sol': 1_050_000,
   // GPT-6.1 Sol (2026-09-29): 1,050,000 on its official model page.
   'gpt-6.1-sol': 1_050_000,
+  // GPT-6.2 Astra and Sol (2026-11-17): 1,050,000 on both official model pages.
+  'gpt-6.2-astra': 1_050_000,
+  'gpt-6.2-sol': 1_050_000,
   // GPT-6.1 Terra (2026-10-27): 1,050,000 on its official model page.
   'gpt-6.1-terra': 1_050_000,
   'gpt-6-luna': 1_050_000,
@@ -187,6 +190,7 @@ const CONTEXT_WINDOWS_BY_MODEL: Record<string, number> = {
   'gpt-5.3-codex-spark': 200_000,
   'gpt-5.2': 400_000,
   // Claude
+  'claude-fable-5-2': 1_000_000,
   'claude-fable-5-1': 1_000_000,
   'claude-fable-5': 1_000_000,
   'claude-fable-5-1m': 1_000_000,

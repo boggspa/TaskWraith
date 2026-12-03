@@ -266,6 +266,41 @@ describe('BAKED_IN_RATES', () => {
     })
   })
 
+  it('records the GPT-6.2 pair at their launch-day rates with the published long-context tier', () => {
+    const codexRows = BAKED_IN_RATES.codex.models
+    expect(codexRows.find((model) => model.modelId === 'gpt-6.2-sol')).toMatchObject({
+      inputUsdPerMillion: 2,
+      cachedInputUsdPerMillion: 0.1,
+      outputUsdPerMillion: 10,
+      longContextThresholdTokens: 272_000,
+      longContextInputUsdPerMillion: 4,
+      longContextCachedInputUsdPerMillion: 0.2,
+      longContextOutputUsdPerMillion: 15,
+      sourceUrl: 'https://developers.openai.com/api/docs/pricing'
+    })
+    expect(codexRows.find((model) => model.modelId === 'gpt-6.2-astra')).toMatchObject({
+      inputUsdPerMillion: 8,
+      cachedInputUsdPerMillion: 0.4,
+      outputUsdPerMillion: 40,
+      longContextThresholdTokens: 272_000,
+      longContextInputUsdPerMillion: 16,
+      longContextCachedInputUsdPerMillion: 0.8,
+      longContextOutputUsdPerMillion: 60,
+      sourceUrl: 'https://developers.openai.com/api/docs/pricing'
+    })
+  })
+
+  it('records Claude Fable 5.2 at its launch-day $8/$40 rate with $0.20 cache reads', () => {
+    expect(
+      BAKED_IN_RATES.claude.models.find((model) => model.modelId === 'claude-fable-5-2')
+    ).toMatchObject({
+      inputUsdPerMillion: 8,
+      cachedInputUsdPerMillion: 0.2,
+      outputUsdPerMillion: 40,
+      sourceUrl: 'https://platform.claude.com/docs/en/about-claude/pricing'
+    })
+  })
+
   it('records Claude Sonnet 5.5 at its launch-day $2/$10 rate with $0.20 cache reads', () => {
     const claudeRows = BAKED_IN_RATES.claude.models
     expect(claudeRows.find((model) => model.modelId === 'claude-sonnet-5-5')).toMatchObject({

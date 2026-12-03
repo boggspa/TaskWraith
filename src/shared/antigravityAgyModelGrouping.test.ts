@@ -63,6 +63,41 @@ describe('antigravityModelGrouping', () => {
     }
   )
 
+  it.each([
+    ['', 'hydrogen', 'Hydrogen'],
+    ['antigravity-acp:', 'neon', 'Neon']
+  ])('groups %s Gemini 4 %s with the discovered Extra High variant', (prefix, slug, label) => {
+    const model = `${prefix}gemini-4-${slug}`
+    const options = ['high', 'xhigh', 'medium', 'low'].map((effort) => ({
+      id: `${model}-${effort}`
+    }))
+    const selected = `${model}-xhigh`
+    expect(groupAntigravityModelRows(options, selected)).toEqual([
+      {
+        id: selected,
+        label: `Gemini 4 ${label}`,
+        antigravityVariants: ['low', 'medium', 'high', 'xhigh'].map((effort) => ({
+          effort,
+          id: `${model}-${effort}`
+        }))
+      }
+    ])
+    expect(antigravityReasoningLadderOptions(options, selected, false)).toEqual([
+      { value: 'low', label: 'Low' },
+      { value: 'medium', label: 'Medium' },
+      { value: 'high', label: 'High' },
+      { value: 'xhigh', label: 'Extra High' }
+    ])
+    expect(antigravityUltraTaskTargetId(options, `${model}-low`)).toBe(selected)
+    expect(
+      antigravityReasoningLadderOptions(
+        options.filter((row) => row.id !== selected),
+        `${model}-high`,
+        false
+      ).map((option) => option.value)
+    ).toEqual(['low', 'medium', 'high'])
+  })
+
   it('groups the live catalogue to one readable row per host model', () => {
     const rows = groupAntigravityModelRows(CATALOGUE)
     expect(rows.map((row) => row.label)).toEqual([

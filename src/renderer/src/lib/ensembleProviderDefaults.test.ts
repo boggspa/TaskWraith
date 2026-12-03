@@ -797,6 +797,31 @@ describe('getEnsembleModelDefaults (existing helper)', () => {
     expect(defaults.modelOptions[0]?.id).toBe(defaults.defaultModelId)
   })
 
+  it('offers the GPT-6.2 pair with their rows, the Fast toggle and the right ladder', () => {
+    const defaults = getEnsembleModelDefaults('codex')
+    const astra = defaults.modelOptions.find((option) => option.id === 'gpt-6.2-astra')
+    expect(astra).toMatchObject({ label: 'GPT-6.2-Astra', ultraTaskSupported: true })
+    expect(
+      getEnsembleReasoningOptions('codex', 'gpt-6.2-astra').map((option) => option.value)
+    ).toEqual(['low', 'medium', 'high', 'xhigh', 'max', 'ultracode'])
+    const sol = defaults.modelOptions.find((option) => option.id === 'gpt-6.2-sol')
+    expect(sol).toMatchObject({ label: 'GPT-6.2-Sol', ultraTaskSupported: true })
+    expect(getEnsembleReasoningOptions('codex', 'gpt-6.2-sol').map((option) => option.value)).toEqual([
+      'low',
+      'medium',
+      'high',
+      'xhigh',
+      'max'
+    ])
+    expect(defaults.fastModeCapableModelIds.has('gpt-6.2-astra')).toBe(true)
+    expect(defaults.fastModeCapableModelIds.has('gpt-6.2-sol')).toBe(true)
+    // The default still leads the list; the 6.2 pair sits right behind it.
+    const ids = defaults.modelOptions.map((option) => option.id)
+    expect(ids.indexOf('gpt-6.1-sol')).toBe(0)
+    expect(ids.indexOf('gpt-6.2-astra')).toBe(1)
+    expect(ids.indexOf('gpt-6.2-sol')).toBe(2)
+  })
+
   it('keeps Astra Max and Ultra available in the participant reasoning picker', () => {
     const options = getEnsembleReasoningOptions('codex', 'gpt-6-astra')
     expect(options.filter((option) => !option.disabled).map((option) => option.value)).toEqual([
@@ -821,6 +846,7 @@ describe('getEnsembleModelDefaults (existing helper)', () => {
   )
 
   it.each([
+    ['gpt-6.2-sol', 'GPT-6.2-Sol'],
     ['gpt-6.1-sol', 'GPT-6.1-Sol'],
     ['gpt-6.1-terra', 'GPT-6.1 Terra'],
     ['gpt-6-sol', 'GPT-6-Sol'],
@@ -840,12 +866,12 @@ describe('getEnsembleModelDefaults (existing helper)', () => {
         'max'
       ])
       expect(codex.fastModeCapableModelIds.has(id)).toBe(true)
-      // GPT-6.1 Sol is the default and leads the list; the GPT-6 pair sits right
-      // behind Astra, above the 5.6 generation.
+      // GPT-6.1 Sol is the default and leads the list; the GPT-6.2 pair sits
+      // right behind it, above Astra and the GPT-6 pair.
       expect(codex.defaultModelId).toBe('gpt-6.1-sol')
       const ids = codex.modelOptions.map((option) => option.id)
       if (id === 'gpt-6.1-sol') expect(ids.indexOf(id)).toBe(0)
-      else expect(ids.indexOf(id)).toBeGreaterThan(ids.indexOf('gpt-6-astra'))
+      else expect(ids.indexOf(id)).toBeGreaterThan(ids.indexOf('gpt-6.1-sol'))
       expect(ids.indexOf(id)).toBeLessThan(ids.indexOf('gpt-5.6-sol'))
     }
   )
@@ -1056,6 +1082,15 @@ describe('getEnsembleModelDefaults (existing helper)', () => {
     expect(
       claude.modelOptions.find((option) => option.id === 'claude-fable-5-1')?.disabled
     ).toBeFalsy()
+    expect(
+      claude.modelOptions.find((option) => option.id === 'claude-fable-5-2')?.disabled
+    ).toBeFalsy()
+    expect(claude.modelOptions.find((option) => option.id === 'claude-fable-5-2')?.label).toBe(
+      'Fable 5.2'
+    )
+    expect(claude.modelOptions.find((option) => option.id === 'claude-fable-5-1')?.label).toBe(
+      'Fable 5.1 Legacy'
+    )
     expect(claude.modelOptions.find((option) => option.id === 'claude-fable-5')?.label).toBe(
       'Fable 5 Legacy'
     )
@@ -1066,6 +1101,7 @@ describe('getEnsembleModelDefaults (existing helper)', () => {
     expect(claude.modelOptions.map((option) => option.id)).toEqual([
       'claude-opus-5-5',
       'claude-opus-5',
+      'claude-fable-5-2',
       'claude-fable-5-1',
       'claude-sonnet-5-5',
       'claude-sonnet-5',
@@ -1081,6 +1117,8 @@ describe('getEnsembleModelDefaults (existing helper)', () => {
     expect(claude.fastModeCapableModelIds.has('claude-opus-5')).toBe(true)
     expect(claude.fastModeCapableModelIds.has('claude-opus-4-8-1m')).toBe(true)
     expect(claude.fastModeCapableModelIds.has('claude-opus-4-7-1m')).toBe(true)
+    // Fable 5.2 (2026-11-09) is the first Fable with a paid Fast tier.
+    expect(claude.fastModeCapableModelIds.has('claude-fable-5-2')).toBe(true)
     expect(claude.fastModeCapableModelIds.has('claude-fable-5-1')).toBe(false)
     expect(claude.fastModeCapableModelIds.has('claude-fable-5')).toBe(false)
     expect(claude.fastModeCapableModelIds.has('claude-fable-5-1m')).toBe(false)

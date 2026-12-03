@@ -20,10 +20,10 @@ function vibeModels(model: string, thinking: Parameters<typeof mistralApiModelVi
 }
 
 describe('mistralApiModelVibeConfig', () => {
-  it('pins Mistral Large 4 as the active Vibe model at the run thinking level', () => {
+  it('pins Large 4 and maps the saved Max setting to its highest native effort', () => {
     const { config, entries } = vibeModels('mistral-large-4', 'max')
     expect(config.env[VIBE_ACTIVE_MODEL_ENV]).toBe('mistral-large-4')
-    expect(config.thinkingLevel).toBe('max')
+    expect(config.thinkingLevel).toBe('high')
     expect(entries).toEqual([
       {
         name: 'mistral-large-4',
@@ -32,10 +32,23 @@ describe('mistralApiModelVibeConfig', () => {
         display_name: 'Mistral Large 4',
         input_price: 0.68,
         output_price: 2.09,
-        thinking: 'max',
+        thinking: 'high',
+        thinking_levels: ['low', 'medium', 'high'],
         supports_images: true
       }
     ])
+  })
+
+  it('keeps Medium available on Large 4', () => {
+    expect(vibeModels('mistral-large-4', 'medium').config.thinkingLevel).toBe('medium')
+  })
+
+  it('offers native efforts and translates the legacy Medium value for API GLM-5.3', () => {
+    const { config, entries } = vibeModels('zai-glm-5-3', 'medium')
+    expect(config.thinkingLevel).toBe('high')
+    expect(entries[0]?.thinking_levels).toEqual(['low', 'high', 'max'])
+    expect(vibeModels('zai-glm-5-3', 'max').config.thinkingLevel).toBe('max')
+    expect(vibeModels('zai-glm-5-3', null).config.thinkingLevel).toBe('off')
   })
 
   it('opens a thinking-capable model at high when the run names no level', () => {

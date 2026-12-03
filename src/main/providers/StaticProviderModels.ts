@@ -136,6 +136,16 @@ const CODEX_MODEL_CONTEXT_CONFIGS: Readonly<Record<string, CodexModelContextConf
   // (developers.openai.com/api/docs/models/gpt-6-sol and -luna) publish the
   // same 1,050,000 raw API window and 128K max output as Astra, so both take
   // the same long-context override.
+  // GPT-6.2 Astra and Sol (2026-11-17): same 1,050,000 window and 128K max
+  // output on developers.openai.com/api/docs/models/gpt-6.2-astra and -sol.
+  'gpt-6.2-astra': {
+    model_context_window: CODEX_LONG_CONTEXT_WINDOW,
+    model_auto_compact_token_limit: CODEX_LONG_CONTEXT_AUTO_COMPACT_LIMIT
+  },
+  'gpt-6.2-sol': {
+    model_context_window: CODEX_LONG_CONTEXT_WINDOW,
+    model_auto_compact_token_limit: CODEX_LONG_CONTEXT_AUTO_COMPACT_LIMIT
+  },
   // GPT-6.1 Sol (2026-09-29): same 1,050,000 window and 128K max output on
   // developers.openai.com/api/docs/models/gpt-6.1-sol.
   'gpt-6.1-sol': {
@@ -214,13 +224,16 @@ function codexModelRequiresFullStandardReasoning(modelId?: string | null): boole
 
 // Official GPT-5.6 catalog (2026-07-09): ALL THREE trio models expose the
 // `max` tier ("Maximum reasoning depth for the hardest problems"). GPT-6 Sol
-// and Luna (2026-09-22), GPT-6.1 Sol (2026-09-29) and GPT-6.1 Terra
-// (2026-10-27) list `max` on their official model pages too.
+// and Luna (2026-09-22), GPT-6.1 Sol and GPT-6.1 Terra list `max` on their
+// official model pages too, as do GPT-6.2 Astra and Sol (Codex models page,
+// 2026-11-17).
 export function codexModelSupportsMaxReasoning(modelId?: string | null): boolean {
   const id = String(modelId || '')
     .trim()
     .toLowerCase()
   return (
+    id === 'gpt-6.2-astra' ||
+    id === 'gpt-6.2-sol' ||
     id === 'gpt-6-astra' ||
     id === 'gpt-6.1-sol' ||
     id === 'gpt-6.1-terra' ||
@@ -251,6 +264,7 @@ export function codexModelSupportsUltracodeReasoning(modelId?: string | null): b
     .trim()
     .toLowerCase()
   return (
+    id === 'gpt-6.2-astra' ||
     id === 'gpt-6-astra' ||
     id === 'gpt-5.6-sol' ||
     id === 'gpt-5.6-terra' ||
@@ -426,6 +440,13 @@ export const CODEX_STAGED_ROLLOUT_MODEL_IDS: ReadonlySet<string> = new Set([
   // the day discovery returns it.
   'gpt-6-sol',
   'gpt-6-luna',
+  // GPT-6.2 Astra and Sol (2026-11-17): the official model, pricing and Codex
+  // models pages list both ids and say they are available in Codex on
+  // supported plans, but the account catalog Codex CLI 0.159.0 fetched that
+  // day carries neither row. The CLI's own row wins the id-dedupe the day
+  // discovery returns it.
+  'gpt-6.2-astra',
+  'gpt-6.2-sol',
   // GPT-6.1 Sol left this set on 2026-10-07: it is GA and Codex's own default
   // model, and the private-home `models_cache.json` fetched by Codex CLI
   // 0.159.0 lists it first. A turn refused with "model is not supported" now
@@ -498,6 +519,44 @@ export function mergeCodexLiveModelRows<
 // exists on Sol + Terra only — codexReasoningEffortsForModel appends those two
 // tiers per the codexModelSupports* predicates.
 export const CODEX_STATIC_MODELS = [
+  {
+    // GPT-6.2 Astra (2026-11-17). Official model page
+    // (developers.openai.com/api/docs/models/gpt-6.2-astra): 1,050,000
+    // window, 128K max output, Fast mode at 2x on the pricing page. The Codex
+    // models page lists it first and leaves the starting effort to the
+    // client, so it takes Astra's low..ultra ladder and Low default. Not the
+    // default: GPT-6.1 Sol stays the fallback until 6.2 reaches the account
+    // catalog.
+    id: 'gpt-6.2-astra',
+    label: 'GPT-6.2-Astra',
+    description: 'Our most capable model for demanding projects.',
+    supportedReasoningEfforts: codexReasoningEffortsForModel('gpt-6.2-astra', [
+      { reasoningEffort: 'medium' },
+      { reasoningEffort: 'high' },
+      { reasoningEffort: 'xhigh' }
+    ]),
+    defaultReasoningEffort: 'low',
+    additionalSpeedTiers: ['fast'],
+    ultraTaskSupported: true
+  },
+  {
+    // GPT-6.2 Sol (2026-11-17). Official model page
+    // (developers.openai.com/api/docs/models/gpt-6.2-sol): 1,050,000 window,
+    // 128K max output, Fast mode at 2x. Codex's models page says new chats
+    // start it at Light; no `ultra` tier is documented for it, so `ultracode`
+    // waits for the live `model/list`, as it did for GPT-6.1 Sol.
+    id: 'gpt-6.2-sol',
+    label: 'GPT-6.2-Sol',
+    description: 'Everyday coding and editing at a lower cost.',
+    supportedReasoningEfforts: codexReasoningEffortsForModel('gpt-6.2-sol', [
+      { reasoningEffort: 'medium' },
+      { reasoningEffort: 'high' },
+      { reasoningEffort: 'xhigh' }
+    ]),
+    defaultReasoningEffort: 'low',
+    additionalSpeedTiers: ['fast'],
+    ultraTaskSupported: true
+  },
   {
     // Official metadata from the upstream catalog (codex-rs/models-manager/
     // models.json at 0.153.1): hyphenated display name, the "most capable"
@@ -723,6 +782,8 @@ const CLAUDE_FAST_MODE_MODEL_IDS: ReadonlySet<string> = new Set([
   'opus',
   'claude-opus-5-5',
   'claude-opus-5',
+  // Fable 5.2 (2026-11-09) is the first Fable with Fast mode ($16/$80).
+  'claude-fable-5-2',
   'claude-opus-4-8',
   'claude-opus-4-7',
   'claude-opus-4-6'
@@ -770,8 +831,20 @@ const CLAUDE_STATIC_MODELS = [
     ultraTaskSupported: true
   },
   {
+    // Fable 5.2 (2026-11-09): 1M context, 128K max output, always-on adaptive
+    // thinking with a High API default, and Fast mode (platform models
+    // overview, pricing and fast-mode pages). Opus 5.5 carries the default.
+    id: 'claude-fable-5-2',
+    label: 'Fable 5.2',
+    description: '1M context window — adaptive thinking',
+    supportedReasoningEfforts: CLAUDE_OPUS_REASONING_EFFORTS,
+    defaultReasoningEffort: 'high',
+    additionalSpeedTiers: ['fast'],
+    ultraTaskSupported: true
+  },
+  {
     id: 'claude-fable-5-1',
-    label: 'Fable 5.1',
+    label: 'Fable 5.1 Legacy',
     description: '1M context window — adaptive thinking',
     supportedReasoningEfforts: CLAUDE_OPUS_REASONING_EFFORTS,
     defaultReasoningEffort: 'medium',
@@ -1783,8 +1856,8 @@ export function normalizeCliProviderModel(provider: ProviderId, model?: string |
     // to the concrete default — it is never a valid CLI/SDK model name.
     if (lowered.startsWith('preview:')) return CLAUDE_DEFAULT_MODEL
     // Bare `fable` follows the current Fable release; the previous release
-    // stays reachable by its concrete id (claude-fable-5, Legacy row).
-    if (lowered === 'fable') return 'claude-fable-5-1'
+    // stays reachable by its concrete id (claude-fable-5-1, Legacy row).
+    if (lowered === 'fable') return 'claude-fable-5-2'
     if (lowered === 'mythos') return 'claude-mythos-5'
     if (['sonnet', 'opus', 'haiku'].includes(lowered)) return lowered
     if (trimmed.startsWith('claude-')) {
@@ -1863,8 +1936,8 @@ export function normalizeCodexModel(model?: string | null): string {
     ['cli-default', 'auto', 'pro', 'flash', 'flash-lite', 'custom'].includes(trimmed) ||
     isPreviewModelPlaceholder(trimmed)
   ) {
-    // Explicit default, NOT [0]: GPT-6-Astra leads CODEX_STATIC_MODELS, while
-    // the default (GPT-6.1 Sol) is carried by CODEX_DEFAULT_MODEL_ID.
+    // Explicit default, NOT [0]: the GPT-6.2 pair leads CODEX_STATIC_MODELS,
+    // while the default (GPT-6.1 Sol) is carried by CODEX_DEFAULT_MODEL_ID.
     return CODEX_DEFAULT_MODEL_ID
   }
   return trimmed
