@@ -53,12 +53,11 @@ export function reconcileChatRecords(
   existing: ChatRecord[],
   incoming: ChatRecord[]
 ): ChatRecord[] {
+  const existingById = new Map<string, ChatRecord>()
+  for (const chat of existing) {
+    if (!existingById.has(chat.appChatId)) existingById.set(chat.appChatId, chat)
+  }
   return incoming
-    .map((chat) =>
-      mergeChatRecordValue(
-        existing.find((item) => item.appChatId === chat.appChatId),
-        chat
-      )
-    )
+    .map((chat) => mergeChatRecordValue(existingById.get(chat.appChatId), chat))
     .sort((a, b) => b.updatedAt - a.updatedAt)
 }

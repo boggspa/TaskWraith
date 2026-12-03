@@ -202,4 +202,14 @@ describe('chat record merge helpers', () => {
     expect(reconciled[0].messages).toBe(hydrated.messages)
     expect(reconciled[0].title).toBe('Summary refresh')
   })
+
+  it('uses the first existing copy of a chat and drops chats missing from the refresh', () => {
+    const first = chat()
+    const duplicate = chat({ messages: [], runs: [] })
+    const removed = chat({ appChatId: 'removed' })
+    const result = reconcileChatRecords([first, duplicate, removed], [summary()])
+    expect(result).toHaveLength(1)
+    expect(result[0].messages).toBe(first.messages)
+    expect(result[0].runs).toBe(first.runs)
+  })
 })
