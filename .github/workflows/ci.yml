@@ -159,7 +159,7 @@ jobs:
         run: npm run verify:tui-runtime-policy
       - name: Run desktop CI checks
         if: success() || (failure() && steps.tui-runtime-policy.conclusion == 'failure')
-        run: npm run ci:checks
+        run: npm run ci
       # The native macOS bridge daemon gates Screen Watch / creative-app /
       # editor actions, so its Swift unit tests must pass before changes land.
       # The bridge is macOS-only and needs the Xcode Swift toolchain
