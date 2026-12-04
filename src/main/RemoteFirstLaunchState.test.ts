@@ -110,6 +110,7 @@ describe('buildRemoteFirstLaunchState', () => {
     expect(state.providerCards.map((card) => card.id)).toEqual([
       'codex',
       'claude',
+      'antigravity',
       'kimi',
       'grok',
       'ollama',

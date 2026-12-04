@@ -1,4 +1,4 @@
-import { mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -7,7 +7,6 @@ import { isLiveSelectableProvider } from '../../shared/retiredProviders'
 import {
   discoverHostStandaloneAntigravity,
   parseHostStandaloneAgyModels,
-  readHostStandaloneAntigravityConsent,
   type DiscoverHostStandaloneAntigravityInput
 } from './HostStandaloneAntigravityAdmission'
 
@@ -42,78 +41,18 @@ function acceptedSettings() {
   }
 }
 
-function withdrawConsent(path: string): void {
-  writeFileSync(
-    join(path, 'settings.json'),
-    JSON.stringify({ antigravityEnabled: false, antigravityOptInAcceptedAt: null }),
-    { mode: 0o600 }
-  )
-}
-
-const CONSENT_REQUIRED = {
-  status: 'consent_required',
-  admission: null,
-  detail: 'Accept the AntiGravity account/ToS ban-risk disclosure in TaskWraith first.'
-}
-
-describe('readHostStandaloneAntigravityConsent', () => {
-  it('reads only the existing two-part profile consent', () => {
-    expect(readHostStandaloneAntigravityConsent(profile(acceptedSettings()))).toEqual({
-      accepted: true,
-      acceptedAt: 1_700_000_000_000,
-      status: 'accepted'
-    })
-    expect(
-      readHostStandaloneAntigravityConsent(
-        profile({ antigravityEnabled: true, antigravityOptInAcceptedAt: null })
-      )
-    ).toEqual({ accepted: false, acceptedAt: null, status: 'missing' })
-    expect(
-      readHostStandaloneAntigravityConsent(
-        profile({ antigravityEnabled: true, antigravityOptInAcceptedAt: 'yes' })
-      )
-    ).toEqual({ accepted: false, acceptedAt: null, status: 'missing' })
-  })
-
-  it('fails closed for missing, malformed, oversized, and symlinked settings', () => {
-    expect(readHostStandaloneAntigravityConsent(profile())).toEqual({
-      accepted: false,
-      acceptedAt: null,
-      status: 'missing'
-    })
-    const malformed = profile()
-    writeFileSync(join(malformed, 'settings.json'), '{broken', { mode: 0o600 })
-    expect(readHostStandaloneAntigravityConsent(malformed).accepted).toBe(false)
-
-    const oversized = profile()
-    writeFileSync(join(oversized, 'settings.json'), 'x'.repeat(512 * 1024 + 1), { mode: 0o600 })
-    expect(readHostStandaloneAntigravityConsent(oversized).status).toBe('invalid')
-
-    const target = profile(acceptedSettings())
-    const linked = profile()
-    symlinkSync(join(target, 'settings.json'), join(linked, 'settings.json'))
-    expect(readHostStandaloneAntigravityConsent(linked)).toEqual({
-      accepted: false,
-      acceptedAt: null,
-      status: 'invalid'
-    })
-  })
-})
-
 describe('discoverHostStandaloneAntigravity', () => {
-  it('does no binary or process work before consent', async () => {
-    const resolveBinary = vi.fn(async () => ({ binaryPath: AGY_BINARY }))
-    const capture = vi.fn()
-
-    await expect(
-      discoverHostStandaloneAntigravity({
-        profilePath: profile({ antigravityEnabled: true }),
-        resolveBinary,
-        capture
-      })
-    ).resolves.toMatchObject({ status: 'consent_required', admission: null })
-    expect(resolveBinary).not.toHaveBeenCalled()
-    expect(capture).not.toHaveBeenCalled()
+  it('discovers authenticated models without a settings file', async () => {
+    const capture = vi.fn(async () => ({
+      stdout: 'gemini-3.7-flash-high', stderr: '', code: 0
+    }))
+    const result = await discoverHostStandaloneAntigravity({
+      profilePath: profile(),
+      resolveBinary: async () => ({ binaryPath: AGY_BINARY }),
+      capture
+    })
+    expect(result.status).toBe('ready')
+    expect(capture).toHaveBeenCalledOnce()
   })
 
   it('requires a resolved official binary and a current nonempty live model probe', async () => {
@@ -138,7 +77,7 @@ describe('discoverHostStandaloneAntigravity', () => {
     expect(capture).toHaveBeenCalledTimes(1)
   })
 
-  it('admits only live discovered rows, groups efforts, and keeps AntiGravity conditional', async () => {
+  it('admits only live discovered rows, groups efforts, and recognizes AntiGravity as a live provider', async () => {
     const capture = vi.fn<DiscoverHostStandaloneAntigravityInput['capture']>(async () => ({
       stdout: JSON.stringify({
         models: [
@@ -165,7 +104,7 @@ describe('discoverHostStandaloneAntigravity', () => {
 
     expect(result.status).toBe('ready')
     if (result.status !== 'ready') throw new Error('expected admission')
-    expect(isLiveSelectableProvider('antigravity')).toBe(false)
+    expect(isLiveSelectableProvider('antigravity')).toBe(true)
     expect(result.admission.offers.providerId).toBe('antigravity')
     expect(result.admission.offers.models).toEqual([
       expect.objectContaining({
@@ -245,33 +184,6 @@ describe('discoverHostStandaloneAntigravity', () => {
     ])
   })
 
-  it('rechecks consent and never substitutes cached or static rows', async () => {
-    const path = profile(acceptedSettings())
-    const capture = vi.fn(async () => ({
-      stdout: 'gemini-3.7-flash-high\n',
-      stderr: '',
-      code: 0
-    }))
-    const input = {
-      profilePath: path,
-      resolveBinary: async () => ({ binaryPath: AGY_BINARY }),
-      capture
-    }
-    await expect(discoverHostStandaloneAntigravity(input)).resolves.toMatchObject({
-      status: 'ready'
-    })
-    writeFileSync(
-      join(path, 'settings.json'),
-      JSON.stringify({ antigravityEnabled: false, antigravityOptInAcceptedAt: null }),
-      { mode: 0o600 }
-    )
-    await expect(discoverHostStandaloneAntigravity(input)).resolves.toMatchObject({
-      status: 'consent_required',
-      admission: null
-    })
-    expect(capture).toHaveBeenCalledTimes(1)
-  })
-
   it('rejects oversized live probe output instead of parsing a partial model floor', async () => {
     await expect(
       discoverHostStandaloneAntigravity({
@@ -334,87 +246,6 @@ describe('discoverHostStandaloneAntigravity', () => {
     })
   })
 
-  // Resolving the binary and running `agy models` both wait, and consent can
-  // be withdrawn during either. The probe then reports the withdrawal.
-  it('reads consent again after the binary resolves, and calls no agy models once it is withdrawn', async () => {
-    const path = profile(acceptedSettings())
-    const capture = vi.fn<DiscoverHostStandaloneAntigravityInput['capture']>(async () => ({
-      stdout: 'gemini-3.7-flash-high\n',
-      stderr: '',
-      code: 0
-    }))
-
-    await expect(
-      discoverHostStandaloneAntigravity({
-        profilePath: path,
-        resolveBinary: async () => {
-          withdrawConsent(path)
-          return { binaryPath: AGY_BINARY }
-        },
-        capture
-      })
-    ).resolves.toEqual(CONSENT_REQUIRED)
-    expect(capture).not.toHaveBeenCalled()
-  })
-
-  it('hands the capture a check that reads consent from its own source each time', async () => {
-    const path = profile(acceptedSettings())
-    const seen: boolean[] = []
-
-    await discoverHostStandaloneAntigravity({
-      profilePath: path,
-      resolveBinary: async () => ({ binaryPath: AGY_BINARY }),
-      capture: async (_command, _args, options) => {
-        seen.push(options.consentHeld())
-        withdrawConsent(path)
-        seen.push(options.consentHeld())
-        return { stdout: '', stderr: '', code: null, error: 'agy models was not started.' }
-      }
-    })
-    expect(seen).toEqual([true, false])
-  })
-
-  it.each([
-    [
-      'does not start agy',
-      (path: string): DiscoverHostStandaloneAntigravityInput['capture'] =>
-        async (_command, _args, options) => {
-          withdrawConsent(path)
-          return options.consentHeld()
-            ? { stdout: 'gemini-3.7-flash-high\n', stderr: '', code: 0 }
-            : { stdout: '', stderr: '', code: null, error: 'agy models was not started.' }
-        }
-    ],
-    [
-      'lets agy answer',
-      (path: string): DiscoverHostStandaloneAntigravityInput['capture'] =>
-        async () => {
-          withdrawConsent(path)
-          return { stdout: 'gemini-3.7-flash-high\n', stderr: '', code: 0 }
-        }
-    ],
-    [
-      'throws',
-      (path: string): DiscoverHostStandaloneAntigravityInput['capture'] =>
-        async () => {
-          withdrawConsent(path)
-          throw new Error('the PTY could not start')
-        }
-    ]
-  ])(
-    'reports consent withdrawn during agy models as consent_required when the capture then %s',
-    async (_label, capture) => {
-      const path = profile(acceptedSettings())
-
-      await expect(
-        discoverHostStandaloneAntigravity({
-          profilePath: path,
-          resolveBinary: async () => ({ binaryPath: AGY_BINARY }),
-          capture: capture(path)
-        })
-      ).resolves.toEqual(CONSENT_REQUIRED)
-    }
-  )
 })
 
 describe('parseHostStandaloneAgyModels', () => {

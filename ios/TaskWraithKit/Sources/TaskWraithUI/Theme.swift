@@ -376,7 +376,7 @@ public enum TWTheme {
     /// The providers approved for static new-run offers. Mirrors
     /// LIVE_SELECTABLE_PROVIDER_IDS in src/shared/retiredProviders.ts.
     public static let liveSelectableProviderIds: Set<String> = [
-        "codex", "claude", "kimi", "grok", "ollama", "pi", "mistral", "muse",
+        "codex", "claude", "antigravity", "kimi", "grok", "ollama", "pi", "mistral", "muse",
         "devin",
     ]
 
@@ -385,15 +385,11 @@ public enum TWTheme {
         return liveSelectableProviderIds.contains(provider.lowercased())
     }
 
-    /// The paired Mac owns the authenticated configured-provider snapshot.
-    /// Keep the canonical static live set unchanged; only a nonempty catalog
-    /// already projected by that snapshot may dynamically offer AntiGravity.
+    /// Offer intent is independent of the paired Mac’s current model catalogue.
     public static func isProviderOfferedByModelCatalog(
         _ provider: String?, models: [ModelOption]
     ) -> Bool {
-        guard let provider else { return false }
-        if isLiveSelectableProvider(provider) { return true }
-        return provider.lowercased() == "antigravity" && !models.isEmpty
+        return isLiveSelectableProvider(provider)
     }
 }
 

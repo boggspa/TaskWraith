@@ -17,6 +17,10 @@ vi.mock('./ollama/OllamaProvider', () => ({
   getOllamaStatusSnapshot: async () => ({ available: false, modelCount: 0 })
 }))
 
+vi.mock('./antigravity/AntigravityModelDiscovery', () => ({
+  discoverAuthenticatedAgyModels: async () => []
+}))
+
 function dependencies(kimi: {
   available: boolean
   authState?: string
@@ -199,7 +203,7 @@ describe('detectConfiguredProviders — CLI binary probes', () => {
         resolveProviderBinary: () => never
       })
 
-      await vi.advanceTimersByTimeAsync(CONFIGURED_PROVIDER_PROBE_DEADLINE_MS)
+      await vi.advanceTimersByTimeAsync(ANTIGRAVITY_CONFIGURED_CATALOG_PROBE_DEADLINE_MS)
 
       await expect(result).resolves.toEqual(
         new Set(['kimi', 'ollama', 'grok', 'mistral'])
@@ -249,7 +253,7 @@ describe('detectConfiguredProviders — CLI binary probes', () => {
       // Seven staggered probes (kimi, ollama, grok, mistral, pi, muse,
       // devin at 100ms apart); pi, muse, and devin resolve binaries but have no
       // injected credentials, so they complete the round without joining the set.
-      await vi.advanceTimersByTimeAsync(600)
+      await vi.advanceTimersByTimeAsync(700)
       await expect(discovery.snapshot(settings)).resolves.toEqual(
         new Set(['kimi', 'ollama', 'grok', 'mistral'])
       )
@@ -290,7 +294,7 @@ describe('detectConfiguredProviders — CLI binary probes', () => {
       const settings = {} as AppSettings
 
       discovery.start(settings)
-      await vi.advanceTimersByTimeAsync(1_000)
+      await vi.advanceTimersByTimeAsync(ANTIGRAVITY_CONFIGURED_CATALOG_PROBE_DEADLINE_MS)
 
       await expect(discovery.snapshot(settings)).resolves.toEqual(
         new Set(['codex', 'claude', 'kimi', 'ollama', 'grok', 'mistral'])
@@ -359,7 +363,7 @@ describe('configured AntiGravity discovery', () => {
     }
   }
 
-  it('never starts the official model probe without opt-in or a configured API key', async () => {
+  it('discovers official models from a fresh profile without an API key', async () => {
     const getAntigravityConfiguredModels = vi.fn(async () => [
       { id: 'gemini-3.5-pro', label: 'Gemini 3.5 Pro' }
     ])
@@ -369,8 +373,8 @@ describe('configured AntiGravity discovery', () => {
       antigravityDependencies(getAntigravityConfiguredModels)
     )
 
-    expect(configured.has('antigravity')).toBe(false)
-    expect(getAntigravityConfiguredModels).not.toHaveBeenCalled()
+    expect(configured.has('antigravity')).toBe(true)
+    expect(getAntigravityConfiguredModels).toHaveBeenCalledOnce()
   })
 
   it('starts the model probe for a configured API key without opt-in', async () => {
@@ -475,7 +479,7 @@ describe('configured AntiGravity discovery', () => {
     }
   })
 
-  it("a new settings generation clears the old one's pending probes, so a withdrawal is never followed by agy models", async () => {
+  it("a new settings generation clears the old one's pending probes, before launching a replacement probe", async () => {
     vi.useFakeTimers()
     try {
       const getAntigravityCombinedModels = vi.fn(async () => [
@@ -496,11 +500,11 @@ describe('configured AntiGravity discovery', () => {
       // The first probe fires at once; AntiGravity's is still waiting its turn.
       await vi.advanceTimersByTimeAsync(50)
       expect(getKimiConfiguredStatus).toHaveBeenCalledTimes(1)
-      const withdrawn = { ...optedInSettings, antigravityEnabled: false } as AppSettings
+      const withdrawn = { ...optedInSettings, antigravityUseAcp: true } as AppSettings
       detector.start(withdrawn)
       await vi.runAllTimersAsync()
 
-      expect(getAntigravityCombinedModels).not.toHaveBeenCalled()
+      expect(getAntigravityCombinedModels).toHaveBeenCalledOnce()
       // The new generation runs its own probes and completes.
       expect(getKimiConfiguredStatus).toHaveBeenCalledTimes(2)
       expect(detector.statusSnapshot(withdrawn).ready).toBe(true)

@@ -325,9 +325,8 @@ describe('registerSettingsHandlers', () => {
 
     const result = handlerFor('get-settings')({} as any) as AppSettings
 
+    expect(result).not.toHaveProperty('antigravityOptInAcceptedAt')
     expect(result).toMatchObject({
-      antigravityEnabled: true,
-      antigravityOptInAcceptedAt: 1_700_000_000_000,
       antigravityGeminiApiDisclosureAcceptedAt: 1_700_000_000_100,
       antigravityGeminiApiMonthlySpendCapUsd: 25
     })

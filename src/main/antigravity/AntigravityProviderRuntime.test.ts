@@ -1,6 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
 import {
-  antigravityLaunchConsentRefusal,
   composeAntigravityLaunchPrompt,
   getAntigravityProviderStatus,
   prepareAntigravityProviderLaunch,
@@ -55,17 +54,14 @@ describe('prepareAntigravityProviderLaunch', () => {
     }
   })
 
-  it('fails closed before resolving a binary when informed opt-in is absent', async () => {
-    const resolveBinary = vi.fn()
-
-    await expect(
-      prepareAntigravityProviderLaunch(
-        { settings: {}, prompt: 'Inspect the repository.', approvalMode: 'default' },
-        { resolveBinary }
-      )
-    ).rejects.toThrow(/disabled until the user enables/i)
-
-    expect(resolveBinary).not.toHaveBeenCalled()
+  it('uses the installed official binary with no legacy opt-in', async () => {
+    const resolveBinary = vi.fn(async () => ({ binaryPath: '/usr/local/bin/agy', source: 'path' as const }))
+    const launch = await prepareAntigravityProviderLaunch(
+      { settings: {}, prompt: 'Inspect the repository.' }, { resolveBinary }
+    )
+    expect(launch.mode).toBe('plan')
+    expect(launch.args).toContain('--sandbox')
+    expect(resolveBinary).toHaveBeenCalledOnce()
   })
 
   it('prepares a sanitized sandboxed plan-mode argv for a read-only run', async () => {
@@ -579,19 +575,11 @@ describe('prepareAntigravityProviderLaunch', () => {
     ).rejects.toThrow('official agy is missing')
   })
 
-  it('does not probe a binary or account state while the opt-in is disabled', async () => {
-    const resolveBinary = vi.fn()
-    const status = await getAntigravityProviderStatus({ settings: {} }, { resolveBinary })
-
-    expect(status).toMatchObject({ available: false, authState: 'consent-required' })
-    expect(resolveBinary).not.toHaveBeenCalled()
-  })
-
   it('admits the key lane without opt-in and without any agy binary', async () => {
     // The SDK lane needs neither consent to the separate ban-risk CLI lane nor
     // the CLI itself. Reporting unavailable here was what blocked key-lane
     // runs at preflight after the picker had happily offered the models.
-    const resolveBinary = vi.fn()
+    const resolveBinary = vi.fn(async () => ({ binaryPath: null, source: 'missing' as const }))
     const status = await getAntigravityProviderStatus(
       { settings: {} },
       { resolveBinary, isGeminiApiKeyConfigured: () => true }
@@ -602,10 +590,10 @@ describe('prepareAntigravityProviderLaunch', () => {
       setupRequired: false,
       authState: 'api-key',
       binaryPath: null,
-      binarySource: 'gemini-api'
+      binarySource: 'missing'
     })
     expect(status.error).toBeUndefined()
-    expect(resolveBinary).not.toHaveBeenCalled()
+    expect(resolveBinary).toHaveBeenCalledOnce()
   })
 
   it('keeps the provider available on the key lane when the consented agy binary is missing', async () => {
@@ -629,43 +617,20 @@ describe('prepareAntigravityProviderLaunch', () => {
     const status = await getAntigravityProviderStatus(
       { settings: {} },
       {
-        resolveBinary: vi.fn(),
+        resolveBinary: async () => ({ binaryPath: null, source: 'missing' }),
         isGeminiApiKeyConfigured: () => {
           throw new Error('signal exploded')
         }
       }
     )
 
-    expect(status).toMatchObject({ available: false, authState: 'consent-required' })
+    expect(status).toMatchObject({ available: false, authState: 'unknown' })
   })
 })
 
 // The Desktop agy send reads this with the live settings immediately before it
 // spawns agy, after every wait that follows preparing the launch.
 describe('antigravityLaunchConsentRefusal', () => {
-  it('admits a launch only while both consent bits are held, and otherwise refuses with the Settings sentence', async () => {
-    expect(antigravityLaunchConsentRefusal(OPTED_IN)).toBeNull()
-    const withdrawn = [
-      null,
-      undefined,
-      {},
-      { antigravityEnabled: false, antigravityOptInAcceptedAt: null },
-      { antigravityEnabled: false, antigravityOptInAcceptedAt: 1_700_000_000_000 },
-      { antigravityEnabled: true, antigravityOptInAcceptedAt: null }
-    ]
-    for (const settings of withdrawn) {
-      expect(antigravityLaunchConsentRefusal(settings)).toBe(
-        'AntiGravity is disabled until the user enables it and records informed risk acceptance in Settings → Providers.'
-      )
-    }
-    // The same sentence a send gets when consent was already withdrawn before it.
-    await expect(
-      prepareAntigravityProviderLaunch(
-        { settings: {}, prompt: 'Inspect.' },
-        { resolveBinary: vi.fn() }
-      )
-    ).rejects.toThrow(antigravityLaunchConsentRefusal({})!)
-  })
 })
 
 describe('composeAntigravityLaunchPrompt', () => {

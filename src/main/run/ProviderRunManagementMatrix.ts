@@ -115,7 +115,7 @@ export const PROVIDER_RUN_MANAGEMENT_DECLARATIONS = {
     binaryRuntimeProvenance: 'observed-http-server-and-model'
   },
   antigravity: {
-    offerState: 'conditionally-offered',
+    offerState: 'live-selectable',
     toolMediationMode: 'route-dependent-taskwraith-or-provider-native',
     brokerObservability: 'route-dependent',
     binaryRuntimeProvenance: 'route-dependent-api-or-advisory-cli-publisher'

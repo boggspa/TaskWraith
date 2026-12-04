@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest'
 import {
-  ANTIGRAVITY_PROVIDER_ID,
   RETIRED_PROVIDER_IDS,
   isLiveSelectableProvider
 } from '../../shared/retiredProviders'
@@ -58,7 +57,7 @@ describe('ProviderRunManagementMatrix', () => {
     expect(matrix.gemini.sharedLifecycle).toBe('run-manager')
     expect(matrix.codex.offerState).toBe('live-selectable')
     expect(matrix.codex.scheduledEvidenceProducer).toBe('not-implemented')
-    expect(matrix.antigravity.offerState).toBe('conditionally-offered')
+    expect(matrix.antigravity.offerState).toBe('live-selectable')
     expect(matrix.antigravity.productionSealWiring).toBe('unwired')
     expect(() => assertProviderRunManagementBaseline(matrix)).not.toThrow()
   })
@@ -68,11 +67,9 @@ describe('ProviderRunManagementMatrix', () => {
       const declared = PROVIDER_RUN_MANAGEMENT_DECLARATIONS[provider].offerState
       const expected = isLiveSelectableProvider(provider)
         ? 'live-selectable'
-        : provider === ANTIGRAVITY_PROVIDER_ID
-          ? 'conditionally-offered'
-          : RETIRED_PROVIDER_IDS.has(provider)
-            ? 'retired-history-only'
-            : null
+        : RETIRED_PROVIDER_IDS.has(provider)
+          ? 'retired-history-only'
+          : null
       expect(declared, provider).toBe(expected)
     }
   })

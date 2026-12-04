@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import {
   captureAgyModelDiscoveryOutput,
   discoverAuthenticatedAgyModels,
@@ -6,23 +6,10 @@ import {
   type AuthenticatedAgyModelDiscoveryDependencies
 } from './AntigravityModelDiscovery'
 import { antigravityAgyStaticModels } from './AntigravityAgyStaticModels'
-import {
-  resetAntigravityAgyOptInEnabledProbeForTests,
-  setAntigravityAgyOptInEnabledProbe
-} from './AntigravityAgyOptInEnabledSignal'
 
 const optedIn = { antigravityEnabled: true, antigravityOptInAcceptedAt: 1 }
 
-// The live consent read main wires from persisted settings. `settings` given to
-// discovery is its caller's earlier snapshot; this is what the user holds now.
-let consentHeld = true
-beforeEach(() => {
-  consentHeld = true
-  setAntigravityAgyOptInEnabledProbe(() => consentHeld)
-})
-afterEach(() => {
-  resetAntigravityAgyOptInEnabledProbeForTests()
-})
+
 
 describe('captureAgyModelDiscoveryOutput', () => {
   it('captures model discovery through a PTY because current agy blocks on piped stdout', async () => {
@@ -95,16 +82,12 @@ function dependencies(
 }
 
 describe('discoverAuthenticatedAgyModels', () => {
-  it('does not resolve or spawn before explicit informed consent', async () => {
-    const resolveBinary = vi.fn(async () => ({ binaryPath: '/agy', source: 'path' as const }))
-    const capture = vi.fn()
-
-    await expect(
-      discoverAuthenticatedAgyModels({}, { resolveBinary, capture })
-    ).resolves.toEqual([])
-
-    expect(resolveBinary).not.toHaveBeenCalled()
-    expect(capture).not.toHaveBeenCalled()
+  it('discovers official models with no legacy opt-in', async () => {
+    const deps = dependencies({ stdout: 'gemini-3.7-flash-high' })
+    await expect(discoverAuthenticatedAgyModels({}, deps)).resolves.toEqual([
+      { id: 'gemini-3.7-flash-high', label: 'gemini-3.7-flash-high' }
+    ])
+    expect(deps.capture).toHaveBeenCalledOnce()
   })
 
   it('accepts only a successful official models result and strips credential selectors', async () => {
@@ -187,12 +170,6 @@ describe('discoverAuthenticatedAgyModels', () => {
       { id: 'gemini-3.1-pro-high', label: 'gemini-3.1-pro-high' }
     ])
     expect(live).not.toEqual(antigravityAgyStaticModels())
-  })
-
-  // The two hard gates the floor must never widen: without consent, or without
-  // the user's own official binary, the ban-risk lane stays invisible.
-  it('offers no floor without recorded consent', async () => {
-    await expect(discoverAuthenticatedAgyModels({}, dependencies({ code: 1 }))).resolves.toEqual([])
   })
 
   it('offers no floor when the official binary is absent', async () => {
@@ -364,12 +341,8 @@ describe('discoverAuthenticatedAgyModels', () => {
         expect(recordProvenance).toHaveBeenCalledWith({ source: 'floor', cachedAtMs: null })
       })
 
-      it('records none without consent or a binary', async () => {
+      it('records no evidence without an official binary', async () => {
         const recordProvenance = vi.fn()
-        await discoverAuthenticatedAgyModels({}, { ...dependencies({}), recordProvenance })
-        expect(recordProvenance).toHaveBeenCalledWith({ source: 'none', cachedAtMs: null })
-
-        recordProvenance.mockClear()
         await discoverAuthenticatedAgyModels(optedIn, {
           resolveBinary: async () => ({ binaryPath: null, source: 'missing' }),
           recordProvenance
@@ -391,11 +364,8 @@ describe('discoverAuthenticatedAgyModels', () => {
       })
     })
 
-    it('never consults the cache without consent or a binary', async () => {
+    it('never consults the cache without a binary', async () => {
       const readCachedModels = vi.fn(async () => CACHED)
-      await expect(
-        discoverAuthenticatedAgyModels({}, { ...dependencies({}), readCachedModels })
-      ).resolves.toEqual([])
       await expect(
         discoverAuthenticatedAgyModels(optedIn, {
           resolveBinary: async () => ({ binaryPath: null, source: 'missing' }),
@@ -424,27 +394,6 @@ describe('consent withdrawn before agy models spawns', () => {
     return { onData: () => {}, onExit: () => {}, kill: () => {} }
   }
 
-  it('the capture reads consent itself and starts no process once it is withdrawn', async () => {
-    consentHeld = false
-    const spawnPty = vi.fn(silentPty)
-
-    const capture = captureAgyModelDiscoveryOutput(
-      '/Users/test/.local/bin/agy',
-      ['models'],
-      { env: {}, timeoutMs: 8_000 },
-      { spawnPty, setTimer: () => 1, clearTimer: () => {} }
-    )
-
-    expect(spawnPty).not.toHaveBeenCalled()
-    await expect(capture).resolves.toEqual({
-      stdout: '',
-      stderr: '',
-      code: null,
-      timedOut: false,
-      error: 'agy models was not started because AntiGravity consent is not recorded.'
-    })
-  })
-
   // The real capture with a fake PTY, so the read under test is the one
   // production reaches.
   function realCapture(spawnPty: ReturnType<typeof vi.fn>) {
@@ -459,61 +408,6 @@ describe('consent withdrawn before agy models spawns', () => {
         clearTimer: () => {}
       })
   }
-
-  it('a withdrawal while the binary resolves: the awaited probe spawns nothing', async () => {
-    const spawnPty = vi.fn(silentPty)
-    let releaseBinary!: () => void
-    const discovery = discoverAuthenticatedAgyModels(optedIn, {
-      resolveBinary: () =>
-        new Promise((resolve) => {
-          releaseBinary = () =>
-            resolve({ binaryPath: '/Users/test/.local/bin/agy', source: 'path' })
-        }),
-      capture: realCapture(spawnPty),
-      readCachedModelRecord: async () => ({ models: [], updatedAtMs: null }),
-      recordProvenance: () => {}
-    })
-    await Promise.resolve()
-
-    consentHeld = false
-    releaseBinary()
-    await new Promise((resolve) => setTimeout(resolve, 5))
-
-    expect(spawnPty).not.toHaveBeenCalled()
-    // Refused like any failed probe: the caller still gets the floor.
-    await expect(discovery).resolves.toEqual(antigravityAgyStaticModels())
-  })
-
-  it('a withdrawal while the cache is read: the background refresh spawns nothing', async () => {
-    const spawnPty = vi.fn(silentPty)
-    let releaseCache!: () => void
-    const models = await (async () => {
-      const discovery = discoverAuthenticatedAgyModels(optedIn, {
-        resolveBinary: async () => ({ binaryPath: '/Users/test/.local/bin/agy', source: 'path' }),
-        capture: realCapture(spawnPty),
-        readCachedModelRecord: () =>
-          new Promise((resolve) => {
-            releaseCache = () =>
-              resolve({
-                models: [{ id: 'gemini-3.7-flash-high', label: 'Gemini 3.7 Flash (High)' }],
-                updatedAtMs: 5
-              })
-          }),
-        recordProvenance: () => {}
-      })
-      for (let attempt = 0; attempt < 50 && !releaseCache; attempt += 1) {
-        await new Promise((resolve) => setTimeout(resolve, 1))
-      }
-      consentHeld = false
-      releaseCache()
-      return discovery
-    })()
-    await new Promise((resolve) => setTimeout(resolve, 5))
-
-    // The cached rows are still returned; the refresh behind them is refused.
-    expect(models).toEqual([{ id: 'gemini-3.7-flash-high', label: 'Gemini 3.7 Flash (High)' }])
-    expect(spawnPty).not.toHaveBeenCalled()
-  })
 
   it('control: with consent held, the background refresh spawns', async () => {
     const spawnPty = vi.fn(silentPty)

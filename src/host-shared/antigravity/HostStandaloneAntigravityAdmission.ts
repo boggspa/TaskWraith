@@ -1,13 +1,12 @@
 import { createHash } from 'node:crypto'
-import { closeSync, constants, fstatSync, lstatSync, openSync, readFileSync } from 'node:fs'
-import { isAbsolute, join, parse, resolve } from 'node:path'
+import { isAbsolute, parse, resolve } from 'node:path'
 
 import {
   ANTIGRAVITY_EFFORT_ORDER,
   antigravityEffortForModelId,
   groupAntigravityModelRows
 } from '../../shared/antigravityAgyModelGrouping'
-import { ANTIGRAVITY_PROVIDER_ID, isAntigravityOptInEnabled } from '../../shared/retiredProviders'
+import { ANTIGRAVITY_PROVIDER_ID } from '../../shared/retiredProviders'
 import type {
   HostPermissionPostureOffer,
   HostProviderModelOffer,
@@ -15,10 +14,8 @@ import type {
   HostProviderReasoningOffer
 } from '../../shared/hostSetupProtocol'
 
-export const HOST_ANTIGRAVITY_SETTINGS_FILENAME = 'settings.json'
 export const HOST_AGY_MODEL_DISCOVERY_ARGS = ['models'] as const
 
-const MAX_SETTINGS_BYTES = 512 * 1024
 const MAX_PROBE_OUTPUT_BYTES = 256 * 1024
 const MAX_MODEL_CHARS = 512
 const MAX_MODELS = 128
@@ -94,12 +91,6 @@ const ANTIGRAVITY_POSTURES: readonly HostPermissionPostureOffer[] = [
   }
 ]
 
-export interface HostStandaloneAntigravityConsent {
-  readonly accepted: boolean
-  readonly acceptedAt: number | null
-  readonly status: 'accepted' | 'missing' | 'invalid'
-}
-
 export interface HostStandaloneAgyModel {
   readonly id: string
   readonly label: string
@@ -120,7 +111,6 @@ export interface HostStandaloneAgyCaptureResult {
 
 export interface HostStandaloneAntigravityAdmission {
   readonly providerId: typeof ANTIGRAVITY_PROVIDER_ID
-  readonly consentAcceptedAt: number
   readonly binaryPath: string
   readonly models: readonly HostStandaloneAgyModel[]
   readonly offers: HostProviderOffersProjection
@@ -139,16 +129,14 @@ export type HostStandaloneAntigravityProbe =
       readonly detail: string
     }
   | {
-      readonly status: 'consent_required' | 'unavailable' | 'auth_required' | 'unknown'
+      readonly status: 'unavailable' | 'auth_required' | 'unknown'
       readonly admission: null
       readonly detail: string
     }
 
-export const HOST_STANDALONE_ANTIGRAVITY_CONSENT_DETAIL =
-  'Accept the AntiGravity account/ToS ban-risk disclosure in TaskWraith first.'
-
 export interface DiscoverHostStandaloneAntigravityInput {
-  readonly profilePath: string
+  /** Historical input retained for profile-backed callers. */
+  readonly profilePath?: string
   readonly resolveBinary: () =>
     | HostStandaloneAgyResolvedBinary
     | Promise<HostStandaloneAgyResolvedBinary>
@@ -164,83 +152,6 @@ export interface DiscoverHostStandaloneAntigravityInput {
 export interface HostStandaloneAgyCaptureOptions {
   readonly env: Record<string, string>
   readonly timeoutMs: number
-  /**
-   * Reads consent from its own source now. A capture must call it with
-   * nothing awaited between the call and starting `agy models`, and must not
-   * start it when this returns false.
-   */
-  readonly consentHeld: () => boolean
-}
-
-function canonicalProfilePath(value: unknown): value is string {
-  return (
-    typeof value === 'string' &&
-    value.length > 0 &&
-    value.length <= 4_096 &&
-    value.trim() === value &&
-    isAbsolute(value) &&
-    resolve(value) === value &&
-    value !== parse(value).root &&
-    !CONTROL_CHARACTERS.test(value)
-  )
-}
-
-function acceptedAt(value: unknown): number | null {
-  return typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : null
-}
-
-/**
- * Bounded, no-follow read of the existing profile's AntiGravity consent bits.
- * No other setting and no secret is returned to the caller.
- */
-export function readHostStandaloneAntigravityConsent(
-  profilePath: string
-): HostStandaloneAntigravityConsent {
-  if (!canonicalProfilePath(profilePath)) {
-    return { accepted: false, acceptedAt: null, status: 'invalid' }
-  }
-  const settingsPath = join(profilePath, HOST_ANTIGRAVITY_SETTINGS_FILENAME)
-  let descriptor: number | null = null
-  try {
-    const before = lstatSync(settingsPath)
-    if (!before.isFile() || before.isSymbolicLink() || before.size > MAX_SETTINGS_BYTES) {
-      return { accepted: false, acceptedAt: null, status: 'invalid' }
-    }
-    descriptor = openSync(
-      settingsPath,
-      constants.O_RDONLY | ((constants as { O_NOFOLLOW?: number }).O_NOFOLLOW ?? 0)
-    )
-    const stat = fstatSync(descriptor)
-    if (!stat.isFile() || stat.size < 2 || stat.size > MAX_SETTINGS_BYTES) {
-      return { accepted: false, acceptedAt: null, status: 'invalid' }
-    }
-    const parsed = JSON.parse(readFileSync(descriptor, 'utf8')) as unknown
-    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
-      return { accepted: false, acceptedAt: null, status: 'invalid' }
-    }
-    const settings = parsed as Record<string, unknown>
-    const timestamp = acceptedAt(settings.antigravityOptInAcceptedAt)
-    const accepted = isAntigravityOptInEnabled({
-      antigravityEnabled: settings.antigravityEnabled === true,
-      antigravityOptInAcceptedAt: timestamp
-    })
-    return {
-      accepted,
-      acceptedAt: accepted ? timestamp : null,
-      status: accepted ? 'accepted' : 'missing'
-    }
-  } catch (error) {
-    return {
-      accepted: false,
-      acceptedAt: null,
-      status:
-        (error as NodeJS.ErrnoException)?.code === 'ENOENT'
-          ? ('missing' as const)
-          : ('invalid' as const)
-    }
-  } finally {
-    if (descriptor !== null) closeSync(descriptor)
-  }
 }
 
 /** Build the credential-stripped environment used only for `agy models`. */
@@ -442,31 +353,9 @@ function canonicalBinaryPath(value: unknown): value is string {
   )
 }
 
-function consentRequired(): HostStandaloneAntigravityProbe {
-  return {
-    status: 'consent_required',
-    admission: null,
-    detail: HOST_STANDALONE_ANTIGRAVITY_CONSENT_DETAIL
-  }
-}
-
-/**
- * Resolve conditional standalone admission. Consent is checked before any
- * process action, and only a current successful nonempty `agy models` probe
- * produces an admission object. The binary lookup and the capture both wait,
- * so consent is read again before the capture and after it, and the capture
- * reads it once more immediately before it starts `agy models`. A withdrawal
- * at any point in the probe reports `consent_required`, never `unknown`.
- */
 export async function discoverHostStandaloneAntigravity(
   input: DiscoverHostStandaloneAntigravityInput
 ): Promise<HostStandaloneAntigravityProbe> {
-  const consentHeld = (): boolean => {
-    const current = readHostStandaloneAntigravityConsent(input.profilePath)
-    return current.accepted && current.acceptedAt !== null
-  }
-  const consent = readHostStandaloneAntigravityConsent(input.profilePath)
-  if (!consent.accepted || consent.acceptedAt === null) return consentRequired()
   let binary: HostStandaloneAgyResolvedBinary
   try {
     binary = await input.resolveBinary()
@@ -484,21 +373,15 @@ export async function discoverHostStandaloneAntigravity(
       detail: 'The official agy CLI is not installed or its path is invalid.'
     }
   }
-  // Consent can be withdrawn while the binary resolves.
-  if (!consentHeld()) return consentRequired()
   let captured: HostStandaloneAgyCaptureResult | null
   try {
     captured = await input.capture(binary.binaryPath, HOST_AGY_MODEL_DISCOVERY_ARGS, {
       env: hostStandaloneAgyProbeEnvironment(input.env),
-      timeoutMs: input.timeoutMs ?? 8_000,
-      consentHeld
+      timeoutMs: input.timeoutMs ?? 8_000
     })
   } catch {
     captured = null
   }
-  // A capture that saw consent withdrawn did not start agy, and an answer
-  // given after a withdrawal is not one to admit.
-  if (!consentHeld()) return consentRequired()
   if (!captured) {
     return {
       status: 'unknown',
@@ -536,11 +419,10 @@ export async function discoverHostStandaloneAntigravity(
     status: 'ready',
     admission: {
       providerId: ANTIGRAVITY_PROVIDER_ID,
-      consentAcceptedAt: consent.acceptedAt,
       binaryPath: binary.binaryPath,
       models,
       offers: hostStandaloneAntigravityOffers(models)
     },
-    detail: 'AntiGravity consent and live agy account were verified.'
+    detail: 'A live official agy account was verified.'
   }
 }

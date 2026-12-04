@@ -47,15 +47,11 @@ do not cross a projection boundary.
 ## Upgrade, set, clear, and rollback semantics
 
 An existing installation upgrades with no migration of credentials or legacy
-Gemini state. The API lane is admitted when its dedicated secret is configured
-and its separate data-use disclosure is accepted; it does not require the AGY
-ban-risk consent. The AGY lane remains default-off and requires
-`isAntigravityOptInEnabled`. The combined admission gate is therefore
-`(Gemini API secret configured) OR isAntigravityOptInEnabled`, followed by the
-completed nonempty model snapshot. Missing disclosure or a missing dedicated
-key is represented by absent/null/unconfigured state and fails the API lane
-closed. The static selectable-provider set is unchanged: `antigravity` and
-retired `gemini` are not added to it.
+Gemini state. AntiGravity is a live provider through the supported official
+Google runtime. The legacy ban-risk acknowledgement has been removed from
+setup and launch. Only the separate Gemini API route requires a configured
+dedicated secret and its billing and data-use acknowledgement. The retired
+`gemini` identity remains available for historical decoding.
 
 The separate disclosure is accepted only by an explicit user action and stores
 only a bounded nonsecret timestamp. A successful key set or clear starts a new
@@ -76,9 +72,8 @@ The dedicated record can remain encrypted and configured while its lane is
 ineligible. This is the **dormant** state: a configured Gemini API key record
 becomes dormant when the separate Gemini API data-use disclosure is missing
 or withdrawn — that alone blocks API-lane admission, key loading, discovery,
-and turns without deleting the record. Withdrawing AGY opt-in consent is
-orthogonal: it disables only the `agy` lane and has no effect on the
-dedicated API-key record's eligibility, admission, or dormancy. Restoring the
+and turns without deleting the record. Official AGY sign-in is handled by the
+CLI. Restoring the
 Gemini disclosure can make a dormant record eligible again. Only an explicit
 clear removes the dedicated record. Restart or downgrade cannot migrate or
 silently resurrect a legacy credential or stale API admission.
@@ -101,21 +96,18 @@ Electron owns the key, discovery, admission, and catalog generation. Renderer
 state receives only allowlisted status, fixed errors, disclosure state, and
 nonsecret model rows. Paired iOS receives the dynamic `antigravity` catalog
 through the existing provider-models broadcast. A valid row such as
-`gemini-api:gemini-3.5-flash` decodes as an AntiGravity catalog row and may
-admit AntiGravity dynamically, while `TWTheme.liveSelectableProviderIds`
-remains unchanged and `gemini` remains retired/unavailable for new runs.
+`gemini-api:gemini-3.5-flash` decodes as an AntiGravity model. The iOS
+live provider list mirrors the desktop and preserves the historical Gemini
+identity.
 
 ## Invariants and review evidence
 
-Preserve the per-lane consent boundary: the Gemini API key lane is first-class
-BYO-key admission with no AGY account/ToS/ban-risk consent, while the official
-`agy` CLI lane remains default-off with informed account/ToS/ban-risk consent
-and warning. The committed gate is `(Gemini API secret configured) OR
-isAntigravityOptInEnabled`. First Launch, live-list, and marketing surfaces
-remain silent. Any future change must preserve the dedicated secret-store
-boundary, official SDK transport, no-credential-reuse rule, lane/quota
-isolation, pending-broadcast ordering, exact `gemini-api:gemini-*` namespace,
-and static live-set parity.
+Keep Antigravity account credentials inside the official runtime. Use its
+supported CLI or ACP interfaces, including `agy usage --json` for quotas.
+Preserve the Gemini API secret store, SDK transport, billing and data-use
+acknowledgement, exact model namespace, and route isolation.
+[Google Antigravity Additional Terms of Service](https://antigravity.google/terms)
+
 The source regression suites cover successful set and clear ordering, dynamic
 paired-iOS wire decoding/admission, and the unchanged retired/static provider
 boundaries.

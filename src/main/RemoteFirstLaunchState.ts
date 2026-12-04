@@ -114,6 +114,7 @@ export interface RemoteFirstLaunchStateInput {
 const PROVIDER_ORDER: ProviderId[] = [
   'codex',
   'claude',
+  'antigravity',
   'kimi',
   'grok',
   'ollama',
@@ -123,6 +124,7 @@ const PROVIDER_ORDER: ProviderId[] = [
   'devin'
 ]
 const OPTIONAL_PROVIDERS = new Set<ProviderId>([
+  'antigravity',
   'kimi',
   'grok',
   'ollama',
@@ -144,9 +146,7 @@ const PROVIDER_DESCRIPTIONS: Record<ProviderId, string> = {
   grok: 'xAI Grok runs through its local CLI. TaskWraith does not read Grok credentials remotely.',
   ollama:
     'Local Ollama models run on the Mac with no cloud account required. Pull at least one local model on the Mac.',
-  // Opt-in provider; never listed in PROVIDER_ORDER, so this placeholder is not
-  // surfaced. Real onboarding copy lives in the buried Settings card slice.
-  antigravity: 'Antigravity.',
+  antigravity: 'Google Antigravity through its official runtime, or a separate Gemini API key.',
   pi:
     'Pi coding agent with bring-your-own-key access to DeepSeek, GLM, Qwen, MiniMax, Mistral, Groq and Cerebras models.',
   mistral:
@@ -167,8 +167,7 @@ const SETUP_HINTS: Record<ProviderId, string> = {
   cursor: 'Use Grok for new chats.',
   grok: 'On your Mac, install the Grok CLI and finish xAI/Grok sign-in there.',
   ollama: 'On your Mac, install Ollama, start the service, then pull a supported model.',
-  // Opt-in provider; not in PROVIDER_ORDER, so this placeholder is not surfaced.
-  antigravity: '',
+  antigravity: 'On your Mac, sign in through the official agy CLI or configure a Gemini API key in TaskWraith Settings.',
   pi: 'On your Mac, install the Pi CLI, then add at least one upstream API key in TaskWraith Settings.',
   mistral:
     'On your Mac, install Mistral Vibe if needed, then run `vibe --setup` to sign in with your Mistral plan or finish Vibe’s own API-key setup. This is separate from Pi’s Mistral upstream key.',

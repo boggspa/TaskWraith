@@ -106,35 +106,12 @@ describe('HostNodeProviderRegistry', () => {
           interactions
         })
     ).toThrow('non-live')
-    expect(
-      () =>
-        new HostNodeProviderRegistry({
-          providers: [fakeProvider('antigravity')],
-          runPort,
-          interactions
-        })
-    ).toThrow('non-live')
-    expect(
-      () =>
-        new HostNodeProviderRegistry({
-          providers: [
-            fakeProvider('gemini', {
-              conditionalAdmission: 'antigravity-live-guarded'
-            })
-          ],
-          runPort,
-          interactions
-        })
-    ).toThrow('non-live')
+
   })
 
-  it('accepts only an explicitly guarded conditional AntiGravity adapter', () => {
+  it('accepts the live AntiGravity adapter', () => {
     const registry = new HostNodeProviderRegistry({
-      providers: [
-        fakeProvider('antigravity', {
-          conditionalAdmission: 'antigravity-live-guarded'
-        })
-      ],
+      providers: [fakeProvider('antigravity')],
       runPort,
       interactions
     })
@@ -224,7 +201,7 @@ describe('HostNodeProviderRegistry', () => {
       postures: []
     }))
     const conditional = fakeProvider('antigravity', {
-      conditionalAdmission: 'antigravity-live-guarded',
+
       offers: {
         providerId: 'antigravity',
         offerRevision: 'not-admitted',
@@ -238,7 +215,9 @@ describe('HostNodeProviderRegistry', () => {
       runPort,
       interactions
     })
-    expect(registry.providerInventory()).toEqual([])
+    expect(registry.providerInventory()).toEqual([
+      expect.objectContaining({ providerId: 'antigravity', available: true })
+    ])
     await registry.refreshOffers('antigravity')
     expect(registry.providerInventory()).toEqual([
       expect.objectContaining({
@@ -273,11 +252,11 @@ describe('HostNodeProviderRegistry', () => {
     ])
   })
 
-  it('uses non-secret inventory metadata to admit a conditional provider without runtime offers', () => {
+  it('uses non-secret inventory metadata while runtime offers are empty', () => {
     const registry = new HostNodeProviderRegistry({
       providers: [
         fakeProvider('antigravity', {
-          conditionalAdmission: 'antigravity-live-guarded',
+
           offers: {
             providerId: 'antigravity',
             offerRevision: 'runtime-empty',
@@ -371,6 +350,7 @@ describe('validateHostNodeProviderComposition', () => {
       validateHostNodeProviderComposition([
         'codex',
         'claude',
+        'antigravity',
         'kimi',
         'grok',
         'ollama',

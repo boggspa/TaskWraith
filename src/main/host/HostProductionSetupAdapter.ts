@@ -9,7 +9,7 @@
 
 import { createHash } from 'node:crypto'
 
-import { ANTIGRAVITY_PROVIDER_ID, isLiveSelectableProvider } from '../../shared/retiredProviders'
+import { isLiveSelectableProvider } from '../../shared/retiredProviders'
 import type { ProviderId } from '../store/types'
 import type {
   HostProviderAuthFlowProjection,
@@ -224,12 +224,9 @@ function requirePort(options: HostProductionSetupAdapterOptions): void {
 
 function admitted(
   providerId: ProviderId,
-  isConditionallyAdmitted: HostProductionSetupAdapterOptions['isConditionallyAdmitted']
+  _isConditionallyAdmitted: HostProductionSetupAdapterOptions['isConditionallyAdmitted']
 ): boolean {
-  return (
-    isLiveSelectableProvider(providerId) ||
-    (providerId === ANTIGRAVITY_PROVIDER_ID && isConditionallyAdmitted?.(providerId) === true)
-  )
+  return isLiveSelectableProvider(providerId)
 }
 
 function revision(input: HostProductionProviderSetupInput): string {

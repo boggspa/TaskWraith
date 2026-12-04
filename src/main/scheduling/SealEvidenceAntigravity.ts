@@ -2,7 +2,6 @@ import { readFile } from 'node:fs/promises'
 import { dirname, isAbsolute, relative, sep } from 'node:path'
 import { getStaticProviderModels } from '../providers/StaticProviderModels'
 import { resolveContextWindow } from '../../shared/contextWindows'
-import { isAntigravityOptInEnabled } from '../../shared/retiredProviders'
 import {
   AGY_READ_ONLY_PRINT_TIMEOUT,
   AGY_STRIPPED_CREDENTIAL_ENV_KEYS,
@@ -214,20 +213,12 @@ async function buildOfficialAgyEvidence(
   deps: AntigravitySealEvidenceDeps,
   facts: AntigravityOfficialAgySealEvidenceFacts
 ): Promise<Extract<AntigravitySealEvidenceOutcome, { ok: true }>> {
-  if (!isAntigravityOptInEnabled(facts.settings)) {
-    throw new SealEvidenceError(
-      'AntiGravity official-agy evidence requires the existing enabled + informed-risk opt-in.'
-    )
-  }
-  const riskConsentAcceptedAt = facts.settings?.antigravityOptInAcceptedAt
-  if (
-    typeof riskConsentAcceptedAt !== 'number' ||
-    !Number.isFinite(riskConsentAcceptedAt) ||
-    riskConsentAcceptedAt <= 0
-  ) {
-    throw new SealEvidenceError('AntiGravity official-agy risk consent is missing.')
-  }
-
+  // Retain historical signed evidence for schedules created before the terms changed.
+  const oldRiskTimestamp = facts.settings?.antigravityOptInAcceptedAt
+  const legacyRiskEvidence: Record<string, number> =
+    typeof oldRiskTimestamp === 'number' && Number.isFinite(oldRiskTimestamp) && oldRiskTimestamp > 0
+      ? { riskConsentAcceptedAt: oldRiskTimestamp }
+      : {}
   const launch = await prepareAntigravityProviderLaunch(
     {
       settings: facts.settings,
@@ -269,7 +260,7 @@ async function buildOfficialAgyEvidence(
     },
     providerConfiguration: {
       kind: 'official-agy-cli',
-      riskConsentAcceptedAt,
+      ...legacyRiskEvidence,
       binarySource: launch.binary.source,
       strippedCredentialEnvironmentKeys: [...AGY_STRIPPED_CREDENTIAL_ENV_KEYS],
       binaryProvenance: provenanceEvidence(provenance)
@@ -291,7 +282,7 @@ async function buildOfficialAgyEvidence(
   })
   const controls = {
     transport: 'official-agy-cli' as const,
-    riskConsentAcceptedAt,
+    ...legacyRiskEvidence,
     binarySource: launch.binary.source,
     binaryProvenanceState: provenance.state,
     binaryProvenanceTeamId: provenance.teamId,

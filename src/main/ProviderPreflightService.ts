@@ -8,7 +8,6 @@ import type {
 } from './store/types'
 import { toolingControlRows } from './ProviderCapabilities'
 import {
-  ANTIGRAVITY_PROVIDER_ID,
   CURSOR_RETIRED_MESSAGE,
   isLiveSelectableProvider
 } from '../shared/retiredProviders'
@@ -74,14 +73,7 @@ export class ProviderPreflightService {
     const chips: ProviderCapabilityWarning[] = [...contract.warnings]
     const label = contract.label || input.provider
 
-    // AntiGravity is conditionally live, not retired: its two admission lanes
-    // (agy ban-risk opt-in; configured Gemini API key) are the single authority
-    // of `getAntigravityProviderStatus`, which this contract's availability
-    // already encodes. Let it fall through to the availability check below so a
-    // key-only user is not blocked here with retirement copy, while a
-    // no-lane user still blocks with the status's lane-accurate reason.
-    // Retired providers keep this hard structural block.
-    if (!isLiveSelectableProvider(input.provider) && input.provider !== ANTIGRAVITY_PROVIDER_ID) {
+    if (!isLiveSelectableProvider(input.provider)) {
       const reason =
         input.provider === 'cursor'
           ? CURSOR_RETIRED_MESSAGE

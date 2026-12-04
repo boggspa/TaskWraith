@@ -69,7 +69,7 @@ describe('FirstLaunchSheet', () => {
     expect(html).toContain('data-provider="devin"')
     expect(html).not.toContain('data-provider="gemini"')
     // AntiGravity stays hidden until BOTH pieces of its conditional setup exist.
-    expect(html).not.toContain('data-provider="antigravity"')
+    expect(html).toContain('data-provider="antigravity"')
     expect(html).toContain('data-provider="kimi"')
     expect(html).toContain('data-provider="ollama"')
     expect(html).toContain('data-provider="pi"')
@@ -400,7 +400,7 @@ describe('FirstLaunchSheet', () => {
     expect(card).toContain('Manage in Settings')
   })
 
-  it('shows AntiGravity only when the host conditional-offer snapshot includes it', () => {
+  it('shows AntiGravity before setup and reports a connected runtime afterward', () => {
     const render = (antigravityProviderOffered: boolean) =>
       renderToStaticMarkup(
         <FirstLaunchSheet
@@ -414,13 +414,12 @@ describe('FirstLaunchSheet', () => {
         />
       )
 
-    expect(render(false)).not.toContain('data-provider="antigravity"')
+    expect(providerCardMarkup(render(false), 'antigravity')).toContain('Set up AntiGravity')
     const configured = render(true)
     const card = providerCardMarkup(configured, 'antigravity')
-    expect(card).toContain('Conditional setup ready')
-    expect(card).toContain('host confirms')
-    expect(card).toContain('Conditional')
-    expect(card).toContain('Open Settings')
+    expect(card).toContain('Connected')
+    expect(card).toContain('official runtime')
+    expect(card).not.toContain('Conditional setup')
   })
 
   it('adds Pi onboarding as BYOK setup without claiming admission', () => {

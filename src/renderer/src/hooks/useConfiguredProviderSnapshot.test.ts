@@ -11,12 +11,9 @@ import {
 import { HostProjectionProvider } from '../components/HostProjectionProvider'
 import { HostProjectionStore, type HostProjectionState } from '../lib/host/HostProjectionStore'
 import {
-  antigravityAdmittedProviderSnapshot,
   antigravityGeminiApiSecretIdentityIsConfigured,
   antigravityGeminiApiSecretRefreshIdentity,
   configuredProviderSnapshotFromHostProjection,
-  isAntigravityRendererAdmitted,
-  isDispatchableProviderForRun,
   ANTIGRAVITY_GEMINI_API_SECRET_MUTATION_EVENT,
   CONFIGURED_PROVIDER_FALLBACK_SETTLE_MS,
   notifyAntigravityGeminiApiSecretMutation,
@@ -511,110 +508,6 @@ describe('antigravityGeminiApiSecretRefreshIdentity', () => {
   })
 })
 
-describe('isAntigravityRendererAdmitted', () => {
-  it('accepts either consented lane or Host current admission', () => {
-    expect(
-      isAntigravityRendererAdmitted({
-        optInActive: true,
-        secretIdentity: '',
-        configuredProviderIds: []
-      })
-    ).toBe(true)
-    expect(
-      isAntigravityRendererAdmitted({
-        optInActive: false,
-        secretIdentity: 'configured:2026-08-16T10:00:00.000Z:mutation-0',
-        configuredProviderIds: []
-      })
-    ).toBe(true)
-    expect(
-      isAntigravityRendererAdmitted({
-        optInActive: false,
-        secretIdentity: 'unavailable:mutation-0',
-        configuredProviderIds: ['antigravity']
-      })
-    ).toBe(true)
-  })
-
-  it('fails closed when no lane or Host catalogue admits AntiGravity', () => {
-    expect(
-      isAntigravityRendererAdmitted({
-        optInActive: false,
-        secretIdentity: 'unavailable:mutation-0',
-        configuredProviderIds: ['codex']
-      })
-    ).toBe(false)
-  })
-})
-
-describe('isDispatchableProviderForRun', () => {
-  it('admits the live set regardless of AntiGravity admission', () => {
-    for (const provider of ['codex', 'claude', 'kimi', 'grok', 'ollama']) {
-      expect(isDispatchableProviderForRun(provider, false)).toBe(true)
-      expect(isDispatchableProviderForRun(provider, true)).toBe(true)
-    }
-  })
-
-  it('admits antigravity only when a lane is admitted', () => {
-    // The regression this guards: the picker offered AntiGravity via the
-    // snapshot union while every App dispatch gate still used the bare live-set
-    // predicate, so a selected AntiGravity model physically could not send.
-    expect(isDispatchableProviderForRun('antigravity', true)).toBe(true)
-    expect(isDispatchableProviderForRun('antigravity', false)).toBe(false)
-  })
-
-  it('keeps retired and unknown providers out even when antigravity is admitted', () => {
-    for (const provider of ['gemini', 'cursor', 'made-up', '', null, undefined]) {
-      expect(isDispatchableProviderForRun(provider, true)).toBe(false)
-    }
-  })
-
-  it('fails closed on a non-boolean admission flag', () => {
-    expect(isDispatchableProviderForRun('antigravity', 'yes' as unknown as boolean)).toBe(false)
-    expect(isDispatchableProviderForRun('antigravity', 1 as unknown as boolean)).toBe(false)
-  })
-})
-
-describe('antigravityAdmittedProviderSnapshot', () => {
-  it('injects the antigravity row when admitted but the snapshot has not settled', () => {
-    expect(antigravityAdmittedProviderSnapshot({ ready: false, providerIds: [] }, true)).toEqual({
-      ready: false,
-      providerIds: ['antigravity']
-    })
-  })
-
-  it('keeps antigravity when already present and admitted', () => {
-    const snapshot: ConfiguredProviderSnapshot = {
-      ready: true,
-      providerIds: ['codex', 'antigravity'],
-      modelsByProvider: { antigravity: [{ id: 'gemini-3.5-pro', label: 'Gemini 3.5 Pro' }] }
-    }
-    expect(antigravityAdmittedProviderSnapshot(snapshot, true)).toEqual(snapshot)
-  })
-
-  it('removes antigravity from the offered set when admission is withdrawn', () => {
-    const snapshot: ConfiguredProviderSnapshot = {
-      ready: true,
-      providerIds: ['codex', 'antigravity'],
-      modelsByProvider: { antigravity: [{ id: 'gemini-3.5-pro', label: 'Gemini 3.5 Pro' }] }
-    }
-    expect(antigravityAdmittedProviderSnapshot(snapshot, false)).toEqual({
-      ready: true,
-      providerIds: ['codex'],
-      modelsByProvider: { antigravity: [{ id: 'gemini-3.5-pro', label: 'Gemini 3.5 Pro' }] }
-    })
-  })
-
-  it('does not duplicate antigravity when injecting into a nonempty snapshot', () => {
-    expect(
-      antigravityAdmittedProviderSnapshot(
-        { ready: false, providerIds: ['claude', 'antigravity'] },
-        true
-      )
-    ).toEqual({ ready: false, providerIds: ['claude', 'antigravity'] })
-  })
-})
-
 describe('sanitizeConfiguredProviderSnapshot', () => {
   it('keeps unique live providers in discovery order', () => {
     expect(
@@ -636,7 +529,7 @@ describe('sanitizeConfiguredProviderSnapshot', () => {
     })
   })
 
-  it('admits AntiGravity only with a nonempty validated cached model list', () => {
+  it('reports AntiGravity configured only with a nonempty validated model list', () => {
     expect(
       sanitizeConfiguredProviderSnapshot({
         ready: true,

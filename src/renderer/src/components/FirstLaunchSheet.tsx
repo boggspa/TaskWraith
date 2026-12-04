@@ -454,6 +454,16 @@ export function FirstLaunchSheet({
       ...claudeSummary
     },
     {
+      id: 'antigravity',
+      label: 'AntiGravity',
+      description: 'Google Antigravity through the official runtime. Sign in with agy or configure a separately billed Gemini API key in Settings.',
+      variant: antigravityProviderOffered ? 'signed-in' : 'not-signed-in',
+      statusText: antigravityProviderOffered ? 'Connected' : 'Set up AntiGravity',
+      hint: 'Install the official agy CLI and sign in to your Google account.',
+      optional: true,
+      logoutUnsupported: true
+    },
+    {
       id: 'kimi',
       label: 'Kimi',
       description:
@@ -499,23 +509,6 @@ export function FirstLaunchSheet({
       optional: true,
       logoutUnsupported: true
     },
-    ...(antigravityProviderOffered
-      ? [
-          {
-            id: 'antigravity' as const,
-            label: 'AntiGravity',
-            description:
-              'Conditionally offered AntiGravity identity. It appears here only after the host confirms that one authorized transport lane has satisfied its own consent and credential requirements.',
-            variant: 'partial' as const,
-            statusText: 'Conditional setup ready',
-            hint:
-              'The host currently offers this provider; its selected runtime still passes ordinary structural admission checks at launch.',
-            optional: true,
-            badge: 'Conditional',
-            localOnly: true
-          }
-        ]
-      : []),
     {
       id: 'pi',
       label: 'Pi',
@@ -608,14 +601,10 @@ export function FirstLaunchSheet({
           <p className="first-launch-sheet-prose">
             TaskWraith brings together{' '}
             <strong>Codex</strong>,{' '}
-            <strong>Claude</strong>, <strong>Kimi</strong>, <strong>Grok</strong>,{' '}
+            <strong>Claude</strong>, <strong>AntiGravity</strong>, <strong>Kimi</strong>, <strong>Grok</strong>,{' '}
             local <strong>Ollama</strong> models, and BYOK{' '}
             <strong>Pi</strong>
-            {antigravityProviderOffered ? (
-              <>
-                , plus your conditionally configured <strong>AntiGravity</strong> seat
-              </>
-            ) : null}{' '}
+            {' '}
             inside one desktop UI so you can run solo chats, side chats, delegated workers, and
             Ensembles side by side.
             Each provider keeps its own auth — sign in to the ones you want to use, skip the rest.

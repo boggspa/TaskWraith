@@ -1,36 +1,12 @@
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
-import { AntigravityOptInCard, createAntigravityOptInPatch } from './AntigravityOptInCard'
+import { AntigravityOptInCard } from './AntigravityOptInCard'
 
 describe('AntigravityOptInCard', () => {
-  it('is disabled by default and requires an explicit risk acknowledgement', () => {
-    const html = renderToStaticMarkup(
-      <AntigravityOptInCard enabled={false} acceptedAt={null} onChange={() => {}} />
-    )
-
-    expect(html).toContain('data-provider="antigravity"')
-    expect(html).toContain('Disabled — explicit consent required')
-    expect(html).toContain('ban-risk; requires explicit consent')
-    // The long ToS/mechanics prose moved out of the card; the consent gate
-    // itself — checkbox plus explicit accept button — is what must remain.
-    expect(html).toContain('may breach Google')
-    expect(html).toContain('Accept risk and enable')
-    expect(html).toContain('disabled=""')
-    expect(html).not.toContain('Open Terminal to sign in')
-  })
-
-  it('records both enablement and a timestamp only after affirmative acceptance', () => {
-    expect(createAntigravityOptInPatch(1_769_000_000_000)).toEqual({
-      antigravityEnabled: true,
-      antigravityOptInAcceptedAt: 1_769_000_000_000
-    })
-  })
-
-  it('offers only the official CLI handoff after consent is recorded', () => {
+  it('offers official CLI sign-in and upgrade immediately', () => {
     const html = renderToStaticMarkup(
       <AntigravityOptInCard
-        enabled
-        acceptedAt={1_769_000_000_000}
+        cliAvailable
         onChange={() => {}}
         onOpenLogin={() => {}}
         onOpenUpgrade={() => {}}
@@ -38,18 +14,18 @@ describe('AntigravityOptInCard', () => {
       />
     )
 
-    expect(html).toContain('Risk acceptance recorded')
+    expect(html).toContain('Official CLI installed')
     expect(html).toContain('<code>agy</code>')
     expect(html).toContain('Open Terminal to sign in')
     expect(html).toContain('Upgrade CLI…')
     expect(html).toContain('Upgrade terminal opened')
-    expect(html).toContain('Disable AntiGravity')
+    expect(html).not.toContain('Disable AntiGravity')
     expect(html).not.toContain('Accept risk and enable')
   })
 
   it('keeps Gemini API disclosure separate and explicit inside the card', () => {
     const html = renderToStaticMarkup(
-      <AntigravityOptInCard enabled={false} acceptedAt={null} onChange={() => {}} />
+      <AntigravityOptInCard onChange={() => {}} />
     )
 
     expect(html).toContain('Gemini API (BYO key; separate billing)')
@@ -58,23 +34,14 @@ describe('AntigravityOptInCard', () => {
     expect(html).not.toContain('apiKey')
   })
 
-  it('hides the transport switch until consent is recorded', () => {
+  it('defaults to the official CLI transport from a fresh profile', () => {
     const html = renderToStaticMarkup(
-      <AntigravityOptInCard enabled={false} acceptedAt={null} onChange={() => {}} />
+      <AntigravityOptInCard onChange={() => {}} />
     )
 
-    expect(html).not.toContain('antigravity-use-acp')
-    expect(html).not.toContain('Transport (existing CLI preserved)')
-  })
-
-  it('defaults to the preserved legacy CLI transport after consent', () => {
-    const html = renderToStaticMarkup(
-      <AntigravityOptInCard enabled acceptedAt={1_769_000_000_000} onChange={() => {}} />
-    )
-
-    expect(html).toContain('Transport (existing CLI preserved)')
-    expect(html).toContain('Use the official ACP binary instead of the legacy agy CLI')
-    expect(html).toContain('Legacy agy CLI selected')
+    expect(html).toContain('Transport')
+    expect(html).toContain('Use the official ACP transport')
+    expect(html).toContain('Uses the official agy CLI')
     // The existing format stays: the agy handoff is still offered untouched.
     expect(html).toContain('<code>agy</code>')
     expect(html).toContain('Open Terminal to sign in')
@@ -86,8 +53,7 @@ describe('AntigravityOptInCard', () => {
   it('reflects an ACP preference that runs the connected binary lane', () => {
     const html = renderToStaticMarkup(
       <AntigravityOptInCard
-        enabled
-        acceptedAt={1_769_000_000_000}
+        cliAvailable
         antigravityUseAcp
         onChange={() => {}}
       />
@@ -96,18 +62,17 @@ describe('AntigravityOptInCard', () => {
     const input = html.match(/<input[^>]*data-testid="antigravity-use-acp"[^>]*>/)?.[0]
     expect(input).toBeDefined()
     expect(input).toContain('checked')
-    expect(html).toContain('runs use the official agy_acp_server binary lane')
+    expect(html).toContain('Uses the Google-published ACP binary')
     expect(html).toContain('pins its hash')
-    expect(html).toContain('refuses to launch')
-    expect(html).toContain('both stay behind the risk acceptance recorded above')
+    expect(html).toContain('checks it before launch')
+    expect(html).not.toContain('risk acceptance')
     expect(html).not.toContain('not connected yet')
-    // No softening: the ban-risk consent gate copy is unchanged.
-    expect(html).toContain('Risk acceptance recorded')
+    expect(html).toContain('Official CLI installed')
   })
 
   it('presents the API-key lane as normal BYO-key setup without AGY risk framing', () => {
     const html = renderToStaticMarkup(
-      <AntigravityOptInCard enabled={false} acceptedAt={null} onChange={() => {}} />
+      <AntigravityOptInCard onChange={() => {}} />
     )
     const apiSection = html.match(
       /<section class="settings-antigravity-gemini-api-section"[\s\S]*?<\/section>/

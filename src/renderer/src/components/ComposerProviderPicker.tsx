@@ -129,12 +129,7 @@ export function getProviderDescription(provider: ProviderId): string | undefined
 
 /** User-facing offer-policy reason for a retired or not-yet-configured provider. */
 export function providerRunUnavailableReason(provider: ProviderId): string | null {
-  // AntiGravity's real admission authority is the consent/key union enforced by
-  // App and main at dispatch. The configured-provider model catalogue is a
-  // presentation cache that intentionally goes empty while refreshing, so it
-  // must not create a sticky composer warning or disable an otherwise admitted
-  // AGY / Gemini API lane.
-  if (provider === 'antigravity' || isLiveSelectableProvider(provider)) return null
+  if (isLiveSelectableProvider(provider)) return null
   return `${getProviderOfferUnavailableReason(provider)} Choose a currently offered provider to continue.`
 }
 
@@ -142,8 +137,7 @@ export function providerRunUnavailableReason(provider: ProviderId): string | nul
  * Resolve the visible provider rows. Every canonical live provider remains
  * selectable regardless of readiness/discovery hints; those signals belong in
  * warnings and setup guidance, not provider admission. A retired id (Gemini)
- * never renders even when seeded. AntiGravity remains the sole conditional
- * row, admitted only by the configured-provider snapshot. Exported so the
+ * never renders even when seeded. Exported so the
  * popover body can be unit-tested via SSR without a DOM (the live popover only
  * mounts after a click + layout effect).
  */
@@ -151,21 +145,9 @@ export function resolveProviderRows(
   _grokAvailable: boolean,
   _cursorAvailable: boolean,
   providerRunPauses?: AppSettings['providerRunPauses'],
-  availability?: ProviderPickerAvailability
+  _availability?: ProviderPickerAvailability
 ): ProviderRow[] {
-  // Selecting a live provider is how a user reaches its setup/sign-in path.
-  // Runtime availability, authentication, model discovery, or another stronger
-  // management layer may produce an honest warning, but must not remove the
-  // provider row. AntiGravity is deliberately different: it is not statically
-  // live and remains behind its configured/consent snapshot.
-  const antigravityAdmitted = Boolean(availability?.snapshot.providerIds.includes('antigravity'))
   const ids: ProviderId[] = [...LIVE_SELECTABLE_PROVIDER_IDS]
-  if (antigravityAdmitted) {
-    // Keep the conditional remote lane adjacent to the other remote providers
-    // while preserving the canonical order of every static live provider.
-    const insertionIndex = ids.indexOf('ollama')
-    ids.splice(insertionIndex < 0 ? ids.length : insertionIndex, 0, 'antigravity')
-  }
   return ids.map((id) => {
     const pauseInfo = getProviderPauseInfo(providerRunPauses, id)
     return {

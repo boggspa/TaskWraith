@@ -13,10 +13,6 @@ import {
   resetAntigravityGeminiApiKeyConfiguredProbeForTests,
   setAntigravityGeminiApiKeyConfiguredProbe
 } from '../antigravity/AntigravityGeminiApiKeyConfiguredSignal'
-import {
-  resetAntigravityAgyOptInEnabledProbeForTests,
-  setAntigravityAgyOptInEnabledProbe
-} from '../antigravity/AntigravityAgyOptInEnabledSignal'
 
 function makeChat(overrides: Partial<ChatRecord> = {}): ChatRecord {
   return {
@@ -736,7 +732,7 @@ describe('ChatService', () => {
     expect(store.saveChat).not.toHaveBeenCalled()
   })
 
-  it('preserves a newly queued AntiGravity change only after dynamic API-key admission', () => {
+  it('preserves a newly queued AntiGravity change independently of API-key setup', () => {
     resetAntigravityGeminiApiKeyConfiguredProbeForTests()
     const current = makeChat({ provider: 'claude', providerMetadata: {} })
     const store = makeStatefulStore(current)
@@ -751,12 +747,6 @@ describe('ChatService', () => {
       }
     }
 
-    expect(() => new ChatService(deps).saveChat(incoming)).toThrow(
-      'antigravity is unavailable for new chats or delegated runs.'
-    )
-    expect(store.saveChat).not.toHaveBeenCalled()
-
-    setAntigravityGeminiApiKeyConfiguredProbe(() => true)
     try {
       const saved = new ChatService(deps).saveChat(incoming)
       expect(saved.providerMetadata?.pendingProviderChange).toMatchObject({
@@ -768,45 +758,6 @@ describe('ChatService', () => {
     }
   })
 
-  it('admits a queued AntiGravity change on the agy opt-in alone, with NO API key', () => {
-    // Subthreads, forks, side chats and ensemble seats all admit through this
-    // same predicate, so keying it only on the Gemini API key stranded every
-    // agy-lane seat for a consented user who had never saved a key.
-    resetAntigravityGeminiApiKeyConfiguredProbeForTests()
-    resetAntigravityAgyOptInEnabledProbeForTests()
-    const current = makeChat({ provider: 'claude', providerMetadata: {} })
-    const store = makeStatefulStore(current)
-    const { deps } = makeDeps({ appStore: store })
-    const incoming = {
-      ...current,
-      providerMetadata: {
-        pendingProviderChange: {
-          provider: 'antigravity' as const,
-          queuedAt: '2026-07-19T00:00:00.000Z'
-        }
-      }
-    }
-
-    // Neither lane -> refused.
-    expect(() => new ChatService(deps).saveChat(incoming)).toThrow(
-      'antigravity is unavailable for new chats or delegated runs.'
-    )
-    expect(store.saveChat).not.toHaveBeenCalled()
-
-    // agy opt-in alone -> admitted, key still absent.
-    setAntigravityAgyOptInEnabledProbe(() => true)
-    setAntigravityGeminiApiKeyConfiguredProbe(() => false)
-    try {
-      const saved = new ChatService(deps).saveChat(incoming)
-      expect(saved.providerMetadata?.pendingProviderChange).toMatchObject({
-        provider: 'antigravity'
-      })
-      expect(store.saveChat).toHaveBeenCalledWith(saved)
-    } finally {
-      resetAntigravityAgyOptInEnabledProbeForTests()
-      resetAntigravityGeminiApiKeyConfiguredProbeForTests()
-    }
-  })
 
   it('preserves an already-admitted canonical AntiGravity queue entry if credentials later change', () => {
     resetAntigravityGeminiApiKeyConfiguredProbeForTests()
@@ -2786,18 +2737,18 @@ describe('ChatService', () => {
       resetAntigravityGeminiApiKeyConfiguredProbeForTests()
     })
 
-    it('rejects an antigravity sub-thread when no Gemini API key is configured', () => {
+    it('creates an AntiGravity sub-thread when no Gemini API key is configured', () => {
       const { deps, store } = makeDeps()
       const service = new ChatService(deps)
-      expect(() =>
+      expect(
         service.createSubThread({
           parentChatId: 'chat-1',
           provider: 'antigravity',
           delegationPrompt: 'Prompt',
           returnResultToParent: false
         })
-      ).toThrow('antigravity is unavailable for new chats or delegated runs.')
-      expect(store.createSubThread).not.toHaveBeenCalled()
+      ).toMatchObject({ provider: 'antigravity' })
+      expect(store.createSubThread).toHaveBeenCalledOnce()
     })
 
     it('admits an antigravity sub-thread once a Gemini API key is configured', () => {

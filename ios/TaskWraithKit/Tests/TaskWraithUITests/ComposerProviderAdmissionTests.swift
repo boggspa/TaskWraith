@@ -81,33 +81,21 @@ struct ComposerProviderAdmissionTests {
         #expect(admission.isLive)
     }
 
-    @Test func authenticatedCatalogAdmitsAntiGravityWithoutWideningTheStaticSet() {
-        let admitted = resolveComposerProviderAdmission(
-            selectedProvider: "antigravity",
-            cardProvider: nil,
-            canChangeProvider: true,
-            isNewTask: true,
-            dynamicallySelectableProviderIds: ["antigravity"])
-        #expect(admitted.isLive)
-
-        let unavailable = resolveComposerProviderAdmission(
+    @Test func antiGravityIsLiveBeforeModelDiscovery() {
+        let admission = resolveComposerProviderAdmission(
             selectedProvider: "antigravity",
             cardProvider: nil,
             canChangeProvider: true,
             isNewTask: true)
-        #expect(!unavailable.isLive)
-        #expect(
-            unavailable.unavailableReason?.contains(
-                "Complete its consent and credential setup on the Mac") == true)
-        #expect(unavailable.unavailableReason?.contains("managed runs") == false)
-        #expect(!TWTheme.isLiveSelectableProvider("antigravity"))
+        #expect(admission.isLive)
+        #expect(admission.unavailableReason == nil)
     }
 
     @Test func staticProviderOfferSetMatchesMacProductIntent() {
         #expect(
             TWTheme.liveSelectableProviderIds
                 == [
-                    "codex", "claude", "kimi", "grok", "ollama", "pi", "mistral",
+                    "codex", "claude", "antigravity", "kimi", "grok", "ollama", "pi", "mistral",
                     "muse", "devin",
                 ])
         #expect(Set(firstLaunchFallbackProviderIds) == TWTheme.liveSelectableProviderIds)
@@ -115,7 +103,7 @@ struct ComposerProviderAdmissionTests {
         #expect(TWTheme.isLiveSelectableProvider("pi"))
         #expect(TWTheme.isLiveSelectableProvider("muse"))
         #expect(TWTheme.isLiveSelectableProvider("devin"))
-        #expect(!TWTheme.isLiveSelectableProvider("antigravity"))
+        #expect(TWTheme.isLiveSelectableProvider("antigravity"))
         #expect(!TWTheme.isLiveSelectableProvider("gemini"))
     }
 
@@ -125,6 +113,7 @@ struct ComposerProviderAdmissionTests {
         let allCatalogsEmpty = emptyCatalogs.allSatisfy { $0.models.isEmpty }
         #expect(Set(emptyCatalogs.map(\.provider)) == TWTheme.liveSelectableProviderIds)
         #expect(allCatalogsEmpty)
+        #expect(Array(emptyCatalogs.prefix(3).map(\.provider)) == ["codex", "claude", "antigravity"])
 
         let model = ModelOption(id: "gemini-api:gemini-3.1-pro", isDefault: true)
         let dynamicCatalogs = twOfferedProviderCatalogs([
@@ -133,7 +122,7 @@ struct ComposerProviderAdmissionTests {
             "future-provider": [model],
         ])
         let dynamicProviderIds = Set(dynamicCatalogs.map(\.provider))
-        #expect(dynamicProviderIds == TWTheme.liveSelectableProviderIds.union(["antigravity"]))
+        #expect(dynamicProviderIds == TWTheme.liveSelectableProviderIds)
         #expect(!dynamicProviderIds.contains("gemini"))
         #expect(!dynamicProviderIds.contains("future-provider"))
     }
@@ -151,7 +140,7 @@ struct ComposerProviderAdmissionTests {
         ])
         #expect(
             Set(withAntiGravity.map(\.provider))
-                == TWTheme.liveSelectableProviderIds.union(["antigravity"]))
+                == TWTheme.liveSelectableProviderIds)
 
         // A historical binding can remain visible, but it cannot make a
         // retired provider selectable for a new run.
@@ -164,7 +153,7 @@ struct ComposerProviderAdmissionTests {
         #expect(!isEnsembleParticipantProviderOffered("cursor"))
         #expect(isEnsembleParticipantProviderOffered("pi"))
         #expect(!isEnsembleParticipantProviderOffered("gemini"))
-        #expect(!isEnsembleParticipantProviderOffered("antigravity"))
+        #expect(isEnsembleParticipantProviderOffered("antigravity"))
         #expect(
             isEnsembleParticipantProviderOffered(
                 " AntiGravity ",
@@ -211,9 +200,9 @@ struct ComposerProviderAdmissionTests {
         #expect(row?.label?.contains("Gemini API") == true)
         #expect(row?.label?.contains("separate billing") == true)
         #expect(TWTheme.isProviderOfferedByModelCatalog("antigravity", models: models))
-        #expect(!TWTheme.isProviderOfferedByModelCatalog("antigravity", models: []))
+        #expect(TWTheme.isProviderOfferedByModelCatalog("antigravity", models: []))
         #expect(!TWTheme.isProviderOfferedByModelCatalog("gemini", models: models))
-        #expect(!TWTheme.isLiveSelectableProvider("antigravity"))
+        #expect(TWTheme.isLiveSelectableProvider("antigravity"))
         #expect(TWTheme.isRetiredProvider("gemini"))
         #expect(!TWTheme.liveSelectableProviderIds.contains("gemini"))
     }

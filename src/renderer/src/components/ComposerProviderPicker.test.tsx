@@ -154,31 +154,14 @@ describe('resolveProviderRows (additive visibility + option order)', () => {
     ).toEqual([...LIVE_SELECTABLE_PROVIDER_IDS])
   })
 
-  it('offers AntiGravity only when the configured snapshot has admitted it', () => {
-    // AntiGravity is the sole configured-snapshot-gated row; live providers
-    // show alongside it. AntiGravity ranks immediately above local Ollama.
-    expect(
-      resolveProviderRows(false, false, undefined, {
-        snapshot: { ready: true, providerIds: ['codex', 'antigravity'] }
-      }).map((row) => row.id)
-    ).toEqual([
-      'codex',
-      'claude',
-      'kimi',
-      'grok',
-      'antigravity',
-      'ollama',
-      'pi',
-      'mistral',
-      'muse',
-      'devin'
-    ])
-
-    expect(
-      resolveProviderRows(false, false, undefined, {
-        snapshot: { ready: true, providerIds: ['codex'] }
-      }).map((row) => row.id)
-    ).not.toContain('antigravity')
+  it('offers AntiGravity third with or without a discovered catalogue', () => {
+    for (const providerIds of [['codex'], ['codex', 'antigravity']] as const) {
+      const rows = resolveProviderRows(false, false, undefined, {
+        snapshot: { ready: true, providerIds }
+      })
+      expect(rows.slice(0, 3).map((row) => row.id)).toEqual(['codex', 'claude', 'antigravity'])
+      expect(rows.filter((row) => row.id === 'antigravity')).toHaveLength(1)
+    }
   })
 
   it('keeps live providers visible while discovery is still pending', () => {
@@ -270,6 +253,6 @@ describe('ComposerProviderPickerRows (popover body)', () => {
       expect(html).toContain(`data-provider-value="${provider}"`)
     }
     expect(html).not.toContain('data-provider-value="gemini"')
-    expect(html).not.toContain('data-provider-value="antigravity"')
+    expect(html).toContain('data-provider-value="antigravity"')
   })
 })

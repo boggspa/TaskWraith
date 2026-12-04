@@ -380,21 +380,19 @@ describe('official agy scheduled launch evidence', () => {
     )
   })
 
-  it('fails evidence derivation before binary resolution when the opt-in wall is absent', async () => {
+  it('derives signed launch evidence for a fresh profile without legacy opt-in', async () => {
     const fixture = createAgyFixture()
     const resolveBinary = vi.fn(fixture.facts.resolveBinary)
     await expect(
       buildAntigravitySealEvidence(evidenceDeps(), {
         ...fixture.facts,
         settings: {
-          antigravityEnabled: true,
-          antigravityOptInAcceptedAt: null,
           agenticServices: AGENTIC_SERVICES
         },
         resolveBinary
       })
-    ).rejects.toThrow(/opt-in/)
-    expect(resolveBinary).not.toHaveBeenCalled()
+    ).resolves.toMatchObject({ ok: true })
+    expect(resolveBinary).toHaveBeenCalledOnce()
   })
 
   it('changes authority for consent, binary, posture, model and conversation changes', async () => {

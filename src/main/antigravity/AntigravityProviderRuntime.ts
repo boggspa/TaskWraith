@@ -8,7 +8,6 @@
 import type { AgenticServicesSettings, AppSettings, EffectiveRunPermissions } from '../store/types'
 import { agenticServicesDenyWrites } from '../AgenticServiceWriteClamp'
 import { isReconRunPosture } from '../ReconPosture'
-import { isAntigravityOptInEnabled } from '../../shared/retiredProviders'
 import { isAntigravityGeminiApiKeyConfigured } from './AntigravityGeminiApiKeyConfiguredSignal'
 import { verifyAgyBinaryProvenance, type AgyBinaryProvenance } from './AntigravityBinaryProvenance'
 import {
@@ -211,31 +210,8 @@ export function withAntigravityLaunchPrompt(
   return { ...plan, args: [...plan.args.slice(0, -1), prompt] }
 }
 
-/** What every agy launch says while the Settings consent gate is closed. */
-export const ANTIGRAVITY_OPT_IN_REQUIRED_MESSAGE =
-  'AntiGravity is disabled until the user enables it and records informed risk acceptance in Settings → Providers.'
-
 /**
- * The last consent read before main starts agy. Preparing a launch reads
- * consent once, and the run then waits on the binary lookup, the conversation
- * receipt, the permission lease's file writes and the transcript monitor. The
- * user can withdraw consent during any of those waits. Call this with the live
- * settings and nothing awaited between the call and the spawn; it returns the
- * refusal to show, or null when agy may start.
- */
-export function antigravityLaunchConsentRefusal(
-  settings:
-    | Pick<AppSettings, 'antigravityEnabled' | 'antigravityOptInAcceptedAt'>
-    | null
-    | undefined
-): string | null {
-  return isAntigravityOptInEnabled(settings) ? null : ANTIGRAVITY_OPT_IN_REQUIRED_MESSAGE
-}
-
-/**
- * Prepare one official-CLI launch. The default is closed: there is no binary
- * resolution, environment construction, or child-process opportunity until
- * the persisted Settings consent gate is true.
+ * Prepare a launch using the official CLI.
  *
  * Resumption passes `--conversation <uuid>` only for a TaskWraith-tagged receipt
  * created after an explicit agy project launch. The CLI's raw cwd -> uuid cache
@@ -248,10 +224,6 @@ export async function prepareAntigravityProviderLaunch(
   input: PrepareAntigravityProviderLaunchInput,
   deps: AntigravityProviderRuntimeDependencies = {}
 ): Promise<AntigravityProviderLaunchPlan> {
-  if (!isAntigravityOptInEnabled(input.settings)) {
-    throw new Error(ANTIGRAVITY_OPT_IN_REQUIRED_MESSAGE)
-  }
-
   const binary = await (deps.resolveBinary ?? resolveAgyCliBinary)()
   if (!binary.binaryPath) {
     throw new Error(
@@ -309,23 +281,8 @@ export async function prepareAntigravityProviderLaunch(
   }
 }
 
-/**
- * Status is deliberately non-invasive: it checks the explicit consent gate,
- * official binary presence, and the nonsecret configured-key boolean only.
- * Authentication/model discovery is deferred to S4's post-opt-in
- * configured-provider snapshot, so this helper never starts `agy`, opens a
- * browser, reads a keyring, decrypts the stored key, or probes account state.
- *
- * Availability is a lane union, mirroring every other AntiGravity chokepoint
- * (`selectableProviderIds`, `assertLiveProviderId`, ComposerService): the
- * ban-risk agy opt-in admits the CLI lane, and a configured Gemini API key
- * admits the SDK lane. The key lane never needs the agy binary — its turns
- * run through the official SDK — so a key-only install with no CLI is
- * available, and this status saying "not available" was what blocked key-lane
- * runs at preflight even after dispatch admission was wired.
- */
 export async function getAntigravityProviderStatus(
-  input: AntigravityProviderStatusInput,
+  _input: AntigravityProviderStatusInput,
   deps: AntigravityProviderStatusDependencies = {}
 ): Promise<Record<string, unknown>> {
   let geminiApiKeyConfigured = false
@@ -336,46 +293,10 @@ export async function getAntigravityProviderStatus(
     geminiApiKeyConfigured = false
   }
 
-  if (!isAntigravityOptInEnabled(input.settings)) {
-    if (geminiApiKeyConfigured) {
-      // Key lane only: available without consent to the separate agy ban-risk
-      // lane and without any CLI on the machine.
-      return {
-        provider: 'antigravity',
-        label: 'AntiGravity',
-        available: true,
-        setupRequired: false,
-        authState: 'api-key',
-        binaryPath: null,
-        binarySource: 'gemini-api',
-        supportsSessions: false,
-        supportsApprovals: false,
-        supportsQuota: false,
-        supportsMcpStatus: false
-      }
-    }
-    return {
-      provider: 'antigravity',
-      label: 'AntiGravity',
-      available: false,
-      setupRequired: true,
-      authState: 'consent-required',
-      binaryPath: null,
-      binarySource: 'disabled',
-      supportsSessions: false,
-      supportsApprovals: false,
-      supportsQuota: false,
-      supportsMcpStatus: false,
-      error:
-        'AntiGravity is disabled until informed risk acceptance is recorded or a Gemini API key is configured in Settings → Providers.'
-    }
-  }
-
   const binary = await (deps.resolveBinary ?? resolveAgyCliBinary)()
   if (!binary.binaryPath) {
     if (geminiApiKeyConfigured) {
-      // The agy lane is consented but its CLI is missing; the key lane still
-      // runs. Dispatch reports the binary error if an agy model is chosen.
+      // The SDK route is available independently of the local CLI.
       return {
         provider: 'antigravity',
         label: 'AntiGravity',

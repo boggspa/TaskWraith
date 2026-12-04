@@ -103,9 +103,7 @@ export function buildEnsembleParticipantProviderCatalog(
     provider: ProviderId
   ) => NormalizedProviderUsageSnapshot | null | undefined,
   configuredProviders?: ReadonlySet<ProviderId>,
-  /** Live settings for admission of dynamically-gated providers (the
-   * AntiGravity agy opt-in lane; the BYO-key lane is settings-less). Without
-   * this, opt-in-only installs never see antigravity in the seat catalog. */
+  /** Legacy settings argument for callers that also compute configured status. */
   settings?: Parameters<typeof selectableProviderIds>[0]
 ): EnsembleParticipantProviderCatalogEntry[] {
   return selectableProviderIds(settings).map((provider) => {

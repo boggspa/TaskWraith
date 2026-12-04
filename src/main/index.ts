@@ -442,7 +442,6 @@ import {
   ANTIGRAVITY_PROVIDER_ID,
   CURSOR_RETIRED_MESSAGE,
   DEFAULT_PROVIDER,
-  isAntigravityOptInEnabled,
   isRetiredProvider,
   LIVE_SELECTABLE_PROVIDER_IDS
 } from '../shared/retiredProviders'
@@ -579,7 +578,6 @@ import { RemoteTerminalService } from './remote/RemoteTerminalService'
 import { PairedHostProjectionGateway } from './remote/PairedHostProjectionGateway'
 import {
   assertRemoteProviderGrant,
-  isRemoteProviderDispatchable
 } from './remote/RemoteProviderAdmission'
 import {
   buildRemoteProviderModelsMessage,
@@ -2052,7 +2050,6 @@ import {
 } from './ProviderAdapters'
 import { buildProviderCapabilityContract } from './ProviderCapabilities'
 import {
-  antigravityLaunchConsentRefusal,
   composeAntigravityLaunchPrompt,
   getAntigravityProviderMcpStatus,
   getAntigravityProviderStatus,
@@ -2745,7 +2742,6 @@ import {
   registerAntigravityRateLimitHandler
 } from './antigravity/AntigravityRateLimitHandler'
 import { setAntigravityGeminiApiKeyConfiguredProbe } from './antigravity/AntigravityGeminiApiKeyConfiguredSignal'
-import { setAntigravityAgyOptInEnabledProbe } from './antigravity/AntigravityAgyOptInEnabledSignal'
 import { AntigravityGeminiApiDiscoveryOutcomeStore } from './antigravity/AntigravityGeminiApiDiscoveryOutcome'
 import { createCodexClientAcquisition } from './codex/CodexClientAcquisition'
 
@@ -2886,13 +2882,6 @@ const antigravityGeminiApiDiscoveryOutcomeStore = new AntigravityGeminiApiDiscov
 setAntigravityGeminiApiKeyConfiguredProbe(
   () => antigravityGeminiApiSecretStoreRef?.getStatus()?.configured === true
 )
-// Twin of the probe above, for the INDEPENDENT agy/CLI ban-risk lane. Read at
-// the same three chokepoints so neither lane's absence can strand the other:
-// before this existed they admitted `antigravity` on the key signal alone, so
-// an opted-in user with no API key could select an agy quota model and could
-// not send it. Reads persisted settings live (not a snapshot) so withdrawing
-// consent in Settings takes effect on the next admission with no restart.
-setAntigravityAgyOptInEnabledProbe(() => isAntigravityOptInEnabled(AppStore.getSettings()))
 
 let mainWindow: BrowserWindow | null = null
 const desktopWindows = new DesktopWindowRegistry((window) => {
@@ -3763,18 +3752,6 @@ function resolveTrustedSessionScope(
       participant ? participant.provider : rawScope?.provider || chat.provider || DEFAULT_PROVIDER
     )
     if (options.requireProviderAdmission === false) {
-      provider = candidate
-    } else if (candidate === ANTIGRAVITY_PROVIDER_ID) {
-      const settings = AppStore.getSettings()
-      if (
-        !isAuthenticatedAntigravityConfiguredProvider(
-          settings,
-          managedRunConfiguredProviderDiscovery.statusSnapshot(settings),
-          managedRunConfiguredProviderDiscovery.modelsSnapshot(settings)
-        )
-      ) {
-        return { ok: false, error: 'AntiGravity setup is not currently active.' }
-      }
       provider = candidate
     } else {
       provider = assertLiveProviderId(candidate)
@@ -32108,13 +32085,6 @@ async function compactCliSeatContext(payload: {
       }
       grokBinaryPath = resolved.binaryPath
     } else if (nativeAgySeat) {
-      if (!isAntigravityOptInEnabled(AppStore.getSettings())) {
-        return {
-          ok: false,
-          error:
-            'AntiGravity is disabled until the user enables it and records informed risk acceptance in Settings → Providers.'
-        }
-      }
       const resolved = await resolveAgyCliBinary()
       if (!maintenanceCompactionRegistry.canWrite(payload.reservation)) {
         return { ok: false, error: 'Compaction was cancelled for history deletion.' }
@@ -37633,12 +37603,6 @@ async function runAntigravityOfficialAcpProvider(
       fallback: false
     })
   }
-  const optInRequired =
-    'AntiGravity is not enabled. Accept the AntiGravity opt-in in Settings -> Providers before using the official ACP transport. The binary was not launched.'
-  if (!isAntigravityOptInEnabled(AppStore.getSettings())) {
-    failVisible(optInRequired)
-    return
-  }
   const cwd = typeof payload.workspace === 'string' ? payload.workspace.trim() : ''
   if (!cwd) {
     failVisible(
@@ -37743,10 +37707,6 @@ async function runAntigravityOfficialAcpProvider(
   // awaits between here and the spawn inside client.runTurn (Chris, 2026-09-23).
   if (!providerTransportLaunchAuthorized('antigravity', payload, route)) {
     settleDeniedProviderTransportLaunch(route)
-    return
-  }
-  if (!isAntigravityOptInEnabled(AppStore.getSettings())) {
-    failVisible(optInRequired)
     return
   }
   const client = createAntigravityAcpClient({
@@ -38567,10 +38527,6 @@ async function runAntigravityAgyProvider(
             finalResponse: completedFinalResponse
           }),
         onComplete: releasePermissionLease,
-        // Preparing the launch read consent before the waits above (binary
-        // lookup, conversation receipt, permission lease writes, transcript
-        // monitor). Read it again, live, with nothing awaited before the spawn.
-        launchRefusal: () => antigravityLaunchConsentRefusal(AppStore.getSettings()),
         // Keyed by the run's own cwd, which is what agy records. The temporary
         // native permission overlay is shared, not serialized: official agy has
         // one global settings path, so concurrent runs refcount one overlay and
@@ -49075,18 +49031,6 @@ if (isGeminiMcpBridgeProcess) {
       }
     }
 
-    const isConditionallyDispatchableRemoteProvider = (provider: string): boolean => {
-      if (provider !== ANTIGRAVITY_PROVIDER_ID) return false
-      const settings = AppStore.getSettings()
-      return isAuthenticatedAntigravityConfiguredProvider(
-        settings,
-        managedRunConfiguredProviderDiscovery.statusSnapshot(settings),
-        managedRunConfiguredProviderDiscovery.modelsSnapshot(settings)
-      )
-    }
-    const isPairedDeviceProviderDispatchable = (provider: string): boolean =>
-      isRemoteProviderDispatchable(provider, isConditionallyDispatchableRemoteProvider)
-
     let injectedCreateSubThreadFn: unknown
     let injectedGithubMergePrFn: unknown
     let injectedRequestGithubMergePrApprovalFn: unknown
@@ -49106,16 +49050,8 @@ if (isGeminiMcpBridgeProcess) {
       // Mac is the single git authority — the phone only ever sees typed
       // results). Snapshots are compacted before they ride the ack so a
       // huge worktree can't blow the relay frame budget.
-      const assertPairedDeviceProviderId = (value: unknown): ProviderId => {
-        const provider = assertProviderId(value)
-        if (provider !== ANTIGRAVITY_PROVIDER_ID) return assertLiveProviderId(provider)
-        if (isPairedDeviceProviderDispatchable(provider)) {
-          return provider
-        }
-        throw new Error(
-          'AntiGravity needs its consent and authenticated model catalog setup before this new run can start.'
-        )
-      }
+      const assertPairedDeviceProviderId = (value: unknown): ProviderId =>
+        assertLiveProviderId(value)
       const assertPairedDeviceProviderGrant = (
         value: unknown,
         workspaceId: string,
@@ -54471,8 +54407,7 @@ if (isGeminiMcpBridgeProcess) {
         bridgeActionExecutor,
         bridgeOwnershipValidator,
         bridgeActionAuthorizationResolver,
-        undefined,
-        isConditionallyDispatchableRemoteProvider
+        undefined
       )
       const hostProjectionGateway = new PairedHostProjectionGateway({
         userDataPath: app.getPath('userData'),
@@ -55089,8 +55024,7 @@ if (isGeminiMcpBridgeProcess) {
         bridgeActionExecutor,
         bridgeOwnershipValidator,
         bridgeActionAuthorizationResolver,
-        undefined,
-        isConditionallyDispatchableRemoteProvider
+        undefined
       )
       const daemon = new BridgeDaemonClient({
         onHello: (hello) => {
@@ -56718,19 +56652,11 @@ if (isGeminiMcpBridgeProcess) {
             cancel: (input) => hostProviderTerminalSetup.cancel(input)
           },
           providerSource: {
-            listProviderIds: () => [
-              ...LIVE_SELECTABLE_PROVIDER_IDS,
-              ...(isConditionallyDispatchableRemoteProvider(ANTIGRAVITY_PROVIDER_ID)
-                ? [ANTIGRAVITY_PROVIDER_ID]
-                : [])
-            ],
+            listProviderIds: () => [...LIVE_SELECTABLE_PROVIDER_IDS],
             getStatus: (providerId) => providerAdapters.require(providerId).getStatus(),
             getModels: (providerId) => getStaticProviderModels(providerId),
             getLabel: (providerId) => providerLabel(providerId)
-          },
-          isConditionallyAdmitted: (providerId) =>
-            providerId === ANTIGRAVITY_PROVIDER_ID &&
-            isConditionallyDispatchableRemoteProvider(providerId)
+          }
         },
         history: {
           getChat: (threadId) => AppStore.getChat(threadId)
@@ -60995,11 +60921,8 @@ if (isGeminiMcpBridgeProcess) {
       }
     )
 
-    // The already-consented official agy session can expose the complete quota
-    // summary (including Claude/GPT 5H) without a model call. The credential
-    // stays in main memory and never crosses IPC. If that official summary is
-    // unavailable, retain the documented `/usage` PTY as a credential-opaque
-    // fallback. Both paths share the former Limit Counter refresh cadence.
+    // Both quota transports use the official CLI. Prefer the structured
+    // usage command and fall back to the /usage panel for older binaries.
     const readAntigravityQuota = createAntigravityQuotaClient({
       fetchQuota: async () => {
         const summary = await fetchAntigravityCliQuotaSummary()
@@ -61410,12 +61333,11 @@ if (isGeminiMcpBridgeProcess) {
       )
       return {
         ready: snapshot.ready,
-        providerIds: [
-          ...LIVE_SELECTABLE_PROVIDER_IDS.filter((provider) =>
-            snapshot.configuredProviders.has(provider)
-          ),
-          ...(antigravityConfigured ? (['antigravity'] as ProviderId[]) : [])
-        ],
+        providerIds: LIVE_SELECTABLE_PROVIDER_IDS.filter((provider) =>
+          provider === ANTIGRAVITY_PROVIDER_ID
+            ? antigravityConfigured
+            : snapshot.configuredProviders.has(provider)
+        ),
         ...(antigravityConfigured && antigravityModels
           ? { modelsByProvider: { antigravity: antigravityModels } }
           : {})
@@ -62079,7 +62001,6 @@ if (isGeminiMcpBridgeProcess) {
             ? [...configuredSnapshot.modelsByProvider.antigravity]
             : []
         const remoteProviders: ProviderId[] = [...LIVE_SELECTABLE_PROVIDER_IDS]
-        if (includeAntigravity) remoteProviders.push(ANTIGRAVITY_PROVIDER_ID)
         return buildRemoteProviderModelsMessage(remoteProviders, (provider) =>
           provider === ANTIGRAVITY_PROVIDER_ID
             ? antigravityModels

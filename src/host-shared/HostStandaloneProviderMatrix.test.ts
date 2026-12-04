@@ -9,10 +9,9 @@ import {
 } from './HostStandaloneProviderMatrix'
 
 describe('HostStandaloneProviderMatrix', () => {
-  it('composes the live-selectable set plus the explicitly guarded conditional adapter', () => {
+  it('composes the live-selectable set once in canonical order', () => {
     expect(hostStandaloneComposedProviderIds()).toEqual([
-      ...LIVE_SELECTABLE_PROVIDER_IDS,
-      'antigravity'
+      ...LIVE_SELECTABLE_PROVIDER_IDS
     ])
 
     const liveRows = hostStandaloneProviderMatrix().filter((row) => row.kind === 'live')
@@ -20,26 +19,26 @@ describe('HostStandaloneProviderMatrix', () => {
     expect(liveRows.every((row) => row.standaloneHost === 'composed')).toBe(true)
   })
 
-  it('projects AntiGravity as standalone-conditional without promoting it to the live set', () => {
+  it('projects AntiGravity as a live standalone CLI provider', () => {
     const status = hostStandaloneAntigravityStatus()
     expect(status).toMatchObject({
       providerId: 'antigravity',
-      kind: 'conditional',
+      kind: 'live',
       standaloneHost: 'composed',
-      run: 'conditional'
+      run: 'available'
     })
-    expect(status.detail).toMatch(/two-part profile consent/)
+    expect(status.detail).toMatch(/official CLI/)
 
     const row = hostStandaloneProviderMatrix().find((entry) => entry.providerId === 'antigravity')
     expect(row).toMatchObject({
       providerId: 'antigravity',
-      kind: 'conditional',
+      kind: 'live',
       standaloneHost: 'composed',
-      run: 'conditional',
+      run: 'available',
       catalogManualFlow: true,
       envKeys: []
     })
-    expect(LIVE_SELECTABLE_PROVIDER_IDS).not.toContain('antigravity')
+    expect(LIVE_SELECTABLE_PROVIDER_IDS[2]).toBe('antigravity')
   })
 
   it('advertises Grok manual login plus env-key alternative without inventing a Pi login', () => {

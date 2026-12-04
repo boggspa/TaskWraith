@@ -2295,17 +2295,16 @@ func twModelUsesFastToggle(_ modelId: String?) -> Bool {
         modelId.trimmingCharacters(in: .whitespacesAndNewlines).lowercased())
 }
 
-/// Picker-wide provider ordering: alphabetical by display label, EXCEPT the
-/// non-CLI lanes pin to the tail — host-admitted conditional AntiGravity just
-/// above local Ollama. Mirrors the desktop `resolveProviderRows` order rule;
-/// shared by every catalog sort site so the surfaces can't drift.
+/// Feature Codex, Claude and AntiGravity first, and keep local Ollama last.
 @MainActor
 func twProviderPickerOrder(_ lhs: ProviderModelCatalog, _ rhs: ProviderModelCatalog) -> Bool {
     func rank(_ provider: String) -> Int {
         switch provider.lowercased() {
-        case "antigravity": return 1
-        case "ollama": return 2
-        default: return 0
+        case "codex": return 0
+        case "claude": return 1
+        case "antigravity": return 2
+        case "ollama": return 4
+        default: return 3
         }
     }
     let lhsRank = rank(lhs.provider)
@@ -2316,7 +2315,7 @@ func twProviderPickerOrder(_ lhs: ProviderModelCatalog, _ rhs: ProviderModelCata
 
 /// Builds provider pickers from product offer intent first, then overlays the
 /// paired Mac's model catalogs. Empty/transient catalogs must not hide one of
-/// the static live providers; conditional AntiGravity remains catalog-backed.
+/// the static live providers.
 /// Referenced providers (the chat's current selection) always survive so an
 /// existing thread can still display what it is bound to.
 @MainActor

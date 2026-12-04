@@ -73,11 +73,7 @@ import { resolveSlashParticipantForChat } from './lib/resolveSlashParticipant'
 import { resolveComposerRunDmTarget } from './lib/runPromptDmScope'
 import {
   useConfiguredProviderSnapshot,
-  isDispatchableProviderForRun,
-  isAntigravityRendererAdmitted,
   useAntigravityGeminiApiSecretRefreshIdentity,
-  antigravityAdmittedProviderSnapshot,
-  type ConfiguredProviderSnapshot
 } from './hooks/useConfiguredProviderSnapshot'
 import { buildScheduledEnsembleSnapshot } from './lib/scheduledEnsembleSnapshot'
 import { classifyError, redactLog } from './lib/ErrorClassifier'
@@ -1482,45 +1478,12 @@ function App(): React.JSX.Element {
   // registers the Grok adapter, so this resolves true once that list arrives.
   const [grokProviderAvailable, setGrokProviderAvailable] = useState(false)
   const [cursorProviderAvailable, setCursorProviderAvailable] = useState(false)
-  const antigravityOptInActive =
-    settings?.antigravityEnabled === true && Boolean(settings?.antigravityOptInAcceptedAt)
   const antigravityGeminiApiSecretIdentity = useAntigravityGeminiApiSecretRefreshIdentity()
-  const rawConfiguredProviderSnapshot = useConfiguredProviderSnapshot(
-    `${settings?.antigravityEnabled === true}:${settings?.antigravityOptInAcceptedAt || ''}:` +
-      `${settings?.antigravityGeminiApiDisclosureAcceptedAt || ''}:` +
+  const configuredProviderSnapshot = useConfiguredProviderSnapshot(
+    `${settings?.antigravityUseAcp === true}:${settings?.antigravityGeminiApiDisclosureAcceptedAt || ''}:` +
       antigravityGeminiApiSecretIdentity
   )
-  // AntiGravity has two independently consented lanes, so admission is a union:
-  // the ban-risk agy CLI opt-in, a configured Gemini API key, OR Host's current
-  // admitted row. The Host arm matters when the one-shot nonsecret key-status
-  // read is temporarily unavailable: an authoritative cached model catalogue
-  // must not be deleted by a weaker renderer-side observation.
-  const antigravityAdmissible = isAntigravityRendererAdmitted({
-    optInActive: antigravityOptInActive,
-    secretIdentity: antigravityGeminiApiSecretIdentity,
-    configuredProviderIds: rawConfiguredProviderSnapshot.providerIds
-  })
-  const antigravityAdmissibleRef = useRef(antigravityAdmissible)
-  antigravityAdmissibleRef.current = antigravityAdmissible
-  // Dispatch-lane admission for the send/run/grant handlers below. The snapshot
-  // union above governs what pickers OFFER; this governs what may DISPATCH, and
-  // the two must widen together — gating dispatch on the bare live set while
-  // the picker offered AntiGravity made its models selectable but physically
-  // unable to send. Reads the ref so the []-dep useCallback handlers stay
-  // fresh across admission changes.
-  const isRunnableProvider = (provider: string | null | undefined): boolean =>
-    isDispatchableProviderForRun(provider, antigravityAdmissibleRef.current)
-  // The main process starts a fresh cache generation after a settings change,
-  // but do not render a prior successful AntiGravity snapshot for even one
-  // renderer frame after BOTH lanes' consent is withdrawn. Conversely, when
-  // EITHER lane is admitted, keep the picker row visible even if the discovery
-  // snapshot is still warming up or missed under a cache-key race — dispatch
-  // already uses the same admission union, so the picker must not hide a
-  // fully-consented provider just because a bounded probe was slow.
-  const configuredProviderSnapshot = useMemo<ConfiguredProviderSnapshot>(
-    () => antigravityAdmittedProviderSnapshot(rawConfiguredProviderSnapshot, antigravityAdmissible),
-    [antigravityAdmissible, rawConfiguredProviderSnapshot]
-  )
+  const isRunnableProvider = isLiveSelectableProvider
   const configuredAntigravityModels = configuredProviderSnapshot.modelsByProvider?.antigravity || []
   useEffect(() => {
     if (isChatPopoutWindow || !configuredProviderSnapshot.ready) return
@@ -7808,12 +7771,6 @@ function App(): React.JSX.Element {
     }
     if (next.kimiSanitiserCustomKeywords !== undefined) {
       settingsPatch.kimiSanitiserCustomKeywords = next.kimiSanitiserCustomKeywords
-    }
-    if (next.antigravityEnabled !== undefined) {
-      settingsPatch.antigravityEnabled = next.antigravityEnabled
-    }
-    if (next.antigravityOptInAcceptedAt !== undefined) {
-      settingsPatch.antigravityOptInAcceptedAt = next.antigravityOptInAcceptedAt
     }
     if (next.antigravityGeminiApiDisclosureAcceptedAt !== undefined) {
       settingsPatch.antigravityGeminiApiDisclosureAcceptedAt =

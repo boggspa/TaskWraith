@@ -227,12 +227,6 @@ function rendererChatSettings(
     ...(settings.activeProvider ? { activeProvider: settings.activeProvider } : {}),
     // Chat renderers use these non-secret values to preserve AntiGravity's
     // conditional offer gate; credentials remain behind their dedicated IPC.
-    ...(settings.antigravityEnabled !== undefined
-      ? { antigravityEnabled: settings.antigravityEnabled }
-      : {}),
-    ...(settings.antigravityOptInAcceptedAt !== undefined
-      ? { antigravityOptInAcceptedAt: settings.antigravityOptInAcceptedAt }
-      : {}),
     ...(settings.antigravityGeminiApiDisclosureAcceptedAt !== undefined
       ? {
           antigravityGeminiApiDisclosureAcceptedAt:

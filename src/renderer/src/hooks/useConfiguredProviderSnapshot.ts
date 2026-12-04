@@ -47,68 +47,6 @@ export function antigravityGeminiApiSecretIdentityIsConfigured(identity: string)
   return typeof identity === 'string' && identity.startsWith('configured:')
 }
 
-export function isAntigravityRendererAdmitted(input: {
-  optInActive: boolean
-  secretIdentity: string
-  configuredProviderIds: readonly ProviderId[]
-}): boolean {
-  return (
-    input.optInActive === true ||
-    antigravityGeminiApiSecretIdentityIsConfigured(input.secretIdentity) ||
-    input.configuredProviderIds.includes(ANTIGRAVITY_PROVIDER_ID)
-  )
-}
-
-/**
- * Renderer dispatch-lane admission: the canonical live set plus an admitted
- * AntiGravity. `antigravity` is deliberately outside
- * `LIVE_SELECTABLE_PROVIDER_IDS`, so the App send/run/grant handlers must gate
- * on THIS union — mirroring main's `assertLiveProviderId` — not on the bare
- * live-set predicate. Gating dispatch on the bare set while the picker offered
- * the provider made every AntiGravity model selectable but physically unable
- * to send: the renderer rejected before IPC ever fired.
- */
-export function isDispatchableProviderForRun(
-  provider: string | null | undefined,
-  antigravityAdmitted: boolean
-): boolean {
-  return (
-    isLiveSelectableProvider(provider) ||
-    (provider === ANTIGRAVITY_PROVIDER_ID && antigravityAdmitted === true)
-  )
-}
-
-/**
- * Derive the provider snapshot that renderer pickers should offer.
- *
- * AntiGravity is conditionally offered, so its row must follow the SAME
- * admission union that dispatch uses (`isAntigravityRendererAdmitted`), not
- * only the momentary main-process discovery snapshot. A slow probe, a cache-key
- * race, or a Host projection that has not yet settled can therefore no longer
- * hide a fully-consented provider from every picker surface.
- *
- * When admission is withdrawn, any cached antigravity row is removed so stale
- * consent does not linger.
- */
-export function antigravityAdmittedProviderSnapshot(
-  snapshot: ConfiguredProviderSnapshot,
-  antigravityAdmitted: boolean
-): ConfiguredProviderSnapshot {
-  const hasAntigravity = snapshot.providerIds.includes(ANTIGRAVITY_PROVIDER_ID)
-  if (!antigravityAdmitted) {
-    if (!hasAntigravity) return snapshot
-    return {
-      ...snapshot,
-      providerIds: snapshot.providerIds.filter((id) => id !== ANTIGRAVITY_PROVIDER_ID)
-    }
-  }
-  if (hasAntigravity) return snapshot
-  return {
-    ...snapshot,
-    providerIds: [...snapshot.providerIds, ANTIGRAVITY_PROVIDER_ID]
-  }
-}
-
 export function useAntigravityGeminiApiSecretRefreshIdentity(): string {
   const [identity, setIdentity] = useState('')
   const [mutationGeneration, setMutationGeneration] = useState(0)
@@ -166,8 +104,8 @@ export function sanitizeConfiguredProviderSnapshot(value: unknown): ConfiguredPr
     new Set(
       (Array.isArray(snapshot?.providerIds) ? snapshot.providerIds : []).filter(
         (provider): provider is ProviderId =>
-          isLiveSelectableProvider(provider) ||
-          (provider === ANTIGRAVITY_PROVIDER_ID && antigravityModels.length > 0)
+          isLiveSelectableProvider(provider) &&
+          (provider !== ANTIGRAVITY_PROVIDER_ID || antigravityModels.length > 0)
       )
     )
   )

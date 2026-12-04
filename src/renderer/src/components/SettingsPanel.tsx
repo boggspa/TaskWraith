@@ -68,7 +68,7 @@ import {
   summariseProviderApiKeyStatus,
   type ProviderAuthSummary
 } from '../lib/providerAuthSummary'
-import { ANTIGRAVITY_PROVIDER_ID, isRetiredProvider } from '../../../shared/retiredProviders'
+import { isRetiredProvider } from '../../../shared/retiredProviders'
 import { availableIconVariants, type AppIconVariant } from '../../../shared/iconVariants'
 import {
   COMPOSER_FONT_MATCH_TRANSCRIPT,
@@ -172,10 +172,6 @@ import { AntigravityOptInCard } from './AntigravityOptInCard'
 import { ProviderAccountsSection } from './ProviderAccountsSection'
 import { ApiUsageKeyField } from './ApiUsageKeyField'
 import { resolveClaudeRunLane, type ClaudeAuthMode } from '../../../shared/claudeAuthMode'
-import {
-  antigravityGeminiApiSecretIdentityIsConfigured,
-  useAntigravityGeminiApiSecretRefreshIdentity
-} from '../hooks/useConfiguredProviderSnapshot'
 import { ProviderInstallCommands } from './ProviderInstallCommands'
 import { HostCliToolCard, useHostCliToolStatus } from './HostCliToolInstall'
 import { CliPathDirectoriesEditor } from './CliPathDirectoriesEditor'
@@ -424,9 +420,8 @@ interface SettingsPanelProps {
   /** 1.0.5-EW26 — User's additional trigger keywords (newline-
    * separated; lines starting with `#` are treated as comments). */
   kimiSanitiserCustomKeywords: string
-  /** Explicit, informed-risk opt-in for the buried AntiGravity setup card. */
-  antigravityEnabled?: boolean
-  antigravityOptInAcceptedAt?: number | null
+
+
   antigravityGeminiApiDisclosureAcceptedAt?: number | null
   antigravityGeminiApiMonthlySpendCapUsd?: number | null
   /** Transport switch for the consented AntiGravity lane: false/absent =
@@ -579,8 +574,8 @@ interface SettingsPanelProps {
     kimiSanitiserEnabled?: boolean
     /** 1.0.5-EW26 — User additions to the trigger keyword list. */
     kimiSanitiserCustomKeywords?: string
-    antigravityEnabled?: boolean
-    antigravityOptInAcceptedAt?: number | null
+
+
     antigravityGeminiApiDisclosureAcceptedAt?: number | null
     antigravityGeminiApiMonthlySpendCapUsd?: number | null
     antigravityUseAcp?: boolean
@@ -658,6 +653,7 @@ interface SettingsPanelProps {
 const SETTINGS_PROVIDER_ORDER: ProviderId[] = [
   'codex',
   'claude',
+  'antigravity',
   'kimi',
   'grok',
   'ollama',
@@ -1044,8 +1040,6 @@ export function SettingsPanel({
   providerRunPauses,
   kimiSanitiserEnabled,
   kimiSanitiserCustomKeywords,
-  antigravityEnabled = false,
-  antigravityOptInAcceptedAt = null,
   antigravityGeminiApiDisclosureAcceptedAt = null,
   antigravityGeminiApiMonthlySpendCapUsd = null,
   antigravityUseAcp = false,
@@ -2218,13 +2212,13 @@ export function SettingsPanel({
   const mistralAuthSummary = summariseMistralVibeStatus(providerStatusByProvider?.mistral)
   const museAuthSummary = summariseMuseCodeStatus(providerStatusByProvider?.muse)
   const devinAuthSummary = summariseDevinStatus(providerStatusByProvider?.devin)
-  // Providers-tab rail: one tab per pane, in SETTINGS_PROVIDER_RAIL_ORDER. Pi,
-  // API usage and AntiGravity own their status inside their cards (hook-fed),
-  // so the rail carries a neutral or consent-derived dot for those three.
-  const antigravityConsentRecorded =
-    antigravityEnabled === true &&
-    typeof antigravityOptInAcceptedAt === 'number' &&
-    antigravityOptInAcceptedAt > 0
+  const antigravityStatus = providerStatusByProvider?.antigravity
+  const antigravityCliAvailable = Boolean(
+    antigravityStatus &&
+      typeof antigravityStatus === 'object' &&
+      'binaryPath' in antigravityStatus &&
+      antigravityStatus.binaryPath
+  )
   const providerRailLabels: Partial<
     Record<SettingsProviderRailId, { label: string; summary: ProviderAuthSummary }>
   > = {
@@ -2247,10 +2241,8 @@ export function SettingsPanel({
     antigravity: {
       label: 'AntiGravity',
       summary: {
-        variant: antigravityConsentRecorded ? 'partial' : 'not-available',
-        statusText: antigravityConsentRecorded
-          ? 'Risk acceptance recorded'
-          : 'Disabled — explicit consent required',
+        variant: antigravityCliAvailable ? 'partial' : 'not-signed-in',
+        statusText: antigravityCliAvailable ? 'Official CLI installed' : 'Set up AntiGravity',
         hint: ''
       }
     }
@@ -2299,45 +2291,7 @@ export function SettingsPanel({
       onChange={onChange}
     />
   )
-  // AntiGravity is deliberately outside the static live set, so it has no fixed
-  // slot in SETTINGS_PROVIDER_ORDER — it earns a connected-surface card only
-  // once one of its two consented admission lanes is live. This is the same
-  // union every other AntiGravity chokepoint uses (dispatch, preflight,
-  // ComposerService): the ban-risk agy CLI opt-in, OR a configured Gemini API
-  // key. Reading the key half off the already-shared refresh identity keeps the
-  // predicate identical to App's and fails closed on the pre-first-poll and
-  // error values, so a card can never appear without recorded consent.
-  const antigravityGeminiApiSecretIdentity = useAntigravityGeminiApiSecretRefreshIdentity()
-  const antigravitySurfaceAdmitted =
-    (antigravityEnabled === true && Boolean(antigravityOptInAcceptedAt)) ||
-    antigravityGeminiApiSecretIdentityIsConfigured(antigravityGeminiApiSecretIdentity)
-  //
-  // Retired providers are excluded from SETTINGS_PROVIDER_ORDER itself; the
-  // filter is a defensive backstop so a future retirement never surfaces an
-  // offer card or counts toward the "providers reporting MCP/bridge status" stat.
-  // It applies to the AntiGravity entry too, so a retirement there would take
-  // the card with it rather than leaving a conditionally-offered orphan.
-  const providerSurfaceOrder: ProviderId[] = (
-    antigravitySurfaceAdmitted
-      ? [...SETTINGS_PROVIDER_ORDER, ANTIGRAVITY_PROVIDER_ID]
-      : SETTINGS_PROVIDER_ORDER
-  ).filter((provider) => !isRetiredProvider(provider))
-  // App only warms provider metadata for the static live seats at launch, and
-  // AntiGravity is deliberately not one of them, so an admitted card would sit
-  // on "checking runtime" until the user found a Refresh button. Warm it once
-  // when admission turns on instead.
-  //
-  // Keyed on admission ALONE on purpose. The refresh callback is an inline
-  // arrow recreated by the parent every render, and this panel re-renders twice
-  // a second off the secret-status poll above — so listing that callback (or the
-  // status map) in the deps would re-fire the warm on every render until the
-  // status landed, and forever on a build where the status channel is absent.
-  useEffect(() => {
-    if (!antigravitySurfaceAdmitted) return
-    if (providerStatusByProvider?.antigravity !== undefined) return
-    onRefreshProviderMcpStatus?.('antigravity')
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [antigravitySurfaceAdmitted])
+  const providerSurfaceOrder = SETTINGS_PROVIDER_ORDER.filter((provider) => !isRetiredProvider(provider))
   // Muse status is fail-closed credential-aware; warm once so the card does not
   // stay on "setup not checked yet" until some other seat happens to refresh it.
   useEffect(() => {
@@ -2460,7 +2414,7 @@ export function SettingsPanel({
             ? 'AntiGravity is running the official agy CLI in print mode. TaskWraith attaches no MCP bridge, plugin, or hook to that transport, so its tools stay provider-managed.'
             : runtimeAvailable === null && !contract
               ? 'Checking the AntiGravity runtime.'
-              : 'AntiGravity is admitted but not ready. Add a Gemini API key on the Providers tab, or install the official agy CLI if you accepted its risk opt-in.'
+              : 'Set up the official agy CLI or configure a Gemini API key on the Providers tab.'
         : firstClassRuntimeProvider
           ? provider === 'pi'
             ? available
@@ -5340,8 +5294,7 @@ export function SettingsPanel({
 
                   {providerRailSelection === 'antigravity' && (
                   <AntigravityOptInCard
-                    enabled={antigravityEnabled}
-                    acceptedAt={antigravityOptInAcceptedAt}
+                    cliAvailable={antigravityCliAvailable}
                     geminiApiDisclosureAcceptedAt={antigravityGeminiApiDisclosureAcceptedAt}
                     geminiApiMonthlySpendCapUsd={antigravityGeminiApiMonthlySpendCapUsd}
                     antigravityUseAcp={antigravityUseAcp}

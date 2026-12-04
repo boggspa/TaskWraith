@@ -10,8 +10,6 @@
 
 import type { NormalizedProviderUsageSnapshot, NormalizedProviderUsageWindow } from '../ProviderQuotaSnapshots'
 import type { AppSettings } from '../store/types'
-import { isAntigravityOptInEnabled } from '../../shared/retiredProviders'
-import { isAntigravityAgyOptInEnabled } from './AntigravityAgyOptInEnabledSignal'
 import {
   createAgyCliEnv,
   resolveAgyCliBinary,
@@ -423,21 +421,11 @@ function captureAgyUsagePanel(
  * unsupported path resolves to a structured quota-unavailable snapshot.
  */
 export async function fetchAuthenticatedAgyQuotaSnapshot(
-  settings: Pick<AppSettings, 'antigravityEnabled' | 'antigravityOptInAcceptedAt'> | null | undefined,
+  _settings: Pick<AppSettings, 'antigravityEnabled' | 'antigravityOptInAcceptedAt'> | null | undefined,
   authenticatedConnection: boolean,
   deps: AgyUsageProbeDependencies
 ): Promise<NormalizedProviderUsageSnapshot> {
   const fetchedAt = (deps.now ?? (() => new Date().toISOString()))()
-  // No recorded opt-in means the ban-risk lane is not set up at all, so it stays
-  // invisible: configured false, no reason to report.
-  if (!isAntigravityOptInEnabled(settings)) {
-    return unavailableSnapshot(false, fetchedAt)
-  }
-  // Opted in but no authenticated agy connection was detected. That IS a
-  // reportable state — previously it collapsed into the same silent
-  // configured-false snapshot as "not opted in", so a user who had consented
-  // and installed the CLI could not tell an unauthenticated CLI apart from a
-  // lane that simply wasn't there.
   if (!authenticatedConnection) {
     return unavailableSnapshot(
       true,
@@ -469,13 +457,6 @@ export async function fetchAuthenticatedAgyQuotaSnapshot(
     )
   }
 
-  // `settings` is the caller's snapshot, taken before the binary resolve above.
-  // Read consent again, live, with nothing awaited between here and the PTY
-  // spawn inside captureAgyUsagePanel (Chris, 2026-09-23). A withdrawal leaves
-  // the lane in its silent not-set-up state.
-  if (!isAntigravityAgyOptInEnabled()) {
-    return unavailableSnapshot(false, fetchedAt)
-  }
   const captured = await captureAgyUsagePanel(binary, deps)
   if (captured.spawnError) {
     return unavailableSnapshot(true, fetchedAt, quotaUnavailableError(captured.spawnError))

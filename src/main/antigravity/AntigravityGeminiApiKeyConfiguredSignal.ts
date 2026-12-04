@@ -1,17 +1,5 @@
-/**
- * Main-only, synchronous, nonsecret admission signal shared by the
- * interactive-dispatch chokepoints (`MainSanitizers.selectableProviderIds` /
- * `assertLiveProviderId`, `ComposerService`, `ChatService`) that decide
- * whether AntiGravity may start a new run. Those chokepoints cannot import
- * the dedicated `AntigravityGeminiApiSecretStore` directly without creating a
- * backward dependency on the `index.ts` composition root, so `index.ts`
- * wires a tiny closure here once the store exists instead.
- *
- * This reports ONLY a boolean configured/not-configured state -- never a
- * key, status object, or error detail -- and defaults to `false` (fail
- * closed) until `index.ts` wires the real probe. It never gates, reads, or
- * affects the separate AGY/CLI ban-risk opt-in lane, which keeps its own
- * independent `isAntigravityOptInEnabled` consent check at every call site.
+/** Nonsecret status for the dedicated Gemini API-key route. The official CLI
+ * and ACP use the Google session managed by the installed runtime.
  */
 
 let probe: () => boolean = () => false

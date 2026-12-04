@@ -39,9 +39,6 @@ func resolveComposerProviderAdmission(
                 : "Existing history remains available; open a new chat with an offered provider to continue."
             unavailableReason =
                 "\(TWTheme.providerLabel(provider)) is retired for new runs. \(nextStep)"
-        } else if provider == "antigravity" {
-            unavailableReason =
-                "AntiGravity is not currently offered by the connected Mac. Complete its consent and credential setup on the Mac, then refresh provider models."
         } else {
             let nextStep = canChooseProvider
                 ? "Choose a provider currently offered by the connected Mac."

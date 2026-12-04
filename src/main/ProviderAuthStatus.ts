@@ -33,7 +33,7 @@ const TRANSPORT_BY_PROVIDER: Record<ProviderId, ProviderAuthTransport> = {
   cursor: 'cli',
   // Ollama runs through the local HTTP API rather than a cloud auth flow.
   ollama: 'http',
-  // Opt-in antigravity wraps the user's official `agy` CLI (neutral placeholder;
+  // AntiGravity wraps the user's official `agy` CLI (neutral placeholder;
   // real transport wiring lands with the runtime slice).
   antigravity: 'cli',
   // Pi is a spawned CLI; auth is BYOK env keys, never an interactive login.

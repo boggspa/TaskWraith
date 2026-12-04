@@ -2,7 +2,6 @@ import React, { useEffect, useState } from 'react'
 import type { ChatRecord, ProviderId } from '../../../main/store/types'
 import { isSubThreadChat } from '../lib/chatScope'
 import {
-  ANTIGRAVITY_PROVIDER_ID,
   LIVE_SELECTABLE_PROVIDER_IDS
 } from '../../../shared/retiredProviders'
 import { useConfiguredProviderSnapshot } from '../hooks/useConfiguredProviderSnapshot'
@@ -51,7 +50,7 @@ const PROVIDER_HELPERS: Record<Exclude<ProviderId, 'gemini'>, string> = {
   ollama: 'Local models over HTTP with the curated TaskWraith gateway tool surface.',
   pi: 'Pi coding agent seat; BYOK access to DeepSeek, GLM, Qwen, MiniMax, Mistral and open-weights hosts.',
   antigravity:
-    'Conditionally admitted AntiGravity seat using its configured agy CLI or Gemini API lane.',
+    'Official AntiGravity CLI or Gemini API key.',
   mistral:
     "Mistral's Vibe CLI seat; plan-backed sign-in, ACP tool routing through the TaskWraith gateway in default (write) mode.",
   muse: 'Meta Muse opaque CLI seat; Meta Model API login / key setup, governed TaskWraith tool routing when attached.',
@@ -60,12 +59,9 @@ const PROVIDER_HELPERS: Record<Exclude<ProviderId, 'gemini'>, string> = {
 }
 
 function buildSubThreadProviderOptions(
-  configuredProviderIds: readonly ProviderId[]
+  _configuredProviderIds: readonly ProviderId[]
 ): Array<{ value: ProviderId; label: string; helper: string }> {
   const providerIds: ProviderId[] = [...LIVE_SELECTABLE_PROVIDER_IDS]
-  if (configuredProviderIds.includes(ANTIGRAVITY_PROVIDER_ID)) {
-    providerIds.push(ANTIGRAVITY_PROVIDER_ID)
-  }
   return providerIds.map((value) => ({
     value,
     label: getProviderLabel(value),

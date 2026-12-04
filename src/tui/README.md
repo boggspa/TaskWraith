@@ -356,9 +356,8 @@ Host. It deliberately omits arbitrary AppStore writes, permission bodies,
 credentials, raw provider payloads, desktop-only drag/drop/canvas/glass
 surfaces, and unbounded terminal control.
 
-**AntiGravity / AGY** is desktop-conditional only (`isAntigravityOptInEnabled`
-plus a configured key in Electron settings). The standalone Host does **not**
-compose or admit it and does not grow a parallel consent wall.
+**AntiGravity / AGY** uses the official CLI. The standalone Host offers its
+authenticated models for Plan runs and opens the CLI for Google sign-in.
 
 **Cursor** is retired in TaskWraith. Saved Cursor chat history remains readable.
 

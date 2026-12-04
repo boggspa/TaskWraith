@@ -1,5 +1,4 @@
 import type { AppSettings, ProviderId } from '../store/types'
-import { isAntigravityOptInEnabled } from '../../shared/retiredProviders'
 import {
   agyProvenanceProvesAuthenticatedConnection,
   type AgyDiscoveryProvenance
@@ -48,7 +47,7 @@ export interface AntigravityCombinedModelCatalogDependencies {
   readonly getSecretStore: () => Pick<AntigravityGeminiApiSecretStore, 'loadApiKey'> | null
   readonly agyDependencies?: AuthenticatedAgyModelDiscoveryDependencies
   /**
-   * Presence-only check for the consented AGY fallback. It runs alongside
+   * Presence-only check for the official CLI fallback. It runs alongside
    * model discovery so a slow `agy models` cannot erase the CLI lane before
    * the picker deadline. Omit it with a custom discoverAgy seam to keep tests
    * and alternate callers conservative unless they explicitly opt in.
@@ -117,7 +116,7 @@ export function isAntigravityGeminiApiModelId(value: unknown): value is string {
  *
  * OFFICIAL-ACP ROWS ARE EXCLUDED, and that exclusion is load-bearing. Its one
  * consumer, `isAuthenticatedAgyRateLimitConnection`, gates a `/usage` probe
- * that SPAWNS the legacy ban-risk agy CLI. When the transport switch is on,
+ * that invokes the official agy CLI. When the transport switch is on,
  * every agy-lane row is emitted `antigravity-acp:`-namespaced — so without
  * this exclusion a user who deliberately moved off the agy CLI would still
  * have it launched behind their back by a quota refresh. Consequence to keep
@@ -164,16 +163,9 @@ export function isAuthenticatedAgyRateLimitConnection(
  * only bounded, nonsecret picker rows. A failed lane never suppresses the
  * other lane and this function never invokes either transport runtime.
  *
- * Lane admission is intentionally independent, not a single blanket gate:
- * the agy lane is admitted only by the ban-risk opt-in (unchanged); the
- * Gemini API-key lane is admitted by a configured dedicated secret store
- * alone and does not require opt-in — its own internal Gemini-API data-use
- * disclosure check still applies inside `discoverGeminiApi`.
- *
- * The `antigravityUseAcp` transport switch is deliberately NOT a third
- * admission. It only re-namespaces the rows the agy opt-in already admitted,
- * onto the official-ACP lane, so the same models are offered exactly once
- * either way and the switch alone can never widen what is on offer.
+ * The official CLI owns Google authentication. The separate API-key lane
+ * requires its dedicated secret store and billing/data-use disclosure.
+ * The ACP preference re-namespaces the official catalogue for dispatch.
  */
 export async function discoverAuthenticatedAntigravityCombinedModels(
   settings:
@@ -193,18 +185,9 @@ export async function discoverAuthenticatedAntigravityCombinedModels(
     return []
   }
 
-  const agyAdmitted = isAntigravityOptInEnabled(settings)
-  // The transport switch selects WHICH binary runs the same account's models;
-  // it is never an admission of its own. Consent still governs: the switch can
-  // only re-namespace rows the ban-risk opt-in already admitted, so flipping it
-  // on an un-consented install still offers nothing.
-  const acpAdmitted = agyAdmitted && settings.antigravityUseAcp === true
+  const acpAdmitted = settings.antigravityUseAcp === true
   const secretStore = deps.getSecretStore()
   const apiAdmitted = Boolean(secretStore)
-  if (!agyAdmitted && !apiAdmitted) {
-    persistCombinedCatalog([], deps)
-    return []
-  }
 
   const timeoutMs =
     Number.isFinite(deps.timeoutMs) && (deps.timeoutMs ?? 0) > 0
@@ -217,16 +200,14 @@ export async function discoverAuthenticatedAntigravityCombinedModels(
   // `agy models` is an authenticated CLI round-trip and can take longer than
   // the bounded picker probe (it takes roughly 2.4s on the currently installed
   // official CLI). Resolve the local binary concurrently so a timeout can use
-  // the consented static floor without ever exposing it on a machine where agy
+  // the static CLI floor without ever exposing it on a machine where agy
   // is absent. A custom `discoverAgy` owns its own binary gate unless it also
   // explicitly supplies this resolver.
   const resolveAgyBinary =
     deps.resolveAgyBinary ?? (deps.discoverAgy ? undefined : resolveAgyCliBinary)
 
   const [agy, api, agyBinary] = await Promise.all([
-    agyAdmitted
-      ? boundedLane(() => discoverAgy(settings), timeoutMs)
-      : Promise.resolve({ status: 'ok' as const, value: [] as AntigravityCombinedCatalogModel[] }),
+    boundedLane(() => discoverAgy(settings), timeoutMs),
     apiAdmitted
       ? boundedLane(
           () =>
@@ -240,7 +221,7 @@ export async function discoverAuthenticatedAntigravityCombinedModels(
           status: 'ok' as const,
           value: { status: 'keyUnavailable' as const, models: [] as const }
         }),
-    agyAdmitted && resolveAgyBinary
+    resolveAgyBinary
       ? boundedLane(() => resolveAgyBinary(), timeoutMs)
       : Promise.resolve({ status: 'ok' as const, value: null })
   ])
@@ -274,7 +255,7 @@ export async function discoverAuthenticatedAntigravityCombinedModels(
   const rows: AntigravityCombinedCatalogModel[] = []
   const seen = new Set<string>()
   // A timed-out AGY model list previously contributed no rows at all, even
-  // after the user had accepted the ban-risk warning and the official binary
+  // even when the official binary
   // was present. That made every picker show only the separately billed Gemini
   // API rows. Keep the live result when it arrives; otherwise the verified
   // binary-presence result admits the static CLI floor.
@@ -287,7 +268,6 @@ export async function discoverAuthenticatedAntigravityCombinedModels(
           : offerableAgyModels(antigravityAgyStaticModels())
         : []
   const argonAgyRows =
-    agyAdmitted &&
     (agyRows.length > 0 || (agyBinary.status === 'ok' && Boolean(agyBinary.value?.binaryPath)))
       ? ANTIGRAVITY_ARGON_AGY_MODEL_IDS.map((id) => ({ id, label: id }))
       : []

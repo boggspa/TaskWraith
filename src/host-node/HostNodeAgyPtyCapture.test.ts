@@ -9,13 +9,7 @@ import { captureHostStandaloneAgyModels, type HostNodeAgyPtyLike } from './HostN
  */
 const AGY_BINARY =
   process.platform === 'win32' ? 'C:\\taskwraith-test-bin\\agy.exe' : '/usr/local/bin/agy'
-const HELD = { env: {}, timeoutMs: 8_000, consentHeld: () => true }
-const NOT_STARTED = {
-  stdout: '',
-  stderr: '',
-  code: null,
-  error: 'agy models was not started because AntiGravity consent was withdrawn.'
-}
+const HELD = { env: {}, timeoutMs: 8_000 }
 
 function terminal() {
   let dataListener: ((data: string) => void) | null = null
@@ -44,7 +38,7 @@ describe('captureHostStandaloneAgyModels', () => {
     const pending = captureHostStandaloneAgyModels(
       AGY_BINARY,
       ['models'],
-      { env: { PATH: '/usr/local/bin' }, timeoutMs: 8_000, consentHeld: () => true },
+      { env: { PATH: '/usr/local/bin' }, timeoutMs: 8_000 },
       { spawnPty }
     )
     child.emitData('gemini-3.7-flash-high\r\n')
@@ -114,78 +108,5 @@ describe('captureHostStandaloneAgyModels', () => {
     expect(child.kill).toHaveBeenCalledTimes(1)
   })
 
-  // Loading node-pty waits, and consent can be withdrawn meanwhile.
-  it('reads consent after node-pty loads, and starts nothing once it is withdrawn', async () => {
-    let consent = true
-    const spawn = vi.fn()
-    await expect(
-      captureHostStandaloneAgyModels(
-        AGY_BINARY,
-        ['models'],
-        { env: {}, timeoutMs: 8_000, consentHeld: () => consent },
-        {
-          loadPty: async () => {
-            consent = false
-            return { spawn }
-          }
-        }
-      )
-    ).resolves.toEqual(NOT_STARTED)
-    expect(spawn).not.toHaveBeenCalled()
-  })
 
-  it('reads consent before an injected PTY spawn as well', async () => {
-    const spawnPty = vi.fn()
-    await expect(
-      captureHostStandaloneAgyModels(
-        AGY_BINARY,
-        ['models'],
-        { env: {}, timeoutMs: 8_000, consentHeld: () => false },
-        { spawnPty }
-      )
-    ).resolves.toEqual(NOT_STARTED)
-    expect(spawnPty).not.toHaveBeenCalled()
-  })
-
-  it('starts nothing for a caller that passes no consent check', async () => {
-    const spawnPty = vi.fn()
-    const noCheck = { env: {}, timeoutMs: 8_000 } as unknown as typeof HELD
-    await expect(
-      captureHostStandaloneAgyModels(AGY_BINARY, ['models'], noCheck, { spawnPty })
-    ).resolves.toEqual(NOT_STARTED)
-    expect(spawnPty).not.toHaveBeenCalled()
-  })
-
-  // A read that queues a microtask shows whether anything was awaited before
-  // the spawn: the spawn must come before that microtask runs.
-  it('starts agy models in the same synchronous stretch as its last consent read', async () => {
-    const order: string[] = []
-    const child = terminal()
-    const pending = captureHostStandaloneAgyModels(
-      AGY_BINARY,
-      ['models'],
-      {
-        env: {},
-        timeoutMs: 8_000,
-        consentHeld: () => {
-          order.push('consent read')
-          queueMicrotask(() => order.push('microtask after the read'))
-          return true
-        }
-      },
-      {
-        loadPty: async () => ({
-          spawn: () => {
-            order.push('spawn')
-            return child
-          }
-        })
-      }
-    )
-    await vi.waitFor(() => expect(order).toContain('spawn'))
-    child.emitExit(0)
-    await pending
-
-    expect(order).toEqual(['consent read', 'spawn', 'microtask after the read'])
-  })
 })

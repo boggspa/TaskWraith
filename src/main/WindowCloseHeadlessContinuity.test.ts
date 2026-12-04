@@ -5,7 +5,7 @@ import { isActiveRunSessionStatus, RunManager } from './RunManager'
 import type { ProviderId } from './store/types'
 import { LIVE_SELECTABLE_PROVIDER_IDS } from '../shared/retiredProviders'
 
-const HEADLESS_LIVE_PROVIDERS = [...LIVE_SELECTABLE_PROVIDER_IDS, 'antigravity'] as const
+const HEADLESS_LIVE_PROVIDERS = LIVE_SELECTABLE_PROVIDER_IDS
 const ALL_PROVIDER_IDENTITIES = [
   'gemini',
   'codex',
@@ -95,10 +95,10 @@ describe('window-all-closed headless continuity', () => {
     expect(new Set(RUN_MANAGER_PROVIDERS).size).toBe(ALL_PROVIDER_IDENTITIES.length)
   })
 
-  it('tracks every live provider, including opted-in AntiGravity, in the run owner inventory', () => {
+  it('tracks every live provider, including AntiGravity, in the run owner inventory', () => {
     expect(RUN_MANAGER_PROVIDERS).toEqual(expect.arrayContaining([...HEADLESS_LIVE_PROVIDERS]))
     expect(LIVE_SELECTABLE_PROVIDER_IDS).not.toContain('gemini')
-    expect(LIVE_SELECTABLE_PROVIDER_IDS).not.toContain('antigravity')
+    expect(LIVE_SELECTABLE_PROVIDER_IDS).toContain('antigravity')
 
     const manager = new RunManager()
     const sessions = HEADLESS_LIVE_PROVIDERS.map((provider, index) =>

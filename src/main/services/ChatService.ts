@@ -43,9 +43,7 @@ import {
   type HumanCollaborationAuditLike
 } from '../collaboration/HumanCollaborationAuditLog'
 import { isTaskWraithMcpProfileReceiptForSession } from '../mcp/McpSessionProfileFence'
-import { ANTIGRAVITY_PROVIDER_ID, isLiveSelectableProvider } from '../../shared/retiredProviders'
-import { isAntigravityGeminiApiKeyConfigured } from '../antigravity/AntigravityGeminiApiKeyConfiguredSignal'
-import { isAntigravityAgyOptInEnabled } from '../antigravity/AntigravityAgyOptInEnabledSignal'
+import { isLiveSelectableProvider } from '../../shared/retiredProviders'
 import {
   applyProviderChange,
   clearPendingProviderChange,
@@ -2244,28 +2242,9 @@ function assertProviderId(value: unknown): ProviderId {
   throw new Error('Provider is invalid.')
 }
 
-/**
- * Subthreads, forks, side chats and ensemble participants admit AntiGravity's
- * two lanes INDEPENDENTLY, each on evidence about itself: the agy/CLI ban-risk
- * lane on its recorded opt-in, the Gemini API-key lane on a currently
- * configured key. Neither lane's absence may strand the other — see the note
- * in `ComposerService.assertLiveProviderId` for why gating on the key alone
- * broke agy seats, and `AntigravityAgyOptInEnabledSignal` for why this reads a
- * wired boolean rather than `AppSettings`.
- *
- * The previous comment here claimed the agy lane "opens an external terminal".
- * It does not — `runAntigravityAgyProvider` spawns an in-app PTY child through
- * `runCliProviderProcess`, like every other CLI transport.
- */
 function assertLiveProviderId(value: unknown): ProviderId {
   const provider = assertProviderId(value)
   if (isLiveSelectableProvider(provider)) return provider
-  if (
-    provider === ANTIGRAVITY_PROVIDER_ID &&
-    (isAntigravityAgyOptInEnabled() || isAntigravityGeminiApiKeyConfigured())
-  ) {
-    return provider
-  }
   throw new Error(`${provider} is unavailable for new chats or delegated runs.`)
 }
 
@@ -2371,12 +2350,6 @@ function fenceSavedProviderAdmission(incoming: ChatRecord, current: ChatRecord |
   if (incomingPending && !isLiveSelectableProvider(incomingPending.provider)) {
     const currentPending = current ? readPendingProviderChange(current) : null
     if (currentPending?.provider !== incomingPending.provider) assertLiveProviderId(incomingPending.provider)
-    // A conditional AntiGravity switch that reaches this point was either
-    // admitted just above against the configured API-key lane or already
-    // existed in canonical state. Preserve that user-authored control state so
-    // turn-end finalization can apply it. Current run dispatch still performs
-    // its own credential admission; this does not widen the static offer set.
-    if (incomingPending.provider === ANTIGRAVITY_PROVIDER_ID) return incoming
     // An old queued switch is actionable runtime control, not identity needed
     // for transcript rendering. Clear it on the first accepted historical save.
     return clearPendingProviderChange(incoming)

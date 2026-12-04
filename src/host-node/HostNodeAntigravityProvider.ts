@@ -8,10 +8,8 @@ import { AGY_PRINT_TIMEOUT } from '../shared/antigravityPrintTimeout'
 import { ANTIGRAVITY_PROVIDER_ID } from '../shared/retiredProviders'
 import {
   discoverHostStandaloneAntigravity,
-  HOST_STANDALONE_ANTIGRAVITY_CONSENT_DETAIL,
   hostStandaloneAgyProbeEnvironment,
   hostStandaloneAntigravityOffers,
-  readHostStandaloneAntigravityConsent,
   type HostStandaloneAgyCaptureOptions,
   type HostStandaloneAgyCaptureResult,
   type HostStandaloneAntigravityAdmission,
@@ -174,7 +172,6 @@ export class HostNodeAntigravityProvider implements HostNodeProviderInstance {
    */
   private validationOffers: HostProviderOffersProjection
   /** The latest probe was `unknown`, so `validationOffers` may be stale. */
-  private validationOffersStale = false
   private readonly activeRuns = new Map<string, ActiveRun>()
   private probeCache: {
     readonly value: HostStandaloneAntigravityProbe
@@ -215,8 +212,7 @@ export class HostNodeAntigravityProvider implements HostNodeProviderInstance {
     const probe = await this.probe()
     const offers =
       probe.status === 'ready' ? probe.admission.offers : hostStandaloneAntigravityOffers([])
-    this.validationOffersStale = probe.status === 'unknown'
-    if (!this.validationOffersStale) this.validationOffers = offers
+    if (probe.status !== 'unknown') this.validationOffers = offers
     return offers
   }
 
@@ -228,7 +224,6 @@ export class HostNodeAntigravityProvider implements HostNodeProviderInstance {
         probe.status === 'ready'
           ? 'ready'
           : probe.status === 'auth_required' ||
-              probe.status === 'consent_required' ||
               probe.status === 'unknown'
             ? 'auth_required'
             : 'unavailable',
@@ -253,8 +248,6 @@ export class HostNodeAntigravityProvider implements HostNodeProviderInstance {
 
   async getAuthFlows(): Promise<readonly HostProviderAuthFlowProjection[]> {
     if (!this.options.terminalLauncher) return []
-    const consent = readHostStandaloneAntigravityConsent(this.options.profilePath)
-    if (!consent.accepted) return []
     const binary = await this.options.resources.resolveBinary()
     if (!binary.binaryPath) return []
     const probe = await this.probe()
@@ -275,15 +268,8 @@ export class HostNodeAntigravityProvider implements HostNodeProviderInstance {
     if (!canonicalIdentifier(operationId) || !this.options.terminalLauncher) {
       throw new Error('AntiGravity sign-in handoff is unavailable.')
     }
-    const consent = readHostStandaloneAntigravityConsent(this.options.profilePath)
-    if (!consent.accepted) throw new Error('AntiGravity consent is required before sign-in.')
     const binary = await this.options.resources.resolveBinary()
     if (!binary.binaryPath) throw new Error('The official agy CLI is unavailable.')
-    // Consent can be withdrawn while the binary resolves, and the terminal
-    // launches agy with nothing awaited in between, so read it again here.
-    if (!readHostStandaloneAntigravityConsent(this.options.profilePath).accepted) {
-      throw new Error('AntiGravity consent is required before sign-in.')
-    }
     this.probeCache = null
     await this.options.terminalLauncher.launchForProvider(ANTIGRAVITY_PROVIDER_ID, {
       argv: [binary.binaryPath],
@@ -302,14 +288,6 @@ export class HostNodeAntigravityProvider implements HostNodeProviderInstance {
     }
     if (normalized.posture.postureId !== 'plan') {
       throw new Error('Standalone AntiGravity currently permits only Plan.')
-    }
-    // Offers kept across an unknown probe say nothing about consent, which the
-    // user can withdraw at any time, so read it from its own source first.
-    if (this.validationOffersStale) {
-      const consent = readHostStandaloneAntigravityConsent(this.options.profilePath)
-      if (!consent.accepted || consent.acceptedAt === null) {
-        throw new Error(HOST_STANDALONE_ANTIGRAVITY_CONSENT_DETAIL)
-      }
     }
     const model = this.validationOffers.models.find(
       (entry) => entry.modelId === normalized.modelId && entry.available
@@ -391,28 +369,15 @@ export class HostNodeAntigravityProvider implements HostNodeProviderInstance {
         at: startedAt
       })
       // Persisting the run start above gives the Host an immediate durable
-      // acknowledgement. The account is re-probed before agy can spawn. The
-      // probe reads consent before its `agy models` call, which can take
-      // seconds, so consent and Stop are read again just before the spawn.
+      // acknowledgement. A fresh account and catalogue probe precedes launch.
       const probe = await this.probe(true)
       if (probe.status !== 'ready') throw new Error(probe.detail)
-      // A ready answer makes these the current offers again, so validateThread
-      // skips its kept-offers consent read. Consent is read below instead,
-      // after the last await.
       this.validationOffers = probe.admission.offers
-      this.validationOffersStale = false
       const current = this.options.runPort.getThread(request.threadId)
       if (!current) throw new Error('AntiGravity thread was removed before launch.')
       thread = this.validateThread(current)
       const selectedModel = wireModel(probe.admission, thread.modelId, thread.reasoningId)
-      // Nothing is awaited from here to the spawn. A Stop, a Host shutdown or
-      // a consent withdrawal that landed while the probe waited on agy is
-      // seen here, and agy is not launched.
       if (active.cancelled) throw new Error('AntiGravity run was cancelled before launch.')
-      const launchConsent = readHostStandaloneAntigravityConsent(this.options.profilePath)
-      if (!launchConsent.accepted || launchConsent.acceptedAt === null) {
-        throw new Error(HOST_STANDALONE_ANTIGRAVITY_CONSENT_DETAIL)
-      }
       const handle = this.spawnProcess({
         binaryPath: probe.admission.binaryPath,
         args: buildPlanArgs(
@@ -565,7 +530,6 @@ export function createHostNodeAntigravityProviderFactory(
   }
   return {
     providerId: ANTIGRAVITY_PROVIDER_ID,
-    conditionalAdmission: 'antigravity-live-guarded',
     displayProvider: 'AntiGravity',
     shortCode: 'AGY',
     offers: options.offers,

@@ -4,11 +4,17 @@ import {
   hasAuthenticatedAgyCatalogRow,
   isAuthenticatedAgyRateLimitConnection
 } from './AntigravityCombinedModelCatalog'
-import { isAntigravityOptInEnabled } from '../../shared/retiredProviders'
 import { antigravityAgyStaticModels } from './AntigravityAgyStaticModels'
 import { isAntigravityAcpModelCandidate } from './AntigravityCombinedModeDispatch'
 import { antigravityGeminiApiStaticModels } from './AntigravityGeminiApiStaticModels'
 import { AGY_CACHED_AUTH_EVIDENCE_TTL_MS } from './AntigravityAgyDiscoveryProvenance'
+
+vi.mock('./AntigravityModelDiscovery', () => ({
+  discoverAuthenticatedAgyModels: async () => []
+}))
+vi.mock('./AntigravityCli', () => ({
+  resolveAgyCliBinary: async () => ({ binaryPath: null, source: 'missing' })
+}))
 
 const NOW_MS = Date.parse('2026-07-30T00:00:00.000Z')
 
@@ -308,8 +314,8 @@ describe('discoverAuthenticatedAntigravityCombinedModels', () => {
     expect(discoverGeminiApi).not.toHaveBeenCalled()
   })
 
-  it('admits the Gemini API-key lane alone without AntiGravity opt-in', async () => {
-    const discoverAgy = vi.fn()
+  it('offers the Gemini API-key lane when the CLI returns no models', async () => {
+    const discoverAgy = vi.fn(async () => [])
     const discoverGeminiApi = vi.fn(async () => ({
       status: 'ok' as const,
       models: [{ id: 'gemini-api:gemini-solo' as `gemini-api:${string}`, modelId: 'gemini-solo' }]
@@ -327,32 +333,33 @@ describe('discoverAuthenticatedAntigravityCombinedModels', () => {
       { id: 'gemini-api:gemini-solo', label: 'Solo' },
       ARGON_API_ROW
     ])
-    expect(discoverAgy).not.toHaveBeenCalled()
+    expect(discoverAgy).toHaveBeenCalledOnce()
     expect(discoverGeminiApi).toHaveBeenCalledOnce()
-    expect(isAntigravityOptInEnabled({})).toBe(false)
   })
 
-  it('keeps the AGY lane opt-in gated even when a Gemini API key is also configured', async () => {
+  it('offers official AGY and API models together with no legacy opt-in', async () => {
     const discoverAgy = vi.fn(async () => [{ id: 'agy-gated', label: 'AGY Gated' }])
     const discoverGeminiApi = vi.fn(async () => ({
       status: 'ok' as const,
       models: [{ id: 'gemini-api:gemini-both' as `gemini-api:${string}`, modelId: 'gemini-both' }]
     }))
-    // No opt-in, key configured: only the API lane is admitted.
+    // Each transport contributes its own rows.
     await expect(
       discoverAuthenticatedAntigravityCombinedModels(
         { antigravityEnabled: false, antigravityOptInAcceptedAt: undefined },
         { discoverAgy, discoverGeminiApi, getSecretStore: () => store }
       )
     ).resolves.toEqual([
+      { id: 'agy-gated', label: 'AGY Gated' },
+      ...ARGON_AGY_ROWS,
       { id: 'gemini-api:gemini-both', label: 'Both' },
       ARGON_API_ROW
     ])
-    expect(discoverAgy).not.toHaveBeenCalled()
+    expect(discoverAgy).toHaveBeenCalledOnce()
   })
 
-  it('fails closed before either lane when neither AntiGravity opt-in nor a configured API key is present', async () => {
-    const discoverAgy = vi.fn()
+  it('offers no models when the CLI finds none and no API key is configured', async () => {
+    const discoverAgy = vi.fn(async () => [])
     const discoverGeminiApi = vi.fn()
     await expect(
       discoverAuthenticatedAntigravityCombinedModels(
@@ -364,13 +371,12 @@ describe('discoverAuthenticatedAntigravityCombinedModels', () => {
         }
       )
     ).resolves.toEqual([])
-    expect(discoverAgy).not.toHaveBeenCalled()
+    expect(discoverAgy).toHaveBeenCalledOnce()
     expect(discoverGeminiApi).not.toHaveBeenCalled()
-    expect(isAntigravityOptInEnabled({})).toBe(false)
   })
 
   it('fails closed on null/undefined settings regardless of a configured API key', async () => {
-    const discoverAgy = vi.fn()
+    const discoverAgy = vi.fn(async () => [])
     const discoverGeminiApi = vi.fn()
     await expect(
       discoverAuthenticatedAntigravityCombinedModels(null, {
@@ -595,26 +601,12 @@ describe('official-ACP transport switch (antigravityUseAcp)', () => {
     }
   })
 
-  it('never admits a row on the switch alone — consent still governs', async () => {
-    const discoverAgy = vi.fn(twoAgyRows)
-    // Switch on, opt-in absent, no API key: nothing is offered and the agy
-    // lane is never even probed.
-    await expect(
-      discoverAuthenticatedAntigravityCombinedModels(
-        { antigravityUseAcp: true },
-        { discoverAgy, getSecretStore: () => null }
-      )
-    ).resolves.toEqual([])
-    expect(discoverAgy).not.toHaveBeenCalled()
-
-    // Switch on, opt-in absent, key configured: only the API lane, and no row
-    // carries the ACP namespace.
-    const apiOnly = await discoverAuthenticatedAntigravityCombinedModels(
-      { antigravityUseAcp: true },
-      { discoverAgy, discoverGeminiApi: oneApiRow, getSecretStore: () => store }
-    )
-    expect(apiOnly).toEqual([{ id: 'gemini-api:gemini-one', label: 'One' }, ARGON_API_ROW])
-    expect(discoverAgy).not.toHaveBeenCalled()
+  it('offers no models when the ACP switch is set and the official account has no models', async () => {
+    const discoverAgy = vi.fn(async () => [])
+    await expect(discoverAuthenticatedAntigravityCombinedModels(
+      { antigravityUseAcp: true }, { discoverAgy, getSecretStore: () => null }
+    )).resolves.toEqual([])
+    expect(discoverAgy).toHaveBeenCalledOnce()
   })
 
   it('namespaces the static floor consistently on the discovery-timeout path', async () => {

@@ -13,10 +13,6 @@
  * left undone.
  */
 import { describe, expect, it } from 'vitest'
-import {
-  ANTIGRAVITY_OPT_IN_REQUIRED_MESSAGE,
-  antigravityLaunchConsentRefusal
-} from './antigravity/AntigravityProviderRuntime'
 import { liftMainFunctions } from './mainFunctionHarness.testutil'
 import { MainSourceProbe } from './mainSourceProbe.testutil'
 import { createProviderTransportCloseOperation } from './run/ProviderOperationRegistry'
@@ -189,13 +185,13 @@ describe('the CLI runner launch refusal', () => {
 
   it('a refusal settles like every other pre-spawn failure: sentence, setupRequired, exit, closed transport, released guard', async () => {
     const { world, send, refusalProjection } = runnerWorld()
-    const withdrawn = { antigravityEnabled: false, antigravityOptInAcceptedAt: null }
+    const refusal = 'The launch was refused by a provider-specific check.'
 
-    const outcome = await send(() => antigravityLaunchConsentRefusal(withdrawn as never))
+    const outcome = await send(() => refusal)
 
     expect(world.spawns).toEqual([])
     expect(refusalProjection()).toEqual([
-      { kind: 'error', value: ANTIGRAVITY_OPT_IN_REQUIRED_MESSAGE },
+      { kind: 'error', value: refusal },
       { kind: 'line', type: 'result', status: 'failed', setupRequired: true },
       { kind: 'exit', value: 1 }
     ])

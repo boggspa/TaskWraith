@@ -318,11 +318,8 @@ export type ComposerStyle =
 // provider-specific gates own conditional admission. Cursor is live-selectable;
 // its contained managed launch is governed at runtime rather than by a static
 // executable-fingerprint gate.
-// `antigravity` is a DISTINCT opt-in provider id (never a Gemini revival). It is
-// always a known/decode id, but offer/run eligibility is gated by
-// isAntigravityOptInEnabled(settings) — it is deliberately NOT in
-// LIVE_SELECTABLE_PROVIDER_IDS. Dynamically admitted offer/reporting surfaces
-// may include it only after the authoritative consent/credential wall succeeds.
+// AntiGravity is live-selectable. Its official runtime or the separate API route
+// resolves the selected model and credentials at launch.
 // `pi` is the Pi coding agent seat: BYOK env-key upstreams only, model surface
 // scoped by src/main/pi/PiModelPolicy (never a second door to first-party
 // hosted models). It IS live-selectable and remains visible before setup; with
@@ -2756,13 +2753,9 @@ export interface AppSettings {
    * (renderer-writable), sanitized on write.
    */
   ensembleModelIngestChars?: Record<string, number>
-  /** Opt-in AntiGravity provider (distinct from RETIRED Gemini; never a revival).
-   * DISABLED by default. Becomes offer/run eligible only when this is true AND
-   * `antigravityOptInAcceptedAt` is set — see `isAntigravityOptInEnabled`. */
+  /** Legacy AntiGravity opt-in flag kept for settings compatibility. */
   antigravityEnabled?: boolean
-  /** Epoch-ms timestamp the user explicitly accepted the AntiGravity
-   * account/ToS/ban-risk warning. null/absent = no consent recorded. This is a
-   * record of informed opt-in only, NOT a claim of ToS approval or ban-safety. */
+  /** Preserved for verification of previously signed AGY schedule evidence. */
   antigravityOptInAcceptedAt?: number | null
   /** Epoch-ms timestamp for the separate Gemini API disclosure acknowledgement. */
   antigravityGeminiApiDisclosureAcceptedAt?: number | null

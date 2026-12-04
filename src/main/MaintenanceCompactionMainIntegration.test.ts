@@ -113,10 +113,8 @@ describe('main maintenance compaction history-deletion integration', () => {
     expect(nativeLaneStart).toBeGreaterThanOrEqual(0)
     expect(nativeLaneEnd).toBeGreaterThan(nativeLaneStart)
     const nativeLane = lane.slice(nativeLaneStart, nativeLaneEnd)
-    expect(nativeLane).toContain('isAntigravityOptInEnabled(AppStore.getSettings())')
-    expect(nativeLane.indexOf('isAntigravityOptInEnabled(')).toBeLessThan(
-      nativeLane.indexOf('await resolveAgyCliBinary()')
-    )
+    expect(nativeLane).toContain('await resolveAgyCliBinary()')
+    expect(nativeLane).not.toContain('antigravityOptIn')
     const beginAt = lane.indexOf('maintenanceCompactionRegistry.beginNativeActivity(')
     const summarizeAt = lane.indexOf('await runAntigravityAgySeatSummary({')
     const endAt = lane.indexOf('maintenanceCompactionRegistry.endNativeActivity(')

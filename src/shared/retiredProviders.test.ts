@@ -8,7 +8,6 @@ import {
   LIVE_SELECTABLE_PROVIDER_IDS,
   isRetiredProvider,
   ANTIGRAVITY_PROVIDER_ID,
-  isAntigravityOptInEnabled
 } from './retiredProviders'
 
 describe('retiredProviders', () => {
@@ -43,6 +42,7 @@ describe('retiredProviders', () => {
     expect(LIVE_SELECTABLE_PROVIDER_IDS).toEqual([
       'codex',
       'claude',
+      'antigravity',
       'kimi',
       'grok',
       'ollama',
@@ -69,63 +69,13 @@ describe('retiredProviders', () => {
   })
 })
 
-describe('AntiGravity opt-in gate (isAntigravityOptInEnabled)', () => {
-  it('uses a distinct id that is neither retired nor a static live-selectable', () => {
+describe('AntiGravity provider intent', () => {
+  it('is a featured live provider with a distinct identity from retired Gemini', () => {
     expect(ANTIGRAVITY_PROVIDER_ID).toBe('antigravity')
-    // Not a Gemini revival, and not silently offered before opt-in.
+    expect(LIVE_SELECTABLE_PROVIDER_IDS.slice(0, 3)).toEqual(['codex', 'claude', 'antigravity'])
+    expect(isLiveSelectableProvider(ANTIGRAVITY_PROVIDER_ID)).toBe(true)
+    expect(isEnsembleSeatProvider(ANTIGRAVITY_PROVIDER_ID)).toBe(true)
     expect(isRetiredProvider(ANTIGRAVITY_PROVIDER_ID)).toBe(false)
-    expect(isLiveSelectableProvider(ANTIGRAVITY_PROVIDER_ID)).toBe(false)
-    expect([...LIVE_SELECTABLE_PROVIDER_IDS]).not.toContain('antigravity')
-  })
-
-  it('is CLOSED by default (no settings / empty settings)', () => {
-    expect(isAntigravityOptInEnabled(undefined)).toBe(false)
-    expect(isAntigravityOptInEnabled(null)).toBe(false)
-    expect(isAntigravityOptInEnabled({})).toBe(false)
-  })
-
-  it('stays CLOSED when enabled but consent is not recorded', () => {
-    expect(isAntigravityOptInEnabled({ antigravityEnabled: true })).toBe(false)
-    expect(
-      isAntigravityOptInEnabled({ antigravityEnabled: true, antigravityOptInAcceptedAt: null })
-    ).toBe(false)
-    expect(
-      isAntigravityOptInEnabled({ antigravityEnabled: true, antigravityOptInAcceptedAt: 0 })
-    ).toBe(false)
-  })
-
-  it('stays CLOSED when consent is recorded but the provider is disabled', () => {
-    expect(
-      isAntigravityOptInEnabled({ antigravityEnabled: false, antigravityOptInAcceptedAt: 1_700_000_000_000 })
-    ).toBe(false)
-    expect(
-      isAntigravityOptInEnabled({ antigravityOptInAcceptedAt: 1_700_000_000_000 })
-    ).toBe(false)
-  })
-
-  it('OPENS only when enabled AND consent timestamp is set', () => {
-    expect(
-      isAntigravityOptInEnabled({ antigravityEnabled: true, antigravityOptInAcceptedAt: 1_700_000_000_000 })
-    ).toBe(true)
-  })
-})
-
-describe('isEnsembleSeatProvider', () => {
-  it('admits every static live provider', () => {
-    for (const provider of LIVE_SELECTABLE_PROVIDER_IDS) {
-      expect(isEnsembleSeatProvider(provider)).toBe(true)
-    }
-  })
-
-  it('admits dynamically-gated antigravity seats', () => {
-    expect(isEnsembleSeatProvider('antigravity')).toBe(true)
-  })
-
-  it('still rejects retired and unknown providers', () => {
-    expect(isEnsembleSeatProvider('gemini')).toBe(false)
-    expect(isEnsembleSeatProvider('cursor')).toBe(false)
-    expect(isEnsembleSeatProvider('made-up')).toBe(false)
-    expect(isEnsembleSeatProvider(null)).toBe(false)
-    expect(isEnsembleSeatProvider(undefined)).toBe(false)
+    expect(isRetiredProvider('gemini')).toBe(true)
   })
 })

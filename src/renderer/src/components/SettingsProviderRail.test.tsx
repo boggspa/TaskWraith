@@ -37,11 +37,12 @@ function tabOrder(html: string): string[] {
 }
 
 describe('SETTINGS_PROVIDER_RAIL_ORDER', () => {
-  it('lists subscription sign-ins, then API/local providers, then AntiGravity last — never Gemini', () => {
+  it('lists subscription sign-ins, with AntiGravity third, then API/local providers — never Gemini', () => {
     const ids = SETTINGS_PROVIDER_RAIL_ORDER.map((entry) => entry.id)
     expect(ids).toEqual([
       'codex',
       'claude',
+      'antigravity',
       'kimi',
       'grok',
       'muse',
@@ -49,15 +50,13 @@ describe('SETTINGS_PROVIDER_RAIL_ORDER', () => {
       'ollama',
       'pi',
       'mistral',
-      'api-usage',
-      'antigravity'
+      'api-usage'
     ])
     expect(ids).not.toContain('gemini')
-    expect(ids.indexOf('ollama')).toBeLessThan(ids.indexOf('antigravity'))
-    expect(ids[ids.length - 1]).toBe('antigravity')
+    expect(ids[2]).toBe('antigravity')
     const groups = SETTINGS_PROVIDER_RAIL_ORDER.map((entry) => entry.group)
     // Groups are contiguous, in Provider Hub order.
-    expect([...new Set(groups)]).toEqual(['subscription', 'api', 'conditional'])
+    expect([...new Set(groups)]).toEqual(['subscription', 'api'])
   })
 })
 
@@ -105,32 +104,32 @@ describe('SettingsProviderRail', () => {
     expect(codex).toContain('tabindex="-1"')
     expect(html.match(/aria-selected="true"/g)).toHaveLength(1)
 
-    // Pi is the eighth tab (index 7) and sits past one group divider.
-    expect(html).toContain('--settings-provider-rail-active-index:7')
+    // Pi is the ninth tab (index 8) and sits past one group divider.
+    expect(html).toContain('--settings-provider-rail-active-index:8')
     expect(html).toContain('--settings-provider-rail-active-dividers:1')
     expect(html).toContain(
       '--settings-provider-rail-indicator-accent:var(--provider-pi-color, var(--accent))'
     )
     // A tab that OPENS a group sits below its own divider, so that divider
-    // counts for it too: ollama (first API tab) → 1, antigravity → 2.
+    // counts for it too: Ollama (first API tab) sits below the only divider.
     const ollama = renderToStaticMarkup(
       <SettingsProviderRail entries={makeEntries()} selectedId="ollama" onSelect={() => {}} />
     )
-    expect(ollama).toContain('--settings-provider-rail-active-index:6')
+    expect(ollama).toContain('--settings-provider-rail-active-index:7')
     expect(ollama).toContain('--settings-provider-rail-active-dividers:1')
     const antigravity = renderToStaticMarkup(
       <SettingsProviderRail entries={makeEntries()} selectedId="antigravity" onSelect={() => {}} />
     )
-    expect(antigravity).toContain('--settings-provider-rail-active-index:10')
-    expect(antigravity).toContain('--settings-provider-rail-active-dividers:2')
+    expect(antigravity).toContain('--settings-provider-rail-active-index:2')
+    expect(antigravity).toContain('--settings-provider-rail-active-dividers:0')
     const codexRail = renderToStaticMarkup(
       <SettingsProviderRail entries={makeEntries()} selectedId="codex" onSelect={() => {}} />
     )
     expect(codexRail).toContain('--settings-provider-rail-active-dividers:0')
-    // Two group boundaries → two dividers.
-    expect(html.match(/settings-provider-rail-divider/g)).toHaveLength(2)
+    // Two groups share one divider.
+    expect(html.match(/settings-provider-rail-divider/g)).toHaveLength(1)
     expect(html).toContain('data-rail-group="api"')
-    expect(html).toContain('data-rail-group="conditional"')
+    expect(html).not.toContain('data-rail-group="conditional"')
   })
 
   it('maps the dot variant like the auth card: out-of-usage is amber, Grok partial reads ready', () => {

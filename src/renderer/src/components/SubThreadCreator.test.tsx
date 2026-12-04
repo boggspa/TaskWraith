@@ -58,16 +58,16 @@ describe('SubThreadCreator provider picker', () => {
   it('does not offer retired providers', () => {
     const html = renderCreator()
     expect(html).not.toContain('value="gemini"')
-    expect(html).not.toContain('Gemini')
+    expect(html).not.toContain('value="cursor"')
   })
 
-  it('keeps conditional AntiGravity behind the configured-provider snapshot', () => {
+  it('offers AntiGravity before discovery', () => {
     const html = renderCreator()
-    expect(html).not.toContain('value="antigravity"')
-    expect(html).not.toContain('AntiGravity')
+    expect(html).toContain('value="antigravity"')
+    expect(html).toContain('AntiGravity')
   })
 
-  it('offers AntiGravity only when the configured-provider snapshot admits it', () => {
+  it('keeps AntiGravity available when the catalogue arrives', () => {
     configuredSnapshot.providerIds = ['gemini', 'antigravity']
     const html = renderCreator()
     expect(html).toContain('value="antigravity"')

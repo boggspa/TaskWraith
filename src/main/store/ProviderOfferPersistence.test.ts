@@ -28,9 +28,9 @@ describe('coerceProviderForPersistence', () => {
     ).toBe('antigravity')
   })
 
-  it('fails closed for walled AntiGravity and retired providers', () => {
+  it('keeps AntiGravity while normalizing retired providers', () => {
     const keyProbe = vi.fn(() => false)
-    expect(coerceProviderForPersistence('antigravity', walled, keyProbe)).toBe('claude')
+    expect(coerceProviderForPersistence('antigravity', walled, keyProbe)).toBe('antigravity')
     expect(coerceProviderForPersistence('gemini', walled, keyProbe)).toBe('claude')
     expect(coerceProviderForPersistence('cursor', walled, keyProbe)).toBe('claude')
   })

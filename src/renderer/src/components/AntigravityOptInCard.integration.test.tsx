@@ -281,8 +281,6 @@ describe('AntigravityOptInCard successful mutation integration', () => {
       const identity = useAntigravityGeminiApiSecretRefreshIdentity()
       renderedSnapshot = useConfiguredProviderSnapshot(identity)
       return createElement(AntigravityOptInCard, {
-        enabled: false,
-        acceptedAt: null,
         geminiApiDisclosureAcceptedAt: 2,
         onChange: () => undefined
       })
@@ -347,7 +345,7 @@ describe('AntigravityOptInCard successful mutation integration', () => {
 })
 
 describe('AntigravityOptInCard header/status lane awareness', () => {
-  it('reflects a configured Gemini API key neutrally, with no AGY risk framing, even without AGY consent', async () => {
+  it('reflects a configured Gemini API key neutrally, with no AGY risk framing, before CLI setup', async () => {
     const { document, container } = installDom()
     document.body.appendChild(container)
     const api = {
@@ -366,8 +364,6 @@ describe('AntigravityOptInCard header/status lane awareness', () => {
       mountedRoot = createRoot(container as unknown as Element)
       mountedRoot.render(
         createElement(AntigravityOptInCard, {
-          enabled: false,
-          acceptedAt: null,
           onChange: () => undefined
         })
       )
@@ -376,18 +372,16 @@ describe('AntigravityOptInCard header/status lane awareness', () => {
 
     const badge = container.querySelector('[data-testid="antigravity-card-badge"]')
     const status = container.querySelector('[data-testid="antigravity-card-status"]')
-    expect(badge?.textContent).toBe('BYO key')
+    expect(badge?.textContent).toBe('API key configured')
     expect(status?.textContent).toBe('Gemini API key configured')
 
     const text = container.textContent
-    // The AGY/CLI ban-risk consent lane itself remains fully intact and explicitly scoped,
-    // even though the card-level header/status no longer describe it as disabled/experimental.
     expect(text).toContain('Official')
-    expect(text).toContain('ban-risk; requires explicit consent')
-    expect(text).toContain('Accept risk and enable')
+    expect(text).toContain('Open Terminal to sign in')
+    expect(text).not.toContain('Accept risk and enable')
   })
 
-  it('keeps the AGY-only default state exactly as before when no Gemini API key is configured', async () => {
+  it('offers official CLI setup when no Gemini API key is configured', async () => {
     const { document, container } = installDom()
     document.body.appendChild(container)
     const api = {
@@ -406,8 +400,6 @@ describe('AntigravityOptInCard header/status lane awareness', () => {
       mountedRoot = createRoot(container as unknown as Element)
       mountedRoot.render(
         createElement(AntigravityOptInCard, {
-          enabled: false,
-          acceptedAt: null,
           onChange: () => undefined
         })
       )
@@ -416,8 +408,8 @@ describe('AntigravityOptInCard header/status lane awareness', () => {
 
     const badge = container.querySelector('[data-testid="antigravity-card-badge"]')
     const status = container.querySelector('[data-testid="antigravity-card-status"]')
-    expect(badge?.textContent).toBe('Experimental')
-    expect(status?.textContent).toBe('Disabled — explicit consent required')
+    expect(badge?.textContent).toBe('Official runtime')
+    expect(status?.textContent).toBe('Set up the official CLI or a Gemini API key')
   })
 })
 
@@ -447,8 +439,6 @@ describe('AntigravityOptInCard Gemini API discovery outcome line', () => {
       mountedRoot = createRoot(container as unknown as Element)
       mountedRoot.render(
         createElement(AntigravityOptInCard, {
-          enabled: false,
-          acceptedAt: null,
           geminiApiDisclosureAcceptedAt: 2,
           onChange: () => undefined
         })

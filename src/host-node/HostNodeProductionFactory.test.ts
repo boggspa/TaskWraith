@@ -217,7 +217,7 @@ it('keeps Full Access capability off without an exact copied bootstrap secret', 
   expect(defaultOff.phase).toBe('idle')
 })
 
-it('composes all static live providers plus guarded AntiGravity on a cold profile', async () => {
+it('composes all live providers on a cold profile', async () => {
   const parent = realpathSync(mkdtempSync(join(tmpdir(), 'host-node-factory-nine-')))
   paths.push(parent)
   const profile = join(parent, 'cold-profile')
@@ -260,9 +260,9 @@ it('composes all static live providers plus guarded AntiGravity on a cold profil
   expect(ids).toContain('antigravity')
   expect(hostStandaloneAntigravityStatus()).toMatchObject({
     providerId: 'antigravity',
-    kind: 'conditional',
+    kind: 'live',
     standaloneHost: 'composed',
-    run: 'conditional'
+    run: 'available'
   })
   // Missing binaries are unavailable, never omitted.
   for (const status of statuses) {
@@ -272,7 +272,7 @@ it('composes all static live providers plus guarded AntiGravity on a cold profil
   await server.stop()
 })
 
-it('admits AntiGravity only from existing consent plus a live nonempty agy models proof', async () => {
+it('admits an AntiGravity run after the official model discovery succeeds', async () => {
   if (process.platform === 'win32') return
   const parent = realpathSync(mkdtempSync(join(tmpdir(), 'host-node-factory-agy-')))
   paths.push(parent)
@@ -597,7 +597,7 @@ it('serves an authenticated cold-profile setup/history workflow and cleans owned
       ? threadReceipt.resultRef.threadId
       : ''
   const statuses = await client.getProviderStatuses()
-  expect(statuses[0]?.providerId).toBe('muse')
+  expect(statuses.slice(0, 3).map((status) => status.providerId)).toEqual(['codex', 'claude', 'antigravity'])
   const offers = await client.getProviderOffers('muse')
   const configured = await client.submitCommand(
     make(

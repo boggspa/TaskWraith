@@ -291,71 +291,8 @@ describe('AntiGravity S3 runtime integration', () => {
   // and the transcript monitor. The user can withdraw consent during any of
   // those waits, so the read that decides is the one the CLI runner makes just
   // before the spawn.
-  it('reads live consent immediately before the agy spawn, after every setup wait', () => {
-    const agy = probe.fn('runAntigravityAgyProvider')
-    const run = probe.callsTo(agy, 'runCliProviderProcess')
-    expect(run).toHaveLength(1)
-    expect(probe.propText(run[0], 5, 'launchRefusal')).toBe(
-      '() => antigravityLaunchConsentRefusal(AppStore.getSettings())'
-    )
-
-    const runner = probe.fn('runCliProviderProcess')
-    if (!ts.isBlock(runner)) throw new Error('runCliProviderProcess has no block body')
-    const statements = [...runner.statements]
-    const containsAwait = (node: ts.Node): boolean => {
-      if (ts.isAwaitExpression(node)) return true
-      return ts.forEachChild(node, containsAwait) ?? false
-    }
-
-    // In order: the launch fence (Stop, setup abort, history, persistence),
-    // the provider's refusal read inside a try whose catch turns a throw into a
-    // refusal, the refusal branch, then the try that spawns.
-    const readAt = statements.findIndex(
-      (statement) =>
-        ts.isTryStatement(statement) &&
-        probe.callsTo(statement.tryBlock, 'launchRefusal').length === 1
-    )
-    expect(readAt).toBeGreaterThan(1)
-    const read = statements[readAt]
-    if (!ts.isTryStatement(read) || !read.catchClause) throw new Error('the read has no catch')
-    expect(probe.assignmentsTo(read.catchClause.block, 'launchRefusal')).toHaveLength(1)
-    const declaration = statements[readAt - 1]
-    expect(
-      ts.isVariableStatement(declaration) &&
-        declaration.declarationList.declarations.map((entry) => probe.text(entry.name))
-    ).toEqual(['launchRefusal'])
-    const fence = statements[readAt - 2]
-    expect(ts.isIfStatement(fence) && probe.text(fence.expression).replace(/\s+/g, ' ')).toBe(
-      '!providerTransportLaunchAuthorized(provider, payload, route)'
-    )
-
-    const refusal = statements[readAt + 1]
-    if (!ts.isIfStatement(refusal)) throw new Error('no refusal branch after the read')
-    expect(probe.text(refusal.expression)).toBe('launchRefusal')
-    expect(probe.callsTo(refusal.thenStatement, 'settleVisibleProviderSetupFailure')).toHaveLength(
-      1
-    )
-    const refusalBody = refusal.thenStatement
-    expect(ts.isBlock(refusalBody) && ts.isReturnStatement(refusalBody.statements.at(-1)!)).toBe(
-      true
-    )
-
-    const launch = statements[readAt + 2]
-    if (!ts.isTryStatement(launch))
-      throw new Error('the refusal branch is not followed by the launch')
-    const spawnAt = launch.tryBlock.statements.findIndex((statement) =>
-      probe.callsTo(statement, 'spawn').some((call) => probe.argText(call, 0) === 'command')
-    )
-    expect(spawnAt).toBeGreaterThan(-1)
-    // Nothing between the read and the spawn may wait.
-    expect(launch.tryBlock.statements.slice(0, spawnAt + 1).some(containsAwait)).toBe(false)
-  })
-
-  // The official ACP lane reads consent on entry and then waits: on the binary
-  // resolve (up to 60 s of download and 120 s of extraction) and, for a
-  // broker-attached seat, the broker start. The run can be stopped or consent
-  // withdrawn meanwhile, so the decision that counts is the one after the last
-  // wait. index.antigravityAcpLaunchFence.test.ts runs the lane around each wait.
+  // The official ACP lane may wait on the binary
+  // or broker. Stop and permission admission are checked after the last wait.
   it('fences the official ACP launch after its last await, with nothing awaited before runTurn', () => {
     const lane = probe.fn('runAntigravityOfficialAcpProvider')
     if (!ts.isBlock(lane)) throw new Error('runAntigravityOfficialAcpProvider has no block body')
@@ -386,12 +323,6 @@ describe('AntiGravity S3 runtime integration', () => {
     )
     expect(fenceAt).toBeGreaterThan(0)
     expect(returnsAfter(statements[fenceAt], 'settleDeniedProviderTransportLaunch')).toBe(true)
-    // The live read right behind it: a fresh settings read, never a snapshot.
-    expect(conditionOf(statements[fenceAt + 1])).toBe(
-      '!isAntigravityOptInEnabled(AppStore.getSettings())'
-    )
-    expect(returnsAfter(statements[fenceAt + 1], 'failVisible')).toBe(true)
-
     // The waits come before the fence, and nothing between it and the spawn
     // inside runTurn may wait.
     expect(statements.slice(0, fenceAt).some(containsAwait)).toBe(true)

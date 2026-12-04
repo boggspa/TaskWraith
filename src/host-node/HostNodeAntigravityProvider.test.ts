@@ -20,7 +20,6 @@ import {
   type HostNodeAntigravitySpawnHandle,
   type HostNodeAntigravitySpawnInput
 } from './HostNodeAntigravityProvider'
-import { captureHostStandaloneAgyModels } from './HostNodeAgyPtyCapture'
 import type { HostNodeProviderResourcePort } from './HostNodeProviderResources'
 import type { HostNodeProviderTerminalLauncher } from './HostNodeTerminalLauncher'
 
@@ -43,16 +42,6 @@ function profile(consented = true): string {
     { mode: 0o600 }
   )
   return path
-}
-
-const CONSENT_DETAIL = 'Accept the AntiGravity account/ToS ban-risk disclosure in TaskWraith first.'
-
-function withdrawConsent(profilePath: string): void {
-  writeFileSync(
-    join(profilePath, 'settings.json'),
-    JSON.stringify({ antigravityEnabled: false, antigravityOptInAcceptedAt: null }),
-    { mode: 0o600 }
-  )
 }
 
 const MODELS = [
@@ -174,13 +163,15 @@ function instance(
 }
 
 describe('HostNodeAntigravityProvider admission and auth', () => {
-  it('stays unavailable and performs no probe before consent', async () => {
+  it('discovers authenticated models with no legacy opt-in', async () => {
     const captureModels = capture()
     const provider = instance({ profilePath: profile(false), captureModels })
-    await expect(provider.getOffers()).resolves.toMatchObject({ models: [] })
-    await expect(provider.getStatus()).resolves.toMatchObject({ status: 'auth_required' })
-    await expect(provider.getAuthStatus()).resolves.toMatchObject({ state: 'unauthenticated' })
-    expect(captureModels).not.toHaveBeenCalled()
+    await expect(provider.getOffers()).resolves.toMatchObject({
+      models: [expect.objectContaining({ modelId: 'gemini-3.7-flash-high' })]
+    })
+    await expect(provider.getStatus()).resolves.toMatchObject({ status: 'ready' })
+    await expect(provider.getAuthStatus()).resolves.toMatchObject({ state: 'authenticated' })
+    expect(captureModels).toHaveBeenCalledOnce()
   })
 
   it('projects live authenticated offers and auth only after a nonempty probe', async () => {
@@ -224,26 +215,6 @@ describe('HostNodeAntigravityProvider admission and auth', () => {
 
 describe('HostNodeAntigravityProvider run path', () => {
   beforeEach(() => vi.clearAllMocks())
-
-  it('revalidates consent immediately before spawn', async () => {
-    const profilePath = profile()
-    const spawn = vi.fn()
-    const runPort = new RunPort()
-    const captureModels = capture()
-    const provider = instance({ profilePath, runPort, captureModels, spawn })
-    await provider.getOffers()
-    // The run's forced re-probe reads consent before it calls `agy models`.
-    // Consent is withdrawn during that call, and agy then answers.
-    captureModels.mockImplementationOnce(async () => {
-      withdrawConsent(profilePath)
-      return { stdout: JSON.stringify({ models: MODELS }), stderr: '', code: 0 }
-    })
-    await expect(
-      provider.run({ runId: 'run-1', threadId: 'thread-1', prompt: 'inspect', target: TARGET })
-    ).resolves.toMatchObject({ status: 'failed' })
-    expect(runPort.finish?.warningSummaries).toEqual([CONSENT_DETAIL])
-    expect(spawn).not.toHaveBeenCalled()
-  })
 
   it('refuses Ask because the standalone agy transport cannot resume permission prompts', async () => {
     const spawn = vi.fn()
@@ -435,7 +406,7 @@ describe('HostNodeAntigravityProvider run path', () => {
 })
 
 describe('createHostNodeAntigravityProviderFactory', () => {
-  it('marks only the guarded conditional provider path', () => {
+  it('uses the canonical live provider identity', () => {
     const factory = createHostNodeAntigravityProviderFactory({
       profilePath: profile(),
       offers: hostStandaloneAntigravityOffers([]),
@@ -443,8 +414,7 @@ describe('createHostNodeAntigravityProviderFactory', () => {
       captureModels: capture()
     })
     expect(factory).toMatchObject({
-      providerId: 'antigravity',
-      conditionalAdmission: 'antigravity-live-guarded'
+      providerId: 'antigravity'
     })
   })
 })
@@ -604,30 +574,6 @@ describe('HostNodeAntigravityProvider after a probe that could not read agy', ()
     expect(spawn).not.toHaveBeenCalled()
   })
 
-  it('fails the run with the consent reason when consent is withdrawn with no refresh in between', async () => {
-    const { profilePath, runPort, spawn, refresh, send } = harness()
-    await refresh()
-    withdrawConsent(profilePath)
-
-    await expect(send()).resolves.toMatchObject({ status: 'failed' })
-    expect(runPort.finish?.warningSummaries).toEqual([CONSENT_DETAIL])
-    expect(spawn).not.toHaveBeenCalled()
-  })
-
-  it('reads consent from its own source before admitting against offers an unknown probe kept', async () => {
-    const { profilePath, state, runPort, spawn, refresh, send } = harness()
-    await refresh()
-    state.probe = 'times-out'
-    await refresh()
-    withdrawConsent(profilePath)
-    state.probe = 'answers'
-
-    await expect(send()).rejects.toThrow(CONSENT_DETAIL)
-    expect(runPort.begins).toEqual([])
-    expect(runPort.transcripts).toEqual([])
-    expect(spawn).not.toHaveBeenCalled()
-  })
-
   it('stays fail-closed when no probe has ever got an answer', async () => {
     const { state, runPort, spawn, refresh, send } = harness()
     state.probe = 'times-out'
@@ -640,7 +586,6 @@ describe('HostNodeAntigravityProvider after a probe that could not read agy', ()
   })
 
   it.each([
-    ['consent is withdrawn', (h: ReturnType<typeof harness>) => withdrawConsent(h.profilePath)],
     [
       'the agy CLI is missing',
       (h: ReturnType<typeof harness>) => {
@@ -691,24 +636,6 @@ describe('HostNodeAntigravityProvider after a probe that could not read agy', ()
     expect(spawn).not.toHaveBeenCalled()
   })
 
-  // A run's forced re-probe that answers puts sends back on the ordinary path:
-  // a later withdrawal is reported on the next run by its own forced re-probe,
-  // as after a ready refresh, rather than refused against kept offers.
-  it('treats the offers as current again once a forced re-probe answers', async () => {
-    const { profilePath, state, runPort, spawn, refresh, send } = harness()
-    await refresh()
-    state.probe = 'times-out'
-    await refresh()
-    state.probe = 'answers'
-    await expect(send('run-1')).resolves.toMatchObject({ status: 'completed' })
-    withdrawConsent(profilePath)
-
-    await expect(send('run-2')).resolves.toMatchObject({ status: 'failed' })
-    expect(runPort.begins).toHaveLength(2)
-    expect(runPort.finish?.warningSummaries).toEqual([CONSENT_DETAIL])
-    expect(spawn).toHaveBeenCalledTimes(1)
-  })
-
   it('offers the agy sign-in flow while agy cannot be read', async () => {
     const { state, provider, refresh } = harness()
     await refresh()
@@ -721,97 +648,7 @@ describe('HostNodeAntigravityProvider after a probe that could not read agy', ()
   })
 })
 
-/** A node-pty terminal whose agy answers `models` with MODELS and exits 0. */
-function answeringTerminal() {
-  const data: Array<(chunk: string) => void> = []
-  const exits: Array<(event: { exitCode: number }) => void> = []
-  setImmediate(() => {
-    data.forEach((listener) => listener(JSON.stringify({ models: MODELS })))
-    exits.forEach((listener) => listener({ exitCode: 0 }))
-  })
-  return {
-    onData: (listener: (chunk: string) => void) => {
-      data.push(listener)
-    },
-    onExit: (listener: (event: { exitCode: number }) => void) => {
-      exits.push(listener)
-    },
-    kill: () => undefined
-  }
-}
-
-/**
- * A provider on the production `agy models` capture, with node-pty replaced by
- * `ptySpawn`. `withdrawWhileLoading` withdraws consent while node-pty loads.
- */
-function realCaptureProvider() {
-  const profilePath = profile()
-  const runPort = new RunPort()
-  const ptySpawn = vi.fn(() => answeringTerminal())
-  const spawn = vi.fn()
-  const state = { withdrawWhileLoading: false }
-  const provider = new HostNodeAntigravityProvider({
-    profilePath,
-    runPort,
-    offers: hostStandaloneAntigravityOffers([]),
-    resources: resources(),
-    captureModels: (command, args, options) =>
-      captureHostStandaloneAgyModels(command, args, options, {
-        loadPty: async () => {
-          if (state.withdrawWhileLoading) withdrawConsent(profilePath)
-          return { spawn: ptySpawn }
-        }
-      }),
-    spawn,
-    readConversationReceipt: async () => null
-  })
-  return { runPort, ptySpawn, spawn, state, provider }
-}
-
-// Every wait before agy starts is followed by a consent read. The account
-// probe reads it after resolving the binary, after node-pty loads (immediately
-// before `agy models` is spawned) and after the capture. A run reads consent
-// and Stop once more immediately before agy is spawned, and the sign-in
-// terminal reads consent after resolving the binary. Nothing that lands during
-// those waits launches agy, the `agy models` account check included.
 describe('HostNodeAntigravityProvider at the moment agy launches', () => {
-  it.each([
-    [
-      'a send after a ready refresh',
-      async (h: Harness) => {
-        await h.refresh()
-      }
-    ],
-    [
-      'a send admitted against kept offers',
-      async (h: Harness) => {
-        await h.refresh()
-        h.state.probe = 'times-out'
-        await h.refresh()
-        h.state.probe = 'answers'
-      }
-    ]
-  ])(
-    'never launches agy for %s when consent is withdrawn while its forced re-probe waits on agy',
-    async (_label, setUp) => {
-      const h = harness()
-      await setUp(h)
-      h.state.hold = true
-      const run = h.send()
-      await h.probeHeld()
-      withdrawConsent(h.profilePath)
-      h.answerProbe()
-
-      await expect(run).resolves.toMatchObject({ status: 'failed' })
-      expect(h.runPort.finish).toMatchObject({
-        status: 'failed',
-        errorCode: 'provider_launch_failed',
-        warningSummaries: [CONSENT_DETAIL]
-      })
-      expect(h.spawn).not.toHaveBeenCalled()
-    }
-  )
-
   it.each([
     [
       'a Stop',
@@ -874,79 +711,5 @@ describe('HostNodeAntigravityProvider at the moment agy launches', () => {
       'Standalone AntiGravity currently permits only Plan.'
     ])
     expect(h.spawn).not.toHaveBeenCalled()
-  })
-
-  it('reads consent again before the sign-in terminal launches agy', async () => {
-    const h = harness()
-    h.state.holdBinary = true
-    const begin = h.provider.beginAuth('auth-1')
-    await vi.waitFor(() => expect(h.state.releaseBinary).toBeTypeOf('function'))
-    withdrawConsent(h.profilePath)
-    h.state.releaseBinary?.()
-
-    await expect(begin).rejects.toThrow('AntiGravity consent is required before sign-in.')
-    expect(h.launchForProvider).not.toHaveBeenCalled()
-  })
-
-  // The run reads its thread again once the forced re-probe returns, after the
-  // probe's own last consent read. A withdrawal landing there is still seen.
-  it('reads consent once more after the forced re-probe returns, immediately before the spawn', async () => {
-    const h = harness()
-    await h.refresh()
-    const getThread = h.runPort.getThread.bind(h.runPort)
-    let reads = 0
-    h.runPort.getThread = () => {
-      reads += 1
-      if (reads === 2) withdrawConsent(h.profilePath)
-      return getThread()
-    }
-
-    await expect(h.send()).resolves.toMatchObject({ status: 'failed' })
-    expect(h.runPort.finish?.warningSummaries).toEqual([CONSENT_DETAIL])
-    expect(h.spawn).not.toHaveBeenCalled()
-  })
-
-  it('calls no agy models when consent is withdrawn while a refresh resolves the binary', async () => {
-    const h = harness()
-    await h.refresh()
-    const captures = h.state.captures
-    h.state.holdBinary = true
-    const refreshed = h.refresh()
-    await vi.waitFor(() => expect(h.state.releaseBinary).toBeTypeOf('function'))
-    withdrawConsent(h.profilePath)
-    h.state.releaseBinary?.()
-
-    await expect(refreshed).resolves.toEqual(hostStandaloneAntigravityOffers([]))
-    expect(h.state.captures).toBe(captures)
-    await expect(h.provider.getStatus()).resolves.toMatchObject({
-      status: 'auth_required',
-      detail: CONSENT_DETAIL
-    })
-  })
-
-  it('calls no agy models when consent is withdrawn while node-pty loads for a refresh', async () => {
-    const { state, ptySpawn, provider } = realCaptureProvider()
-    state.withdrawWhileLoading = true
-
-    await expect(provider.getOffers()).resolves.toEqual(hostStandaloneAntigravityOffers([]))
-    expect(ptySpawn).not.toHaveBeenCalled()
-    await expect(provider.getStatus()).resolves.toMatchObject({
-      status: 'auth_required',
-      detail: CONSENT_DETAIL
-    })
-  })
-
-  it('starts no agy process for a send when consent is withdrawn while its forced re-probe loads node-pty', async () => {
-    const { state, runPort, ptySpawn, spawn, provider } = realCaptureProvider()
-    await provider.getOffers()
-    expect(ptySpawn).toHaveBeenCalledTimes(1)
-    state.withdrawWhileLoading = true
-
-    await expect(
-      provider.run({ runId: 'run-1', threadId: 'thread-1', prompt: 'inspect', target: TARGET })
-    ).resolves.toMatchObject({ status: 'failed' })
-    expect(runPort.finish?.warningSummaries).toEqual([CONSENT_DETAIL])
-    expect(ptySpawn).toHaveBeenCalledTimes(1)
-    expect(spawn).not.toHaveBeenCalled()
   })
 })

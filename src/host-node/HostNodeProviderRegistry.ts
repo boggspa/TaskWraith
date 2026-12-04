@@ -10,7 +10,6 @@
 import { createHash } from 'node:crypto'
 
 import {
-  ANTIGRAVITY_PROVIDER_ID,
   LIVE_SELECTABLE_PROVIDER_IDS,
   isLiveSelectableProvider
 } from '../shared/retiredProviders'
@@ -130,10 +129,7 @@ export class HostNodeProviderRegistry implements IHostNodeProviderRegistry {
     let approvals = false
     let questions = false
     for (const factory of options.providers) {
-      const conditionallyAdmitted =
-        factory.providerId === ANTIGRAVITY_PROVIDER_ID &&
-        factory.conditionalAdmission === 'antigravity-live-guarded'
-      if (!isLiveSelectableProvider(factory.providerId) && !conditionallyAdmitted) {
+      if (!isLiveSelectableProvider(factory.providerId)) {
         throw new Error(
           `HostNodeProviderRegistry rejected non-live provider: ${factory.providerId}`
         )
@@ -177,7 +173,6 @@ export class HostNodeProviderRegistry implements IHostNodeProviderRegistry {
       const factory = this.factories.get(providerId)!
       const offers = this.offers.get(providerId)!
       const models = providerInventoryModels(factory, offers)
-      if (factory.conditionalAdmission && models.length === 0) continue
       if (models.length === 0) {
         inventory.push({
           providerId,

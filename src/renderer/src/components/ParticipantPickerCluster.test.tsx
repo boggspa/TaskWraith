@@ -194,7 +194,7 @@ describe('ParticipantPickerCluster', () => {
         { ready: true, providerIds: ['claude', 'cursor'] },
         'kimi'
       ).map((group) => group.provider)
-    ).toEqual(['codex', 'claude', 'kimi', 'grok', 'ollama', 'pi', 'mistral', 'muse', 'devin'])
+    ).toEqual(['codex', 'claude', 'antigravity', 'kimi', 'grok', 'ollama', 'pi', 'mistral', 'muse', 'devin'])
   })
 
   it('uses authenticated AntiGravity models only from the configured snapshot', () => {
@@ -216,12 +216,12 @@ describe('ParticipantPickerCluster', () => {
     expect(groups).toMatchObject([
       { provider: 'codex' },
       { provider: 'claude' },
-      { provider: 'kimi' },
-      { provider: 'grok' },
       {
         provider: 'antigravity',
         modelOptions: [{ id: 'gemini-3.5-pro', label: 'Gemini 3.5 Pro' }]
       },
+      { provider: 'kimi' },
+      { provider: 'grok' },
       { provider: 'ollama' },
       { provider: 'pi' },
       { provider: 'mistral' },
@@ -262,7 +262,7 @@ describe('ParticipantPickerCluster', () => {
         { ready: false, providerIds: [] },
         'kimi'
       ).map((group) => group.provider)
-    ).toEqual(['codex', 'claude', 'kimi', 'grok', 'ollama', 'pi', 'mistral', 'muse', 'devin'])
+    ).toEqual(['codex', 'claude', 'antigravity', 'kimi', 'grok', 'ollama', 'pi', 'mistral', 'muse', 'devin'])
   })
 
   it('never leaks retired or flag-gated providers through the configured snapshot', () => {
@@ -278,7 +278,7 @@ describe('ParticipantPickerCluster', () => {
         { ready: true, providerIds: ['gemini', 'grok', 'codex'] },
         'claude'
       ).map((group) => group.provider)
-    ).toEqual(['codex', 'claude', 'kimi', 'grok', 'ollama', 'pi', 'mistral', 'muse', 'devin'])
+    ).toEqual(['codex', 'claude', 'antigravity', 'kimi', 'grok', 'ollama', 'pi', 'mistral', 'muse', 'devin'])
   })
 
   it('keeps an existing disconnected participant visible and editable', () => {

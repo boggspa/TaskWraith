@@ -25,7 +25,6 @@ import {
   sanitizeAntigravityCatalogCache,
   type AntigravityCatalogCacheModel
 } from '../../shared/antigravityCatalogCache.node'
-import { readHostStandaloneAntigravityConsent } from './HostStandaloneAntigravityAdmission'
 
 const AGY_MODEL_CACHE_FILENAME = 'antigravity-agy-models.json'
 const AGY_MODEL_CACHE_VERSION = 1
@@ -232,8 +231,7 @@ export function readHostStandaloneAntigravityInventory(
   const rows: HostStandaloneAntigravityCatalogRow[] = []
   const seen = new Set<string>()
   const combined = readCombinedCache(profilePath)
-  const consent = readHostStandaloneAntigravityConsent(profilePath)
-  if (options.agyBinaryAvailable === true && consent.accepted) {
+  if (options.agyBinaryAvailable === true) {
     for (const entry of combined) {
       if (!isApiModelId(entry.id))
         appendUnique(rows, seen, agySectionInventoryRow(entry.id, entry.label))

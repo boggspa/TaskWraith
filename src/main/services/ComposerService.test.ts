@@ -33,10 +33,6 @@ import {
   setAntigravityGeminiApiKeyConfiguredProbe
 } from '../antigravity/AntigravityGeminiApiKeyConfiguredSignal'
 import {
-  resetAntigravityAgyOptInEnabledProbeForTests,
-  setAntigravityAgyOptInEnabledProbe
-} from '../antigravity/AntigravityAgyOptInEnabledSignal'
-import {
   digestSessionStartContext,
   digestSkillDiscoveryPrompt
 } from '../skillsHooks/resolveRunSkillHookContext'
@@ -786,10 +782,8 @@ describe('ComposerService', () => {
     ).rejects.toThrow('gemini is unavailable for new runs.')
   })
 
-  it('rejects a new antigravity run when no Gemini API key is configured', async () => {
-    await expect(compose({ provider: 'antigravity' }, {})).rejects.toThrow(
-      'antigravity is unavailable for new runs.'
-    )
+  it('normalizes a new AntiGravity run without an API key or legacy opt-in', async () => {
+    await expect(compose({ provider: 'antigravity' }, {})).resolves.toMatchObject({ provider: 'antigravity' })
   })
 
   it('admits a new antigravity run once a Gemini API key is configured, with no AGY opt-in', async () => {
@@ -807,29 +801,13 @@ describe('ComposerService', () => {
     // a user who had accepted the agy ban-risk opt-in but never saved a key
     // could select a bare quota model and the send died here, before IPC
     // dispatch. The two lanes are independent; a key is not evidence about agy.
-    setAntigravityAgyOptInEnabledProbe(() => true)
+
     setAntigravityGeminiApiKeyConfiguredProbe(() => false)
     try {
       const payload = await compose({ provider: 'antigravity' }, {})
       expect(payload.provider).toBe('antigravity')
     } finally {
-      resetAntigravityAgyOptInEnabledProbeForTests()
-      resetAntigravityGeminiApiKeyConfiguredProbeForTests()
-    }
-  })
 
-  it('rejects a new antigravity run when NEITHER lane is admitted', async () => {
-    // Previously titled as proving the agy lane is refused "even with a
-    // configured key" — but it set the key probe to false, so it only ever
-    // asserted the both-absent case. Named for what it actually checks.
-    setAntigravityAgyOptInEnabledProbe(() => false)
-    setAntigravityGeminiApiKeyConfiguredProbe(() => false)
-    try {
-      await expect(compose({ provider: 'antigravity' }, {})).rejects.toThrow(
-        'antigravity is unavailable for new runs.'
-      )
-    } finally {
-      resetAntigravityAgyOptInEnabledProbeForTests()
       resetAntigravityGeminiApiKeyConfiguredProbeForTests()
     }
   })

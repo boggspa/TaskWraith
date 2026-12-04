@@ -1513,10 +1513,7 @@ function providerId(value: unknown, label: string): ProviderId {
 function runnableProviderId(value: unknown, label: string): ProviderId {
   const provider = providerId(value, label)
   if (isRetiredProvider(provider)) throw new TypeError(`${label} is retired.`)
-  // AntiGravity is conditionally offered behind existing consent/credential
-  // walls, so the pure seal validator must not mistake absence from the static
-  // live set for provider unavailability. Admission remains the caller's job.
-  if (!isLiveSelectableProvider(provider) && provider !== ANTIGRAVITY_PROVIDER_ID) {
+  if (!isLiveSelectableProvider(provider)) {
     throw new TypeError(`${label} is unavailable.`)
   }
   return provider

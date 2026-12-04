@@ -11,7 +11,7 @@ import TaskWraithKit
 // simply absent from the iOS first-launch sheet — the same drift that shipped a Cursor
 // lockout in build 81. ComposerProviderAdmissionTests pins it against the live set.
 let firstLaunchFallbackProviderIds = [
-    "codex", "claude", "kimi", "grok", "ollama", "pi", "mistral", "muse",
+    "codex", "claude", "antigravity", "kimi", "grok", "ollama", "pi", "mistral", "muse",
     "devin",
 ]
 
@@ -41,7 +41,7 @@ struct FirstLaunchSheetView: View {
             return ProviderDisplay(
                 id: provider,
                 label: TWTheme.providerLabel(provider),
-                optional: ["kimi", "cursor", "grok", "ollama", "pi", "mistral", "muse", "devin"]
+                optional: ["antigravity", "kimi", "cursor", "grok", "ollama", "pi", "mistral", "muse", "devin"]
                     .contains(provider),
                 statusKind: model.providerModels[provider]?.isEmpty == false
                     ? "notObservable" : "notLoaded",

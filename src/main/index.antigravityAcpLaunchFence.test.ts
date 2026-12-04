@@ -13,7 +13,6 @@
  */
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { isAntigravityOptInEnabled } from '../shared/retiredProviders'
 import { liftMainFunctions } from './mainFunctionHarness.testutil'
 import { MainSourceProbe } from './mainSourceProbe.testutil'
 import { settleProviderRunWithoutTransport } from './run/ProviderRunLifecycleOwnership'
@@ -21,8 +20,6 @@ import { createFullAccessNativePermissionHandler } from './run/FullAccessNativeD
 
 const probe = new MainSourceProbe('src/main/index.ts', new URL('./index.ts', import.meta.url))
 
-const OPT_IN_REQUIRED =
-  'AntiGravity is not enabled. Accept the AntiGravity opt-in in Settings -> Providers before using the official ACP transport. The binary was not launched.'
 
 type HoldPoint = 'resolve' | 'broker'
 type Lane = (...args: unknown[]) => Promise<void>
@@ -58,7 +55,6 @@ function acpWorld(options: { broker: boolean }) {
       'projectVisibleProviderSetupFailure'
     ],
     {
-      isAntigravityOptInEnabled,
       AppStore: { getSettings: () => world.settings },
       app: { getPath: () => '/taskwraith-user-data', getVersion: () => '0.0.0-test' },
       join,
@@ -192,20 +188,6 @@ describe('the official ACP lane after its long waits', () => {
 
       expect(world.runTurns).toBe(1)
       expect(world.renderer).toEqual([])
-    })
-
-    it(`consent withdrawn during the ${point} wait: nothing spawns, and the refusal is visible`, async () => {
-      const { world, holdThen, withdraw, refusal } = acpWorld({ broker: point === 'broker' })
-
-      await holdThen(point, withdraw)
-
-      expect(world.runTurns).toBe(0)
-      expect(refusal()).toEqual([
-        { kind: 'error', value: OPT_IN_REQUIRED },
-        { kind: 'line', status: 'failed', setupRequired: true },
-        { kind: 'exit', value: 1 }
-      ])
-      expect(world.settled).toEqual([['run-1', 'failed']])
     })
 
     it(`stopped during the ${point} wait: the launch fence settles the run and nothing spawns`, async () => {

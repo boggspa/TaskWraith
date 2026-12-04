@@ -91,8 +91,8 @@ User-facing detail: [`SESSION_AND_WORKSPACE.md`](../SESSION_AND_WORKSPACE.md).
 
 TaskWraith exposes a bundled MCP server (`TaskWraith`) to provider runtimes that
 support brokered tools. Current tool-capable run providers are Codex, Claude,
-Kimi, Grok, Mistral Vibe, Muse, Devin, and local Ollama when their
-runtime-specific admission and broker setup succeeds. The conditional
+Kimi, Grok, Mistral Vibe, Muse, Devin, AntiGravity, and local Ollama when their
+runtime-specific admission and broker setup succeeds. The separate
 AntiGravity Gemini API-key lane advertises the TaskWraith tool catalog as Gemini function declarations and
 executes those calls in-process; the official agy print-mode lane attaches no
 MCP server, plugin, or **user** hook. Separately, TaskWraith may install a

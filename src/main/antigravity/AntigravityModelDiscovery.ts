@@ -6,8 +6,6 @@
 
 import * as pty from 'node-pty'
 import type { AppSettings } from '../store/types'
-import { isAntigravityOptInEnabled } from '../../shared/retiredProviders'
-import { isAntigravityAgyOptInEnabled } from './AntigravityAgyOptInEnabledSignal'
 import {
   probeAgyModels,
   resolveAgyCliBinary,
@@ -104,20 +102,6 @@ export function captureAgyModelDiscoveryOutput(
       resolve(result)
     }
 
-    // Read live immediately before the spawn (Chris, 2026-09-23): discovery's
-    // settings snapshot predates the binary resolve and the cache read, and a
-    // stale-while-revalidate refresh starts after its caller has returned.
-    if (!isAntigravityAgyOptInEnabled()) {
-      finish({
-        stdout: '',
-        stderr: '',
-        code: null,
-        timedOut: false,
-        error: 'agy models was not started because AntiGravity consent is not recorded.'
-      })
-      return
-    }
-
     try {
       const spawnPty =
         deps.spawnPty ??
@@ -169,9 +153,7 @@ export function captureAgyModelDiscoveryOutput(
 }
 
 /**
- * The configured-provider cache may expose AntiGravity only after explicit risk
- * consent AND a resolved user-installed binary. Those two are hard gates: with
- * either missing this returns nothing, so the ban-risk lane stays invisible.
+ * Discover the model catalogue exposed by the installed official CLI.
  *
  * Beyond that pair, a live authenticated `agy models` is preferred but no longer
  * REQUIRED. It used to be, and the consequence was that any probe failure — not
@@ -204,15 +186,10 @@ export function captureAgyModelDiscoveryOutput(
  * it the one model list worth self-refreshing.
  */
 export async function discoverAuthenticatedAgyModels(
-  settings: Pick<AppSettings, 'antigravityEnabled' | 'antigravityOptInAcceptedAt'> | null | undefined,
+  _settings: Pick<AppSettings, 'antigravityEnabled' | 'antigravityOptInAcceptedAt'> | null | undefined,
   deps: AuthenticatedAgyModelDiscoveryDependencies = {}
 ): Promise<AgyModel[]> {
   const record = deps.recordProvenance ?? recordAgyDiscoveryProvenance
-  if (!isAntigravityOptInEnabled(settings)) {
-    record({ source: 'none', cachedAtMs: null })
-    return []
-  }
-
   // Resolved once and reused, so the probe cannot observe a different binary
   // than the presence gate did.
   let resolvedBinary: Awaited<ReturnType<typeof resolveAgyCliBinary>>

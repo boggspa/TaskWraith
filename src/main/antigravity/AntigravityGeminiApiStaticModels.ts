@@ -14,10 +14,6 @@ import { ANTIGRAVITY_GEMINI_API_STATIC_MODEL_IDS as STATIC_MODEL_IDS } from '../
  * gating live rows on a discovery probe previously regressed Claude off the
  * picker). These rows restore that parity for the key lane ONLY.
  *
- * The ban-risk `agy` CLI lane keeps its strict "must have completed an
- * authenticated discovery" gate and is deliberately absent here: nothing may
- * make that lane visible without a proven, consented, authenticated connection.
- *
  * The full floor is used only when live discovery yields nothing; Argon also
  * supplements an admitted live catalogue during its rollout,
  * and a stale id simply fails at dispatch with the kernel's normal API error

@@ -8,28 +8,11 @@ import type {
 import type { AntigravityGeminiApiDiscoveryOutcome } from '../../../main/antigravity/AntigravityGeminiApiDiscoveryOutcome'
 import { notifyAntigravityGeminiApiSecretMutation } from '../hooks/useConfiguredProviderSnapshot'
 
-export type AntigravityOptInPatch = {
-  antigravityEnabled: true
-  antigravityOptInAcceptedAt: number
-}
-
-export function createAntigravityOptInPatch(now = Date.now()): AntigravityOptInPatch {
-  return {
-    antigravityEnabled: true,
-    antigravityOptInAcceptedAt: now
-  }
-}
-
 interface AntigravityOptInCardProps {
-  enabled: boolean
-  acceptedAt?: number | null
-  /** Transport switch: false/absent = legacy `agy` CLI; true = official ACP
-   * binary. Rendered only after consent is recorded; stays behind the same
-   * two-part opt-in. Recorded only in S2 — dispatch does not read it yet. */
+  cliAvailable?: boolean
+  /** Choose Google’s official CLI or its official ACP transport. */
   antigravityUseAcp?: boolean
   onChange: (partial: {
-    antigravityEnabled?: boolean
-    antigravityOptInAcceptedAt?: number | null
     antigravityGeminiApiDisclosureAcceptedAt?: number | null
     antigravityGeminiApiMonthlySpendCapUsd?: number | null
     antigravityUseAcp?: boolean
@@ -131,21 +114,8 @@ function safeMutationMessage(result: AntigravityGeminiApiSecretMutationResult): 
     : GEMINI_API_ERROR_MESSAGE
 }
 
-/**
- * Deliberately buried setup card for the distinct AntiGravity provider, with
- * two independent admission lanes. The official `agy` CLI lane stays
- * explicitly risky: it requires an informed ban-risk consent before it opens
- * anything. The Gemini API (BYO key) lane is a normal auth card: saving a
- * valid key is sufficient to enable it, with no ban-risk framing, only the
- * separate (non-ban-risk) Gemini data-use/billing disclosure. The card
- * header/status reflect whichever lane is actually admitted. Inside the
- * consented agy lane a transport switch records legacy-CLI vs. official-ACP
- * preference (`antigravityUseAcp`); it changes no behavior until the ACP
- * lane is wired.
- */
 export function AntigravityOptInCard({
-  enabled,
-  acceptedAt,
+  cliAvailable,
   onChange,
   onOpenLogin,
   onOpenUpgrade,
@@ -154,7 +124,6 @@ export function AntigravityOptInCard({
   geminiApiMonthlySpendCapUsd = null,
   antigravityUseAcp = false
 }: AntigravityOptInCardProps): React.JSX.Element {
-  const [riskAcknowledged, setRiskAcknowledged] = useState(false)
   const [geminiApiAcknowledged, setGeminiApiAcknowledged] = useState(
     typeof geminiApiDisclosureAcceptedAt === 'number' && geminiApiDisclosureAcceptedAt > 0
   )
@@ -166,10 +135,6 @@ export function AntigravityOptInCard({
   const [geminiApiMessage, setGeminiApiMessage] = useState<string | null>(null)
   const [geminiApiDiscovery, setGeminiApiDiscovery] =
     useState<AntigravityGeminiApiDiscoveryOutcome | null>(null)
-  const consentRecorded = enabled && typeof acceptedAt === 'number' && acceptedAt > 0
-  // A configured Gemini API key is an independent, first-class admission lane
-  // (A1). The card header/status must reflect that lane neutrally instead of
-  // always describing the separate agy/CLI ban-risk consent state.
   const geminiApiConfigured = Boolean(geminiApiStatus?.configured)
   const geminiApiDiscoveryLine = describeGeminiApiDiscovery(geminiApiDiscovery)
 
@@ -314,115 +279,77 @@ export function AntigravityOptInCard({
         <ProviderLogoTile provider="antigravity" />
         <strong>AntiGravity</strong>
         <span className="settings-provider-auth-optional" data-testid="antigravity-card-badge">
-          {geminiApiConfigured ? 'BYO key' : 'Experimental'}
+          {geminiApiConfigured ? 'API key configured' : 'Official runtime'}
         </span>
       </div>
       <div className="settings-provider-auth-status">
         <span
           className={`settings-provider-auth-status-dot settings-provider-auth-status-dot-${
-            geminiApiConfigured ? 'connected' : consentRecorded ? 'partial' : 'not-available'
+            geminiApiConfigured ? 'connected' : cliAvailable ? 'partial' : 'not-available'
           }`}
           aria-hidden
         />
         <span data-testid="antigravity-card-status">
           {geminiApiConfigured
             ? 'Gemini API key configured'
-            : consentRecorded
-              ? 'Risk acceptance recorded'
-              : 'Disabled — explicit consent required'}
+            : cliAvailable
+              ? 'Official CLI installed'
+              : 'Set up the official CLI or a Gemini API key'}
         </span>
       </div>
 
-      <h4 className="settings-antigravity-agy-heading">
-        Official <code>agy</code> CLI (ban-risk; requires explicit consent)
-      </h4>
-
-      {!consentRecorded ? (
-        <>
-          <label className="settings-antigravity-risk-acknowledgement">
-            <input
-              type="checkbox"
-              checked={riskAcknowledged}
-              onChange={(event) => setRiskAcknowledged(event.target.checked)}
-            />
-            <span>
-              I understand that this may breach Google&apos;s terms and may suspend or terminate my
-              account. I still choose to enable AntiGravity.
-            </span>
-          </label>
-          <div className="settings-provider-auth-actions">
-            <PillButton
-              size="compact"
-              variant="danger"
-              disabled={!riskAcknowledged}
-              onClick={() => onChange(createAntigravityOptInPatch())}
-            >
-              Accept risk and enable
-            </PillButton>
-          </div>
-        </>
-      ) : (
-        <>
-          <div className="settings-provider-auth-command">
-            <code>agy</code>
-            <span>Opens the official CLI&apos;s own browser/keyring sign-in.</span>
-          </div>
-          <div className="settings-provider-auth-actions">
-            <PillButton
-              size="compact"
-              variant="primary"
-              disabled={!onOpenLogin}
-              onClick={onOpenLogin}
-            >
-              Open Terminal to sign in
-            </PillButton>
-            <PillButton
-              size="compact"
-              variant="secondary"
-              disabled={!onOpenUpgrade || upgradeState === 'opening'}
-              onClick={onOpenUpgrade}
-            >
-              {upgradeState === 'opening' ? 'Opening…' : 'Upgrade CLI…'}
-            </PillButton>
-            <PillButton
-              size="compact"
-              variant="danger"
-              onClick={() => onChange({ antigravityEnabled: false })}
-            >
-              Disable AntiGravity
-            </PillButton>
-          </div>
-          {upgradeState === 'opened' ? (
-            <p className="settings-provider-auth-footnote" aria-live="polite">
-              Upgrade terminal opened; TaskWraith will refresh detected CLI status shortly.
-            </p>
-          ) : upgradeState === 'error' ? (
-            <p className="settings-provider-auth-footnote" aria-live="polite">
-              Could not open the upgrade terminal.
-            </p>
-          ) : null}
-          <section
-            className="settings-antigravity-transport-section"
-            aria-labelledby="antigravity-transport-heading"
-          >
-            <h4 id="antigravity-transport-heading">Transport (existing CLI preserved)</h4>
-            <label className="settings-antigravity-transport-switch">
-              <input
-                type="checkbox"
-                data-testid="antigravity-use-acp"
-                checked={antigravityUseAcp === true}
-                onChange={(event) => onChange({ antigravityUseAcp: event.target.checked })}
-              />
-              <span>Use the official ACP binary instead of the legacy agy CLI</span>
-            </label>
-            <p className="settings-provider-auth-footnote">
-              {antigravityUseAcp === true
-                ? 'ACP selected: runs use the official agy_acp_server binary lane. First launch downloads the Google-published binary and pins its hash; a later hash mismatch refuses to launch, and both stay behind the risk acceptance recorded above.'
-                : 'Legacy agy CLI selected. Both options stay behind the risk acceptance recorded above.'}
-            </p>
-          </section>
-        </>
-      )}
+      <h4 className="settings-antigravity-agy-heading">Official <code>agy</code> CLI</h4>
+      <div className="settings-provider-auth-command">
+        <code>agy</code>
+        <span>Opens the official CLI&apos;s own browser/keyring sign-in.</span>
+      </div>
+      <div className="settings-provider-auth-actions">
+        <PillButton
+          size="compact"
+          variant="primary"
+          disabled={!onOpenLogin}
+          onClick={onOpenLogin}
+        >
+          Open Terminal to sign in
+        </PillButton>
+        <PillButton
+          size="compact"
+          variant="secondary"
+          disabled={!onOpenUpgrade || upgradeState === 'opening'}
+          onClick={onOpenUpgrade}
+        >
+          {upgradeState === 'opening' ? 'Opening…' : 'Upgrade CLI…'}
+        </PillButton>
+      </div>
+      {upgradeState === 'opened' ? (
+        <p className="settings-provider-auth-footnote" aria-live="polite">
+          Upgrade terminal opened; TaskWraith will refresh detected CLI status shortly.
+        </p>
+      ) : upgradeState === 'error' ? (
+        <p className="settings-provider-auth-footnote" aria-live="polite">
+          Could not open the upgrade terminal.
+        </p>
+      ) : null}
+      <section
+        className="settings-antigravity-transport-section"
+        aria-labelledby="antigravity-transport-heading"
+      >
+        <h4 id="antigravity-transport-heading">Transport</h4>
+        <label className="settings-antigravity-transport-switch">
+          <input
+            type="checkbox"
+            data-testid="antigravity-use-acp"
+            checked={antigravityUseAcp === true}
+            onChange={(event) => onChange({ antigravityUseAcp: event.target.checked })}
+          />
+          <span>Use the official ACP transport</span>
+        </label>
+        <p className="settings-provider-auth-footnote">
+          {antigravityUseAcp === true
+            ? 'Uses the Google-published ACP binary. TaskWraith pins its hash on first installation and checks it before launch.'
+            : 'Uses the official agy CLI.'}
+        </p>
+      </section>
 
       <section
         className="settings-antigravity-gemini-api-section"

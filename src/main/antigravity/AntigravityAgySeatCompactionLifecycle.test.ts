@@ -1,26 +1,15 @@
 import { EventEmitter } from 'events'
 import { PassThrough } from 'stream'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { ChatMessage } from '../store/types'
 import {
-  convergeHostSeatCompaction,
-  hostSeatCompactionRequestSucceeded
+  convergeHostSeatCompaction
 } from '../HostSeatCompactionConvergence'
-import {
-  resetAntigravityAgyOptInEnabledProbeForTests,
-  setAntigravityAgyOptInEnabledProbe
-} from './AntigravityAgyOptInEnabledSignal'
 import {
   runAntigravityAgySeatSummary,
   type RunAntigravityAgySeatSummaryInput
 } from './AntigravityAgySeatCompactionLifecycle'
 
-const CONSENT_WITHDRAWN =
-  'AntiGravity is disabled until the user enables it and records informed risk acceptance in Settings → Providers. This summary step was not started.'
-
-// The live consent read main wires from persisted settings; each case flips it
-// to model the user withdrawing consent in Settings.
-let consentHeld = true
 
 function fakeChild() {
   const child = new EventEmitter() as EventEmitter & {
@@ -52,14 +41,10 @@ async function flush(): Promise<void> {
   await Promise.resolve()
 }
 
-beforeEach(() => {
-  consentHeld = true
-  setAntigravityAgyOptInEnabledProbe(() => consentHeld)
-})
 
 afterEach(() => {
   vi.useRealTimers()
-  resetAntigravityAgyOptInEnabledProbeForTests()
+
 })
 
 describe('runAntigravityAgySeatSummary', () => {
@@ -179,36 +164,6 @@ describe('runAntigravityAgySeatSummary', () => {
 })
 
 describe('consent withdrawn during a seat compaction', () => {
-  it('reads consent after the temporary project is made: a withdrawal inside that wait starts nothing', async () => {
-    const child = fakeChild()
-    const removeTempDir = vi.fn(async () => undefined)
-    let releaseTempDir!: (path: string) => void
-    const deps = {
-      ...dependencies(child, removeTempDir),
-      makeTempDir: vi.fn(
-        () =>
-          new Promise<string>((resolve) => {
-            releaseTempDir = resolve
-          })
-      )
-    }
-    const result = runAntigravityAgySeatSummary({
-      binaryPath: '/usr/local/bin/agy',
-      prompt: 'Summarize.',
-      timeoutMs: 10_000,
-      deps
-    })
-    await flush()
-    expect(deps.makeTempDir).toHaveBeenCalledTimes(1)
-
-    consentHeld = false
-    releaseTempDir('/tmp/agy-summary-project')
-    await flush()
-
-    expect(deps.spawn).not.toHaveBeenCalled()
-    await expect(result).resolves.toEqual({ ok: false, text: '', error: CONSENT_WITHDRAWN })
-    expect(removeTempDir).toHaveBeenCalledWith('/tmp/agy-summary-project')
-  })
 
   // Block new work, let in-flight work finish (Chris, 2026-09-23): the step
   // already running is never killed for a withdrawal, the next step never
@@ -262,32 +217,6 @@ describe('consent withdrawn during a seat compaction', () => {
     return { result, spawn, children, checkpoint }
   }
 
-  it('lets the running step finish, never starts the next one, and settles with the saved progress', async () => {
-    const { result, spawn, children, checkpoint } = await compactTwoChunks((first) => {
-      setTimeout(() => {
-        // Withdrawn while the first summary is running.
-        consentHeld = false
-        setTimeout(() => {
-          first.stdout.write('first summary')
-          first.emit('close', 0)
-        })
-      })
-    })
-
-    expect(spawn).toHaveBeenCalledTimes(1)
-    expect(children[0].kill).not.toHaveBeenCalled()
-    expect(checkpoint).toHaveBeenCalledTimes(1)
-    expect(result).toMatchObject({
-      checkpointCount: 1,
-      coverageComplete: false,
-      stopReason: 'summarizer_failed',
-      error: CONSENT_WITHDRAWN,
-      finalSummary: { text: 'first summary' }
-    })
-    // The first step's checkpoint is kept, so the request reports its progress.
-    expect(hostSeatCompactionRequestSucceeded(result)).toBe(true)
-  })
-
   it('control: with consent held throughout, both steps run', async () => {
     const { result, spawn } = await compactTwoChunks((first) => {
       setTimeout(() => {
@@ -298,50 +227,5 @@ describe('consent withdrawn during a seat compaction', () => {
 
     expect(spawn).toHaveBeenCalledTimes(2)
     expect(result).toMatchObject({ checkpointCount: 2, stopReason: 'complete' })
-  })
-
-  it('settles as a failed request naming the reason when no step had run yet', async () => {
-    consentHeld = false
-    // A step that did start would finish normally, so a spawn here shows up as
-    // a completed compaction rather than a hang.
-    const spawn = vi.fn(() => {
-      const child = fakeChild()
-      setTimeout(() => {
-        child.stdout.write('summary')
-        child.emit('close', 0)
-      })
-      return child
-    })
-    const result = await convergeHostSeatCompaction({
-      provider: 'antigravity',
-      snapshotMessages: twoChunkSnapshot(),
-      startedAtMs: 0,
-      now: () => 1,
-      nowIso: () => '2026-09-23T12:00:00.000Z',
-      summarize: ({ prompt, timeoutMs }) =>
-        runAntigravityAgySeatSummary({
-          binaryPath: '/usr/local/bin/agy',
-          prompt,
-          timeoutMs,
-          deps: {
-            spawn: spawn as unknown as NonNullable<
-              RunAntigravityAgySeatSummaryInput['deps']
-            >['spawn'],
-            makeTempDir: async () => '/tmp/agy-summary-project',
-            removeTempDir: async () => undefined
-          }
-        }),
-      checkpoint: () => ({ ok: true }),
-      chunkTurns: 1,
-      chunkBudget: { maxTurns: 1, maxCharsPerTurn: 100, maxBlockChars: 1_000 }
-    })
-
-    expect(spawn).not.toHaveBeenCalled()
-    expect(result).toMatchObject({
-      checkpointCount: 0,
-      stopReason: 'summarizer_failed',
-      error: CONSENT_WITHDRAWN
-    })
-    expect(hostSeatCompactionRequestSucceeded(result)).toBe(false)
   })
 })

@@ -234,16 +234,28 @@ export function createHostNodeProductionServer(
           domainOptions: {
             ...(gitReadService ? { gitReadService } : {}),
             providers: [
-              createHostNodeMuseProviderFactory({
-                offers: hostNodeMuseOffers(available),
-                resources,
-                ...(handoff ? { manualAuthHandoff: handoff } : {})
+              createHostNodeCodexProvider({
+                ...(launcher ? { terminalLauncher: launcher } : {})
               }),
               createHostNodeClaudeProviderFactory({
                 ...(launcher ? { terminalLauncher: launcher } : {})
               }),
-              createHostNodeCodexProvider({
+              createHostNodeAntigravityProviderFactory({
+                profilePath,
+                offers: hostStandaloneAntigravityOffers([]),
+                resources: antigravityResources,
+                getInventoryModels: () =>
+                  readHostStandaloneAntigravityInventory(profilePath, {
+                    agyBinaryAvailable: antigravityBinaryAvailable
+                  }),
+                captureModels: captureHostStandaloneAgyModels,
+                environment,
                 ...(launcher ? { terminalLauncher: launcher } : {})
+              }),
+              createHostNodeMuseProviderFactory({
+                offers: hostNodeMuseOffers(available),
+                resources,
+                ...(handoff ? { manualAuthHandoff: handoff } : {})
               }),
               createHostNodeKimiProvider({
                 ...(launcher ? { terminalLauncher: launcher } : {})
@@ -269,19 +281,7 @@ export function createHostNodeProductionServer(
                 rememberedCliSignIn: () => readRememberedOllamaCliSignIn(profilePath),
                 profileBaseUrl: createProfileOllamaBaseUrlReader(profilePath)
               }),
-              createHostNodePiProviderFactory(),
-              createHostNodeAntigravityProviderFactory({
-                profilePath,
-                offers: hostStandaloneAntigravityOffers([]),
-                resources: antigravityResources,
-                getInventoryModels: () =>
-                  readHostStandaloneAntigravityInventory(profilePath, {
-                    agyBinaryAvailable: antigravityBinaryAvailable
-                  }),
-                captureModels: captureHostStandaloneAgyModels,
-                environment,
-                ...(launcher ? { terminalLauncher: launcher } : {})
-              })
+              createHostNodePiProviderFactory()
             ],
             health: () => ({
               hostStatus: available ? ('ok' as const) : ('degraded' as const),

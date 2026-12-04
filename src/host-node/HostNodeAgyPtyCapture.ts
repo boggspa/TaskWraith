@@ -67,7 +67,7 @@ function exactDiscoveryArgs(value: readonly string[]): boolean {
  * Bounded PTY capture for the one allowed standalone AntiGravity probe. agy
  * does not reliably emit `models` through ordinary pipes, hence this exact
  * PTY seam rather than a shell or generic command runner. Loading node-pty
- * waits, so consent is read after it loads, immediately before the spawn.
+ * loads before starting the resolved official CLI.
  */
 export function captureHostStandaloneAgyModels(
   command: string,
@@ -143,16 +143,6 @@ function captureWithSpawn(
         // The PTY has already exited.
       }
       resolveCapture(result)
-    }
-    // Nothing is awaited between this read and the spawn.
-    if (typeof options.consentHeld !== 'function' || !options.consentHeld()) {
-      finish({
-        stdout: '',
-        stderr: '',
-        code: null,
-        error: 'agy models was not started because AntiGravity consent was withdrawn.'
-      })
-      return
     }
     try {
       terminal = spawnPty(command, args, { env: options.env })

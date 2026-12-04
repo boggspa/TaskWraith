@@ -1,39 +1,5 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { mkdtemp, writeFile } from 'node:fs/promises'
-import { join } from 'node:path'
-import { tmpdir } from 'node:os'
-import {
-  resetAntigravityAgyOptInEnabledProbeForTests,
-  setAntigravityAgyOptInEnabledProbe
-} from './AntigravityAgyOptInEnabledSignal'
-import {
-  fetchAntigravityCliQuotaSummary,
-  parseAntigravityOAuthSession,
-  parseAntigravityQuotaSummary
-} from './AntigravityQuotaSummary'
-
-describe('parseAntigravityOAuthSession', () => {
-  it('parses the official CLI token envelope without exposing unrelated fields', () => {
-    expect(
-      parseAntigravityOAuthSession({
-        token: {
-          access_token: ' access ',
-          refresh_token: ' refresh ',
-          expiry: '2026-08-25T21:00:00Z',
-          ignored: 'value'
-        }
-      })
-    ).toEqual({
-      accessToken: 'access',
-      refreshToken: 'refresh',
-      expiresAt: '2026-08-25T21:00:00.000Z'
-    })
-  })
-
-  it('rejects envelopes without an access token', () => {
-    expect(parseAntigravityOAuthSession({ token: { refresh_token: 'refresh' } })).toBeNull()
-  })
-})
+import { describe, expect, it, vi } from 'vitest'
+import { fetchAntigravityCliQuotaSummary, parseAntigravityQuotaSummary } from './AntigravityQuotaSummary'
 
 describe('parseAntigravityQuotaSummary', () => {
   it('preserves the independently reported Argon weekly pool alongside shared Gemini limits', () => {
@@ -142,205 +108,35 @@ describe('parseAntigravityQuotaSummary', () => {
   })
 })
 
+
 describe('fetchAntigravityCliQuotaSummary', () => {
-  // The live consent read main wires from persisted settings.
-  let consentHeld = true
-  beforeEach(() => {
-    consentHeld = true
-    setAntigravityAgyOptInEnabledProbe(() => consentHeld)
-  })
-  afterEach(() => {
-    resetAntigravityAgyOptInEnabledProbeForTests()
-  })
-
-  it('uses the official CLI session entirely in main and returns only normalized quota', async () => {
-    const root = await mkdtemp(join(tmpdir(), 'taskwraith-agy-quota-'))
-    const tokenFilePath = join(root, 'antigravity-oauth-token')
-    await writeFile(
-      tokenFilePath,
-      JSON.stringify({
-        token: {
-          access_token: 'private-access-token',
-          refresh_token: 'private-refresh-token',
-          expiry: '2026-08-26T20:00:00Z'
-        }
-      })
-    )
-    const requests: Array<{ url: string; init?: RequestInit }> = []
-    const fetchImpl = async (url: string, init?: RequestInit): Promise<Response> => {
-      requests.push({ url, init })
-      const argonCapable = new Headers(init?.headers)
-        .get('User-Agent')
-        ?.startsWith('antigravity/cli/1.3.6 ')
-      if (url.includes('loadCodeAssist')) {
-        return new Response(
-          JSON.stringify({
-            cloudaicompanionProject: 'quota-project',
-            paidTier: { name: 'Google AI Ultra' }
-          }),
-          { status: 200, headers: { 'Content-Type': 'application/json' } }
-        )
+  const resolveBinary = async () => ({ binaryPath: '/usr/local/bin/agy', source: 'path' as const })
+  it('reads Gemini and third-party limits from official agy usage JSON', async () => {
+    const capture = vi.fn(async () => JSON.stringify({
+      status: 'SUCCESS',
+      command: {
+        name: 'usage',
+        data: { groups: [
+          { buckets: [{ id: 'gemini-5h', remaining_fraction: 0.41, reset_time: '2026-12-04T01:50:53Z' }] },
+          { buckets: [{ id: '3p-5h', remaining_fraction: 0.79 }] }
+        ] }
       }
-      return new Response(
-        JSON.stringify({
-          groups: [
-            {
-              buckets: [
-                { bucketId: 'gemini-5h', remainingFraction: 1 },
-                { bucketId: 'gemini-weekly', remainingFraction: 0.97 },
-                { bucketId: '3p-5h', remainingFraction: 0.88 },
-                { bucketId: '3p-weekly', remainingFraction: 0.95 },
-                ...(argonCapable
-                  ? [{ bucketId: 'gemini-argon-wtu-weekly', remainingFraction: 0.75 }]
-                  : [])
-              ]
-            }
-          ]
-        }),
-        { status: 200, headers: { 'Content-Type': 'application/json' } }
-      )
-    }
-
+    }))
     const snapshot = await fetchAntigravityCliQuotaSummary({
-      tokenFilePath,
-      fetchImpl,
-      now: () => Date.parse('2026-08-25T20:00:00Z')
+      resolveBinary,
+      capture,
+      env: { PATH: '/usr/local/bin', GEMINI_API_KEY: 'other-lane', GOOGLE_OAUTH_ACCESS_TOKEN: 'other-login' }
     })
-
-    expect(requests.map((request) => request.url)).toEqual([
-      expect.stringContaining('loadCodeAssist'),
-      expect.stringContaining('retrieveUserQuotaSummary')
+    expect(capture.mock.calls[0]).toEqual(['/usr/local/bin/agy', { PATH: '/usr/local/bin' }])
+    expect(snapshot?.windows?.map(({ id, remainingPercent }) => [id, remainingPercent])).toEqual([
+      ['agy-gemini-5h', 41], ['agy-3p-5h', 79]
     ])
-    expect(requests[0]?.init?.headers).toEqual(
-      expect.objectContaining({ Authorization: 'Bearer private-access-token' })
-    )
-    expect(requests[1]?.init?.body).toBe(JSON.stringify({ project: 'quota-project' }))
-    expect(snapshot?.windows).toHaveLength(5)
-    expect(
-      snapshot?.windows?.find((window) => window.id === 'agy-gemini-argon-wtu-weekly')
-    ).toMatchObject({
-      label: 'Gemini 4 Argon Weekly',
-      remainingPercent: 75,
-      usedPercent: 25
-    })
-    expect(snapshot).toMatchObject({
-      provider: 'antigravity',
-      source: 'agy-quota-summary',
-      planType: 'Google AI Ultra',
-      windows: expect.arrayContaining([expect.objectContaining({ label: 'Claude/GPT 5H' })])
-    })
-    expect(JSON.stringify(snapshot)).not.toContain('private')
-    expect(JSON.stringify(snapshot)).not.toContain(tokenFilePath)
+    expect(snapshot?.windows?.[0]?.resetAt).toBe('2026-12-04T01:50:53.000Z')
   })
 
-  async function tokenFile(expiry: string): Promise<string> {
-    const root = await mkdtemp(join(tmpdir(), 'taskwraith-agy-quota-'))
-    const tokenFilePath = join(root, 'antigravity-oauth-token')
-    await writeFile(
-      tokenFilePath,
-      JSON.stringify({
-        token: {
-          access_token: 'private-access-token',
-          refresh_token: 'private-refresh-token',
-          expiry
-        }
-      })
-    )
-    return tokenFilePath
-  }
-
-  function json(value: unknown): Response {
-    return new Response(JSON.stringify(value), {
-      status: 200,
-      headers: { 'Content-Type': 'application/json' }
-    })
-  }
-
-  const loadCodeAssist = () => json({ cloudaicompanionProject: 'quota-project' })
-  const quotaSummary = () =>
-    json({ groups: [{ buckets: [{ bucketId: 'gemini-5h', remainingFraction: 1 }] }] })
-
-  it('sends no token-bearing request once consent is withdrawn', async () => {
-    const tokenFilePath = await tokenFile('2026-08-26T20:00:00Z')
-    const requests: string[] = []
-    consentHeld = false
-
-    const snapshot = await fetchAntigravityCliQuotaSummary({
-      tokenFilePath,
-      fetchImpl: async (url) => {
-        requests.push(url)
-        return url.includes('loadCodeAssist') ? loadCodeAssist() : quotaSummary()
-      },
-      now: () => Date.parse('2026-08-25T20:00:00Z')
-    })
-
-    expect(snapshot).toBeNull()
-    expect(requests).toEqual([])
-  })
-
-  it('a withdrawal while loadCodeAssist is in flight lets it finish and sends nothing after it', async () => {
-    const tokenFilePath = await tokenFile('2026-08-26T20:00:00Z')
-    const requests: string[] = []
-    let releaseLoad!: () => void
-    let loadSignal: AbortSignal | undefined
-
-    const snapshot = fetchAntigravityCliQuotaSummary({
-      tokenFilePath,
-      fetchImpl: async (url, init) => {
-        requests.push(url)
-        if (!url.includes('loadCodeAssist')) return quotaSummary()
-        loadSignal = init?.signal ?? undefined
-        await new Promise<void>((resolve) => {
-          releaseLoad = resolve
-        })
-        return loadCodeAssist()
-      },
-      now: () => Date.parse('2026-08-25T20:00:00Z')
-    })
-    for (let attempt = 0; attempt < 50 && !releaseLoad; attempt += 1) {
-      await new Promise((resolve) => setTimeout(resolve, 1))
-    }
-    expect(requests).toEqual([expect.stringContaining('loadCodeAssist')])
-
-    consentHeld = false
-    releaseLoad()
-
-    await expect(snapshot).resolves.toBeNull()
-    // The request already sent is not aborted for the withdrawal; the next one
-    // is never sent.
-    expect(loadSignal?.aborted).toBe(false)
-    expect(requests).toEqual([expect.stringContaining('loadCodeAssist')])
-  })
-
-  it('a withdrawal while the token refresh is in flight sends no bearer request after it', async () => {
-    // Expires inside the refresh leeway, so the refresh token is used first.
-    const tokenFilePath = await tokenFile('2026-08-25T20:01:00Z')
-    const requests: string[] = []
-    let releaseRefresh!: () => void
-
-    const snapshot = fetchAntigravityCliQuotaSummary({
-      tokenFilePath,
-      fetchImpl: async (url) => {
-        requests.push(url)
-        if (url.includes('oauth2')) {
-          await new Promise<void>((resolve) => {
-            releaseRefresh = resolve
-          })
-          return json({ access_token: 'refreshed-access-token' })
-        }
-        return url.includes('loadCodeAssist') ? loadCodeAssist() : quotaSummary()
-      },
-      now: () => Date.parse('2026-08-25T20:00:00Z')
-    })
-    for (let attempt = 0; attempt < 50 && !releaseRefresh; attempt += 1) {
-      await new Promise((resolve) => setTimeout(resolve, 1))
-    }
-    expect(requests).toEqual([expect.stringContaining('oauth2')])
-
-    consentHeld = false
-    releaseRefresh()
-
-    await expect(snapshot).resolves.toBeNull()
-    expect(requests).toEqual([expect.stringContaining('oauth2')])
+  it('lets callers fall back when the official usage command is unavailable', async () => {
+    const capture = vi.fn(async () => { throw new Error('unknown command') })
+    await expect(fetchAntigravityCliQuotaSummary({ resolveBinary, capture })).resolves.toBeNull()
+    expect(parseAntigravityQuotaSummary({ status: 'ERROR', command: { name: 'usage' } })).toBeNull()
   })
 })

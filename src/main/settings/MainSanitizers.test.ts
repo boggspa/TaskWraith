@@ -926,11 +926,11 @@ describe('MainSanitizers settings patches', () => {
     )
   })
 
-  it('fails closed for walled AntiGravity and historical Gemini active selections', () => {
+  it('preserves AntiGravity selections and normalizes historical Gemini', () => {
     setAntigravityGeminiApiKeyConfiguredProbe(() => false)
     const { sanitizeSettingsPatch } = makeSanitizers(makeSettings({ activeProvider: 'claude' }))
 
-    expect(sanitizeSettingsPatch({ activeProvider: 'antigravity' }).activeProvider).toBe('claude')
+    expect(sanitizeSettingsPatch({ activeProvider: 'antigravity' }).activeProvider).toBe('antigravity')
     expect(sanitizeSettingsPatch({ activeProvider: 'gemini' }).activeProvider).toBe('claude')
   })
 
@@ -1974,21 +1974,21 @@ describe('AntiGravity opt-in admission (S0b settings-aware gate)', () => {
     expect(availableProviderIds()).toContain('antigravity')
   })
 
-  it('excludes antigravity from the offer set when settings are absent (fail closed)', () => {
-    expect(selectableProviderIds()).not.toContain('antigravity')
-    expect(selectableProviderIds(enabledNoConsent)).not.toContain('antigravity')
+  it('includes AntiGravity before runtime setup', () => {
+    expect(selectableProviderIds()).toContain('antigravity')
+    expect(selectableProviderIds(enabledNoConsent)).toContain('antigravity')
   })
 
-  it('includes antigravity in the offer set only when enabled AND consent recorded', () => {
+  it('includes AntiGravity for an existing legacy profile', () => {
     expect(selectableProviderIds(optedIn)).toContain('antigravity')
   })
 
-  it('assertLiveProviderId rejects antigravity without opt-in settings (fail closed)', () => {
-    expect(() => assertLiveProviderId('antigravity')).toThrow()
-    expect(() => assertLiveProviderId('antigravity', enabledNoConsent)).toThrow()
+  it('assertLiveProviderId accepts AntiGravity without legacy settings', () => {
+    expect(assertLiveProviderId('antigravity')).toBe('antigravity')
+    expect(assertLiveProviderId('antigravity', enabledNoConsent)).toBe('antigravity')
   })
 
-  it('assertLiveProviderId admits antigravity only with a full opt-in', () => {
+  it('assertLiveProviderId accepts AntiGravity from an existing profile', () => {
     expect(assertLiveProviderId('antigravity', optedIn)).toBe('antigravity')
   })
 
@@ -1997,14 +1997,14 @@ describe('AntiGravity opt-in admission (S0b settings-aware gate)', () => {
   })
 })
 
-describe('AntiGravity Gemini API-key admission (independent of the AGY opt-in lane)', () => {
+describe('AntiGravity offer intent is independent of API credentials', () => {
   afterEach(() => {
     resetAntigravityGeminiApiKeyConfiguredProbeForTests()
   })
 
-  it('defaults to excluding antigravity when no Gemini API key is configured', () => {
-    expect(selectableProviderIds()).not.toContain('antigravity')
-    expect(() => assertLiveProviderId('antigravity')).toThrow()
+  it('offers AntiGravity independently of API-key setup', () => {
+    expect(selectableProviderIds()).toContain('antigravity')
+    expect(assertLiveProviderId('antigravity')).toBe('antigravity')
   })
 
   it('admits antigravity via a configured Gemini API key alone, with no opt-in', () => {
@@ -2020,11 +2020,11 @@ describe('AntiGravity Gemini API-key admission (independent of the AGY opt-in la
     expect(assertLiveProviderId('antigravity', optedIn)).toBe('antigravity')
   })
 
-  it('fails closed when neither the opt-in lane nor a configured key admits antigravity', () => {
+  it('ignores the legacy opt-in fields when no key is configured', () => {
     setAntigravityGeminiApiKeyConfiguredProbe(() => false)
     const enabledNoConsent = { antigravityEnabled: true, antigravityOptInAcceptedAt: null }
-    expect(selectableProviderIds(enabledNoConsent)).not.toContain('antigravity')
-    expect(() => assertLiveProviderId('antigravity', enabledNoConsent)).toThrow()
+    expect(selectableProviderIds(enabledNoConsent)).toContain('antigravity')
+    expect(assertLiveProviderId('antigravity', enabledNoConsent)).toBe('antigravity')
   })
 
   it('keeps gemini retired even when a Gemini API key is configured', () => {

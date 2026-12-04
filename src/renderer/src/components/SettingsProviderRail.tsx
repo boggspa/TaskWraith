@@ -34,9 +34,7 @@ export interface SettingsProviderRailEntry {
 }
 
 /**
- * Canonical rail order. The existing Providers-tab pin ("buries the
- * AntiGravity risk-consent card after Ollama") stays true because the
- * conditional AntiGravity tab is always last. Retired providers have no tab.
+ * Canonical rail order, with Codex, Claude and AntiGravity first.
  */
 export const SETTINGS_PROVIDER_RAIL_ORDER: readonly {
   id: SettingsProviderRailId
@@ -44,6 +42,7 @@ export const SETTINGS_PROVIDER_RAIL_ORDER: readonly {
 }[] = [
   { id: 'codex', group: 'subscription' },
   { id: 'claude', group: 'subscription' },
+  { id: 'antigravity', group: 'subscription' },
   { id: 'kimi', group: 'subscription' },
   { id: 'grok', group: 'subscription' },
   { id: 'muse', group: 'subscription' },
@@ -51,8 +50,7 @@ export const SETTINGS_PROVIDER_RAIL_ORDER: readonly {
   { id: 'ollama', group: 'api' },
   { id: 'pi', group: 'api' },
   { id: 'mistral', group: 'api' },
-  { id: 'api-usage', group: 'api' },
-  { id: 'antigravity', group: 'conditional' }
+  { id: 'api-usage', group: 'api' }
 ]
 
 /** Per-viewer convenience only: the last rail tab the user looked at. */

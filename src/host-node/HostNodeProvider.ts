@@ -66,8 +66,6 @@ export interface HostNodeProviderInventoryModel {
  */
 export interface HostNodeProvider {
   readonly providerId: string
-  /** Explicit marker for the one non-static provider whose adapter rechecks its consent/auth wall. */
-  readonly conditionalAdmission?: 'antigravity-live-guarded'
   readonly displayProvider: string
   readonly shortCode: string
   readonly offers: HostProviderOffersProjection

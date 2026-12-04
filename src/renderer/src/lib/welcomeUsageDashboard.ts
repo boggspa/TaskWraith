@@ -119,8 +119,8 @@ const LEGACY_AGBENCH_GLOBAL_CHATS_WORKSPACE_KEYS = new Set([
 
 /**
  * Reporting inventory, deliberately independent from provider offer/admission.
- * Historical Gemini and conditionally offered AntiGravity remain visible in
- * ledgers, while every unused identity is represented by a zero-filled row.
+ * Historical provider identities remain visible in ledgers. Unused identities
+ * are represented by a zero-filled row.
  */
 const WELCOME_USAGE_PROVIDER_MEMBERSHIP: Readonly<Record<ProviderId, true>> = {
   gemini: true,

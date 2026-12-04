@@ -962,36 +962,22 @@ describe('SettingsPanel provider cards', () => {
     expect(pane(usageHtml)).not.toContain('data-provider="pi"')
   })
 
-  it('buries the AntiGravity risk-consent tab after Ollama, last on the rail', () => {
-    const html = renderToStaticMarkup(<SettingsPanel {...makeSettingsProps()} />)
-
-    const order = railTabOrder(html)
-    expect(order.indexOf('ollama')).toBeGreaterThan(-1)
-    expect(order.indexOf('antigravity')).toBeGreaterThan(order.indexOf('ollama'))
-    expect(order[order.length - 1]).toBe('antigravity')
-    // Unconsented: the rail dot is red and says why.
-    expect(railTab(html, 'antigravity')).toContain('settings-provider-auth-status-dot-not-available')
-    expect(railTab(html, 'antigravity')).toContain(
-      'title="AntiGravity · Disabled — explicit consent required"'
-    )
-
-    const antigravityHtml = renderToStaticMarkup(
+  it('features AntiGravity third and offers setup from a fresh profile', () => {
+    const html = renderToStaticMarkup(
       <SettingsPanel {...makeSettingsProps({ defaultProviderRailSelection: 'antigravity' })} />
     )
-    const card = pane(antigravityHtml)
+    expect(railTabOrder(html).slice(0, 3)).toEqual(['codex', 'claude', 'antigravity'])
+    const card = pane(html)
     expect(card).toContain('data-provider="antigravity"')
-    expect(card).toContain('Disabled — explicit consent required')
-    expect(card).toContain('ban-risk; requires explicit consent')
-    expect(card).toContain('Accept risk and enable')
+    expect(card).toContain('Open Terminal to sign in')
+    expect(card).not.toContain('Accept risk and enable')
   })
 
-  it('offers the shared CLI upgrade flow inside the consented AntiGravity lane', () => {
+  it('offers the shared CLI upgrade flow inside AntiGravity settings', () => {
     const html = renderToStaticMarkup(
       <SettingsPanel
         {...makeSettingsProps({
           defaultProviderRailSelection: 'antigravity',
-          antigravityEnabled: true,
-          antigravityOptInAcceptedAt: 1_700_000_000_000,
           onProviderLogin: () => {},
           onProviderUpgrade: () => {},
           providerCliUpgradeState: { antigravity: 'opened' }
@@ -999,11 +985,6 @@ describe('SettingsPanel provider cards', () => {
       />
     )
 
-    // Consent recorded: the rail dot turns amber with the card's own wording.
-    expect(railTab(html, 'antigravity')).toContain('settings-provider-auth-status-dot-partial')
-    expect(railTab(html, 'antigravity')).toContain(
-      'title="AntiGravity · Risk acceptance recorded"'
-    )
     const card = pane(html)
     expect(card).toContain('data-provider="antigravity"')
     expect(card).toContain('Open Terminal to sign in')
@@ -1100,7 +1081,7 @@ describe('SettingsPanel provider cards', () => {
     expect(devin).toContain('first-class Devin ACP provider')
   })
 
-  it('hides the AntiGravity connected-surface card until an admission lane is live', () => {
+  it('shows AntiGravity runtime status before setup', () => {
     const html = renderToStaticMarkup(
       <SettingsPanel {...makeSettingsProps({ activeTab: 'mcp' })} />
     )
@@ -1108,7 +1089,7 @@ describe('SettingsPanel provider cards', () => {
     // AntiGravity is offered CONDITIONALLY, so with neither the agy risk opt-in
     // nor a configured Gemini API key it must not appear as an offer surface —
     // and must not inflate the "providers reporting MCP/bridge status" total.
-    expect(html).not.toContain('settings-mcp-server-card provider-antigravity')
+    expect(html).toContain('settings-mcp-server-card provider-antigravity')
     expect(html).toContain('settings-mcp-server-card provider-claude')
   })
 
@@ -1117,8 +1098,6 @@ describe('SettingsPanel provider cards', () => {
       <SettingsPanel
         {...makeSettingsProps({
           activeTab: 'mcp',
-          antigravityEnabled: true,
-          antigravityOptInAcceptedAt: 1_700_000_000_000,
           providerStatusByProvider: {
             antigravity: { available: true, authState: 'oauth' }
           }
@@ -1150,8 +1129,6 @@ describe('SettingsPanel provider cards', () => {
       <SettingsPanel
         {...makeSettingsProps({
           activeTab: 'mcp',
-          antigravityEnabled: true,
-          antigravityOptInAcceptedAt: 1_700_000_000_000,
           providerStatusByProvider: {
             antigravity: { available: false, authState: 'unknown' }
           }
@@ -1168,7 +1145,7 @@ describe('SettingsPanel provider cards', () => {
     expect(card).toContain('<span class="settings-mcp-state-pill">unavailable</span>')
     expect(card).not.toContain('>gated</span>')
     expect(card).toContain('not available')
-    expect(card).toContain('admitted but not ready')
+    expect(card).toContain('Set up the official agy CLI or configure a Gemini API key')
   })
 
   it('reports the AntiGravity Gemini API lane as a bridge-backed tool surface', () => {
@@ -1176,8 +1153,6 @@ describe('SettingsPanel provider cards', () => {
       <SettingsPanel
         {...makeSettingsProps({
           activeTab: 'mcp',
-          antigravityEnabled: true,
-          antigravityOptInAcceptedAt: 1_700_000_000_000,
           providerStatusByProvider: {
             antigravity: { available: true, authState: 'api-key', binarySource: 'gemini-api' }
           }
@@ -1668,13 +1643,11 @@ describe('SettingsPanel provider cards', () => {
     expect(html).toContain('Kimi, Mistral, and Main authority 120s')
   })
 
-  it('adds the conditional AntiGravity timeout control only after admission', () => {
+  it('shows the AntiGravity timeout control before setup', () => {
     const html = renderToStaticMarkup(
       <SettingsPanel
         {...makeSettingsProps({
-          activeTab: 'behavior',
-          antigravityEnabled: true,
-          antigravityOptInAcceptedAt: 1_700_000_000_000
+          activeTab: 'behavior'
         })}
       />
     )

@@ -531,15 +531,15 @@ describe('normalizeAgentRunPayload — wrapper-level invariants (faked deps)', (
     }
   })
 
-  it('fails closed for AntiGravity before workspace admission until recorded consent is present', () => {
+  it('normalizes AntiGravity through the ordinary workspace admission', () => {
     const deps = makeDeps()
-    expect(() =>
+    expect(
       normalizeAgentRunPayload(
         { provider: 'antigravity', scope: 'workspace', workspace: '/repo', prompt: 'x' },
         deps
       )
-    ).toThrow(/unavailable for new runs/i)
-    expect(vi.mocked(deps.canonicalWorkspacePath)).not.toHaveBeenCalled()
+    ).toMatchObject({ provider: 'antigravity' })
+    expect(vi.mocked(deps.canonicalWorkspacePath)).toHaveBeenCalled()
   })
 
   it('admits AntiGravity at the run chokepoint only with enabled recorded consent', () => {

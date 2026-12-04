@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import {
   AGY_USAGE_COMMAND,
   AGY_USAGE_TUI_ARGS,
@@ -10,10 +10,6 @@ import {
   type AgyUsageProbeDependencies
 } from './AntigravityUsage'
 import { isAuthenticatedAgyRateLimitConnection } from './AntigravityCombinedModelCatalog'
-import {
-  resetAntigravityAgyOptInEnabledProbeForTests,
-  setAntigravityAgyOptInEnabledProbe
-} from './AntigravityAgyOptInEnabledSignal'
 
 const optedIn = { antigravityEnabled: true, antigravityOptInAcceptedAt: 1 }
 const now = () => '2026-07-23T12:00:00.000Z'
@@ -299,48 +295,8 @@ describe('parseAgyUsagePanel', () => {
 })
 
 describe('fetchAuthenticatedAgyQuotaSnapshot', () => {
-  // The live consent read main wires from persisted settings. `settings` passed
-  // in is the caller's earlier snapshot; this is what the user holds now.
-  let consentHeld = true
-  beforeEach(() => {
-    consentHeld = true
-    setAntigravityAgyOptInEnabledProbe(() => consentHeld)
-  })
-  afterEach(() => {
-    resetAntigravityAgyOptInEnabledProbeForTests()
-  })
 
-  it('reads consent again after the binary resolves: a withdrawal inside that wait spawns nothing and goes silent', async () => {
-    let releaseBinary!: () => void
-    const resolveBinary = vi.fn(
-      () =>
-        new Promise<{ binaryPath: string; source: 'path' }>((resolve) => {
-          releaseBinary = () =>
-            resolve({ binaryPath: '/Users/test/.local/bin/agy', source: 'path' })
-        })
-    )
-    const spawnPty = vi.fn(() => ptyThatRenders(observedPanel()).pty)
-    const snapshot = fetchAuthenticatedAgyQuotaSnapshot(optedIn, true, {
-      cwd: '/private/tmp/agy-test',
-      resolveBinary,
-      spawnPty,
-      now,
-      ...immediateTimers()
-    })
-    await Promise.resolve()
-    expect(resolveBinary).toHaveBeenCalledTimes(1)
 
-    consentHeld = false
-    releaseBinary()
-
-    await expect(snapshot).resolves.toEqual({
-      provider: 'antigravity',
-      source: 'agy-usage-tui',
-      configured: false,
-      fetchedAt: '2026-07-23T12:00:00.000Z'
-    })
-    expect(spawnPty).not.toHaveBeenCalled()
-  })
 
   it('control: with consent still held after the binary resolves, the probe spawns', async () => {
     const spawnPty = vi.fn(() => ptyThatRenders(observedPanel()).pty)
@@ -401,26 +357,7 @@ describe('fetchAuthenticatedAgyQuotaSnapshot', () => {
     expect(spawnPty).not.toHaveBeenCalled()
   })
 
-  it('stays fully silent (configured false, no reason) when no opt-in is recorded', async () => {
-    // The one state that must NOT surface: without recorded consent the
-    // ban-risk lane does not exist as far as any meter is concerned.
-    const resolveBinary = vi.fn()
-    const spawnPty = vi.fn()
-
-    const snapshot = await fetchAuthenticatedAgyQuotaSnapshot({}, true, {
-      cwd: '/private/tmp/agy-test',
-      resolveBinary,
-      spawnPty,
-      now
-    })
-
-    expect(snapshot).toMatchObject({ configured: false })
-    expect(snapshot.error).toBeUndefined()
-    expect(resolveBinary).not.toHaveBeenCalled()
-    expect(spawnPty).not.toHaveBeenCalled()
-  })
-
-  it('does not resolve or launch before recorded consent and authenticated S4 connection', async () => {
+  it('does not resolve or launch without an authenticated connection', async () => {
     const resolveBinary = vi.fn()
     const spawnPty = vi.fn()
 
@@ -431,7 +368,7 @@ describe('fetchAuthenticatedAgyQuotaSnapshot', () => {
         spawnPty,
         now
       })
-    ).resolves.toMatchObject({ configured: false })
+    ).resolves.toMatchObject({ configured: true, error: expect.stringContaining('no authenticated agy connection') })
 
     expect(resolveBinary).not.toHaveBeenCalled()
     expect(spawnPty).not.toHaveBeenCalled()

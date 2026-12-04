@@ -1,6 +1,6 @@
 import { ipcMain, type IpcMainInvokeEvent } from 'electron'
 import type { AgentThreadForkCapability, ChatRecord, ProviderId } from '../store/types'
-import { ANTIGRAVITY_PROVIDER_ID, isLiveSelectableProvider } from '../../shared/retiredProviders'
+import { isLiveSelectableProvider } from '../../shared/retiredProviders'
 
 type ThreadListParams = {
   limit?: number
@@ -168,7 +168,7 @@ function forkCapability(
       detail: 'Creates a provider-native Codex thread fork through thread/fork.'
     }
   }
-  if (!isLiveSelectableProvider(provider) && provider !== ANTIGRAVITY_PROVIDER_ID) {
+  if (!isLiveSelectableProvider(provider)) {
     return {
       provider,
       label: 'Fork unavailable',

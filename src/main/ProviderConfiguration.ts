@@ -3,7 +3,6 @@ import { resolveCliProviderBinary } from './providers/CliProviderRuntime'
 import { getOllamaStatusSnapshot } from './ollama/OllamaProvider'
 import { discoverAuthenticatedAgyModels } from './antigravity/AntigravityModelDiscovery'
 import type { AntigravityCombinedCatalogModel } from './antigravity/AntigravityCombinedModelCatalog'
-import { isAntigravityOptInEnabled } from '../shared/retiredProviders'
 
 export interface ConfiguredProviderModel {
   id: string
@@ -102,16 +101,6 @@ function configuredStatusIsAuthenticated(status: {
     .toLowerCase()
   return ['oauth', 'api-key', 'apikey', 'authenticated', 'chatgpt', 'not-required'].includes(
     authState
-  )
-}
-
-function hasConfiguredGeminiApiKey(generation: string | null | undefined): boolean {
-  const normalized = generation?.trim()
-  return Boolean(
-    normalized &&
-    normalized !== 'missing' &&
-    normalized !== 'unconfigured' &&
-    normalized !== 'unavailable'
   )
 }
 
@@ -257,37 +246,27 @@ function configuredProviderProbes(
           Boolean(dependencies.getDevinConfiguredCredentialPresent?.())
       }))
   })
-  let apiKeyConfigured = false
-  try {
-    apiKeyConfigured = hasConfiguredGeminiApiKey(
-      dependencies.getAntigravityGeminiApiKeyGeneration?.(settings)
-    )
-  } catch {
-    apiKeyConfigured = false
-  }
-  if (isAntigravityOptInEnabled(settings) || apiKeyConfigured) {
-    const getAntigravityConfiguredModels =
-      dependencies.getAntigravityCombinedModels ??
-      dependencies.getAntigravityConfiguredModels ??
-      discoverAuthenticatedAgyModels
-    probes.push({
-      provider: 'antigravity',
-      includeWhenUnknown: false,
-      deadlineMs: Math.max(deadlineMs, ANTIGRAVITY_CONFIGURED_CATALOG_PROBE_DEADLINE_MS),
-      run: async () => {
-        const models = await getAntigravityConfiguredModels(settings)
-        return { configured: models.length > 0, models }
-      }
-    })
-  }
+  const getAntigravityConfiguredModels =
+    dependencies.getAntigravityCombinedModels ??
+    dependencies.getAntigravityConfiguredModels ??
+    discoverAuthenticatedAgyModels
+  probes.push({
+    provider: 'antigravity',
+    includeWhenUnknown: false,
+    deadlineMs: Math.max(deadlineMs, ANTIGRAVITY_CONFIGURED_CATALOG_PROBE_DEADLINE_MS),
+    run: async () => {
+      const models = await getAntigravityConfiguredModels(settings)
+      return { configured: models.length > 0, models }
+    }
+  })
   return probes
 }
 
 /**
  * The set of statically offered providers the user has actually set up
  * ("logged in + activated") — used to seed a new ensemble's default roster
- * with usable providers. Conditional AntiGravity admission is joined by the
- * caller from its authoritative consent/credential-backed catalog.
+ * with usable providers. The official CLI or the separately configured Gemini API
+ * supplies AntiGravity’s model catalogue.
  *
  *  - claude / codex: gated by their auth field in settings.
  *  - kimi: roster discovery checks an installed binary plus OAuth/provider-key
@@ -351,8 +330,7 @@ function configuredProviderCacheKey(
     // instead of leaving the snapshot frozen on the answer from before it.
     // Flag only: a re-stamped plan or timestamp is not a new generation.
     ollamaCliSignedIn: settings.ollamaCliSignIn?.signedIn === true,
-    antigravityEnabled: settings.antigravityEnabled === true,
-    antigravityOptInAcceptedAt: settings.antigravityOptInAcceptedAt || null,
+    antigravityUseAcp: settings.antigravityUseAcp === true,
     antigravityGeminiApiDisclosureAcceptedAt:
       settings.antigravityGeminiApiDisclosureAcceptedAt || null,
     antigravityGeminiApiKeyGeneration:

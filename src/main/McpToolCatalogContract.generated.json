@@ -1,235 +1,6 @@
 {
-  "digest": "sha256:3253a31f30b51cef5c43f93d47247cba20cd14c2edf8d1f093ce3784b15fabe9",
+  "digest": "sha256:34e22687ca560728600cef973a10d902886a423518ce1e65d836c42867a310c7",
   "toolCount": 226,
-  "antigravityOptIn": {
-    "digest": "sha256:9023cbeada5cc528c50043cefe0cb9d1ac2daef53593cefdeca34e12e8f23f0a",
-    "changedPaths": [
-      {
-        "path": "$.agent_delegation_role.inputSchema.properties.provider.enum",
-        "from": ["codex", "claude", "kimi", "grok", "ollama", "pi", "mistral", "muse", "devin"],
-        "to": [
-          "codex",
-          "claude",
-          "kimi",
-          "grok",
-          "ollama",
-          "pi",
-          "mistral",
-          "muse",
-          "devin",
-          "antigravity"
-        ]
-      },
-      {
-        "path": "$.approval_status.inputSchema.properties.provider.enum",
-        "from": ["codex", "claude", "kimi", "grok", "ollama", "pi", "mistral", "muse", "devin"],
-        "to": [
-          "codex",
-          "claude",
-          "kimi",
-          "grok",
-          "ollama",
-          "pi",
-          "mistral",
-          "muse",
-          "devin",
-          "antigravity"
-        ]
-      },
-      {
-        "path": "$.cancel_active_run.inputSchema.properties.provider.enum",
-        "from": ["codex", "claude", "kimi", "grok", "ollama", "pi", "mistral", "muse", "devin"],
-        "to": [
-          "codex",
-          "claude",
-          "kimi",
-          "grok",
-          "ollama",
-          "pi",
-          "mistral",
-          "muse",
-          "devin",
-          "antigravity"
-        ]
-      },
-      {
-        "path": "$.create_handoff_card.inputSchema.properties.recommendedProvider.enum",
-        "from": ["codex", "claude", "kimi", "grok", "ollama", "pi", "mistral", "muse", "devin"],
-        "to": [
-          "codex",
-          "claude",
-          "kimi",
-          "grok",
-          "ollama",
-          "pi",
-          "mistral",
-          "muse",
-          "devin",
-          "antigravity"
-        ]
-      },
-      {
-        "path": "$.delegate_to_subthread.inputSchema.properties.provider.enum",
-        "from": ["codex", "claude", "kimi", "grok", "ollama", "pi", "mistral", "muse", "devin"],
-        "to": [
-          "codex",
-          "claude",
-          "kimi",
-          "grok",
-          "ollama",
-          "pi",
-          "mistral",
-          "muse",
-          "devin",
-          "antigravity"
-        ]
-      },
-      {
-        "path": "$.delegate_wave.inputSchema.properties.workers.items.properties.provider.enum",
-        "from": ["codex", "claude", "kimi", "grok", "ollama", "pi", "mistral", "muse", "devin"],
-        "to": [
-          "codex",
-          "claude",
-          "kimi",
-          "grok",
-          "ollama",
-          "pi",
-          "mistral",
-          "muse",
-          "devin",
-          "antigravity"
-        ]
-      },
-      {
-        "path": "$.ensemble_bossman_control.inputSchema.properties.provider.enum",
-        "from": ["codex", "claude", "kimi", "grok", "ollama", "pi", "mistral", "muse", "devin"],
-        "to": [
-          "codex",
-          "claude",
-          "kimi",
-          "grok",
-          "ollama",
-          "pi",
-          "mistral",
-          "muse",
-          "devin",
-          "antigravity"
-        ]
-      },
-      {
-        "path": "$.ensemble_bossman_control.inputSchema.properties.replacement.properties.provider.enum",
-        "from": ["codex", "claude", "kimi", "grok", "ollama", "pi", "mistral", "muse", "devin"],
-        "to": [
-          "codex",
-          "claude",
-          "kimi",
-          "grok",
-          "ollama",
-          "pi",
-          "mistral",
-          "muse",
-          "devin",
-          "antigravity"
-        ]
-      },
-      {
-        "path": "$.ensemble_roster_edit.inputSchema.properties.participant.properties.provider.enum",
-        "from": ["codex", "claude", "kimi", "grok", "ollama", "pi", "mistral", "muse", "devin"],
-        "to": [
-          "codex",
-          "claude",
-          "kimi",
-          "grok",
-          "ollama",
-          "pi",
-          "mistral",
-          "muse",
-          "devin",
-          "antigravity"
-        ]
-      },
-      {
-        "path": "$.ensemble_roster_edit.inputSchema.properties.preset.properties.participants.items.properties.provider.enum",
-        "from": ["codex", "claude", "kimi", "grok", "ollama", "pi", "mistral", "muse", "devin"],
-        "to": [
-          "codex",
-          "claude",
-          "kimi",
-          "grok",
-          "ollama",
-          "pi",
-          "mistral",
-          "muse",
-          "devin",
-          "antigravity"
-        ]
-      },
-      {
-        "path": "$.list_active_runs.inputSchema.properties.provider.enum",
-        "from": ["codex", "claude", "kimi", "grok", "ollama", "pi", "mistral", "muse", "devin"],
-        "to": [
-          "codex",
-          "claude",
-          "kimi",
-          "grok",
-          "ollama",
-          "pi",
-          "mistral",
-          "muse",
-          "devin",
-          "antigravity"
-        ]
-      },
-      {
-        "path": "$.provider_auth_status.inputSchema.properties.provider.enum",
-        "from": ["codex", "claude", "kimi", "grok", "ollama", "pi", "mistral", "muse", "devin"],
-        "to": [
-          "codex",
-          "claude",
-          "kimi",
-          "grok",
-          "ollama",
-          "pi",
-          "mistral",
-          "muse",
-          "devin",
-          "antigravity"
-        ]
-      },
-      {
-        "path": "$.provider_usage_status.inputSchema.properties.provider.enum",
-        "from": ["codex", "claude", "kimi", "grok", "ollama", "pi", "mistral", "muse", "devin"],
-        "to": [
-          "codex",
-          "claude",
-          "kimi",
-          "grok",
-          "ollama",
-          "pi",
-          "mistral",
-          "muse",
-          "devin",
-          "antigravity"
-        ]
-      },
-      {
-        "path": "$.raw_provider_events.inputSchema.properties.provider.enum",
-        "from": ["codex", "claude", "kimi", "grok", "ollama", "pi", "mistral", "muse", "devin"],
-        "to": [
-          "codex",
-          "claude",
-          "kimi",
-          "grok",
-          "ollama",
-          "pi",
-          "mistral",
-          "muse",
-          "devin",
-          "antigravity"
-        ]
-      }
-    ]
-  },
   "tools": {
     "agent_delegation_role": {
       "annotations": {
@@ -245,7 +16,18 @@
             "type": "string"
           },
           "provider": {
-            "enum": ["codex", "claude", "kimi", "grok", "ollama", "pi", "mistral", "muse", "devin"],
+            "enum": [
+              "codex",
+              "claude",
+              "antigravity",
+              "kimi",
+              "grok",
+              "ollama",
+              "pi",
+              "mistral",
+              "muse",
+              "devin"
+            ],
             "type": "string"
           },
           "role": {
@@ -318,7 +100,18 @@
           },
           "provider": {
             "description": "Optional provider override. With an explicit runId in the current chat, defaults to that run's provider; otherwise defaults to the calling agent's provider.",
-            "enum": ["codex", "claude", "kimi", "grok", "ollama", "pi", "mistral", "muse", "devin"],
+            "enum": [
+              "codex",
+              "claude",
+              "antigravity",
+              "kimi",
+              "grok",
+              "ollama",
+              "pi",
+              "mistral",
+              "muse",
+              "devin"
+            ],
             "type": "string"
           },
           "runId": {
@@ -1034,7 +827,18 @@
           },
           "provider": {
             "description": "Provider that owns the run.",
-            "enum": ["codex", "claude", "kimi", "grok", "ollama", "pi", "mistral", "muse", "devin"],
+            "enum": [
+              "codex",
+              "claude",
+              "antigravity",
+              "kimi",
+              "grok",
+              "ollama",
+              "pi",
+              "mistral",
+              "muse",
+              "devin"
+            ],
             "type": "string"
           },
           "runId": {
@@ -2403,7 +2207,18 @@
             "type": "string"
           },
           "recommendedProvider": {
-            "enum": ["codex", "claude", "kimi", "grok", "ollama", "pi", "mistral", "muse", "devin"],
+            "enum": [
+              "codex",
+              "claude",
+              "antigravity",
+              "kimi",
+              "grok",
+              "ollama",
+              "pi",
+              "mistral",
+              "muse",
+              "devin"
+            ],
             "type": "string"
           },
           "selectedFiles": {
@@ -2708,7 +2523,18 @@
           },
           "provider": {
             "description": "Which selectable TaskWraith provider should run the sub-thread. Selection is still subject to current runtime admission.",
-            "enum": ["codex", "claude", "kimi", "grok", "ollama", "pi", "mistral", "muse", "devin"],
+            "enum": [
+              "codex",
+              "claude",
+              "antigravity",
+              "kimi",
+              "grok",
+              "ollama",
+              "pi",
+              "mistral",
+              "muse",
+              "devin"
+            ],
             "type": "string"
           },
           "reasoningEffort": {
@@ -2792,6 +2618,7 @@
                   "enum": [
                     "codex",
                     "claude",
+                    "antigravity",
                     "kimi",
                     "grok",
                     "ollama",
@@ -3236,7 +3063,18 @@
           },
           "provider": {
             "description": "For check_quota_resets: optional provider filter.",
-            "enum": ["codex", "claude", "kimi", "grok", "ollama", "pi", "mistral", "muse", "devin"],
+            "enum": [
+              "codex",
+              "claude",
+              "antigravity",
+              "kimi",
+              "grok",
+              "ollama",
+              "pi",
+              "mistral",
+              "muse",
+              "devin"
+            ],
             "type": "string"
           },
           "quarantineScope": {
@@ -3280,6 +3118,7 @@
                 "enum": [
                   "codex",
                   "claude",
+                  "antigravity",
                   "kimi",
                   "grok",
                   "ollama",
@@ -3667,6 +3506,7 @@
                 "enum": [
                   "codex",
                   "claude",
+                  "antigravity",
                   "kimi",
                   "grok",
                   "ollama",
@@ -3756,6 +3596,7 @@
                       "enum": [
                         "codex",
                         "claude",
+                        "antigravity",
                         "kimi",
                         "grok",
                         "ollama",
@@ -4062,7 +3903,7 @@
         "openWorldHint": false,
         "readOnlyHint": false
       },
-      "description": "Commit one verified logical slice without consuming the shared Git index. Use mode=\"pathspec\" when you own the complete working-tree content of every declared tracked path. Use mode=\"private_index\" with an isolated patch when committing only selected hunks or adding new files. Use mode=\"contribution\" with the exact captured file set to commit this task’s mediated write_file/replace edits with no patch to construct. A message-only/bare commit is refused. The result includes the commit SHA and exact committed paths.",
+      "description": "Commit one verified logical slice without consuming the shared Git index. Use mode=\"pathspec\" when you own the complete working-tree content of every declared tracked path. Use mode=\"private_index\" with an isolated patch when committing only selected hunks or adding new files. Use mode=\"contribution\" with exact captured paths to commit mediated write_file/replace edits without supplying a patch. A message-only/bare commit is refused. The result includes the commit SHA and exact committed paths.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -4847,7 +4688,18 @@
           },
           "provider": {
             "description": "Optional provider filter. Omit to include all providers.",
-            "enum": ["codex", "claude", "kimi", "grok", "ollama", "pi", "mistral", "muse", "devin"],
+            "enum": [
+              "codex",
+              "claude",
+              "antigravity",
+              "kimi",
+              "grok",
+              "ollama",
+              "pi",
+              "mistral",
+              "muse",
+              "devin"
+            ],
             "type": "string"
           }
         },
@@ -5823,7 +5675,18 @@
       "inputSchema": {
         "properties": {
           "provider": {
-            "enum": ["codex", "claude", "kimi", "grok", "ollama", "pi", "mistral", "muse", "devin"],
+            "enum": [
+              "codex",
+              "claude",
+              "antigravity",
+              "kimi",
+              "grok",
+              "ollama",
+              "pi",
+              "mistral",
+              "muse",
+              "devin"
+            ],
             "type": "string"
           }
         },
@@ -5843,7 +5706,18 @@
         "properties": {
           "provider": {
             "description": "Optional provider to filter to. Omit to return every live selectable provider.",
-            "enum": ["codex", "claude", "kimi", "grok", "ollama", "pi", "mistral", "muse", "devin"],
+            "enum": [
+              "codex",
+              "claude",
+              "antigravity",
+              "kimi",
+              "grok",
+              "ollama",
+              "pi",
+              "mistral",
+              "muse",
+              "devin"
+            ],
             "type": "string"
           }
         },
@@ -5871,7 +5745,18 @@
             "type": "number"
           },
           "provider": {
-            "enum": ["codex", "claude", "kimi", "grok", "ollama", "pi", "mistral", "muse", "devin"],
+            "enum": [
+              "codex",
+              "claude",
+              "antigravity",
+              "kimi",
+              "grok",
+              "ollama",
+              "pi",
+              "mistral",
+              "muse",
+              "devin"
+            ],
             "type": "string"
           },
           "runId": {

@@ -46,15 +46,11 @@ Rules, in priority order:
    [`scripts/provider-intent.json`](../../scripts/provider-intent.json) and enforced
    by `npm run guard:provider-intent`.
 
-   Some approved providers are deliberately **not** in that set because they
-   are offered only behind a consent/credential wall — today AntiGravity, which
-   requires the two-part opt-in (ban-risk acknowledgement) plus a configured
-   key. These are recorded in `conditionallyOfferedProviderIds`, and the guard
-   inverts the check for them: appearing in a static live set is a failure.
-   Their absence from `LIVE_SELECTABLE_PROVIDER_IDS` is the approved design,
-   not drift — do not "fix" it. Every gate reads
-   `isLiveSelectableProvider(p) || (p === '<id>' && <condition>)`, so promoting
-   one short-circuits its condition and silently deletes the wall.
+   AntiGravity joined the live set by user decision on 2026-12-04. Its official
+   CLI and ACP use Google's supported interfaces and keep Google credentials
+   inside the official runtime. The Gemini Developer API route uses its own
+   configured key and separate billing and data-use acknowledgment. See
+   [Google Antigravity Additional Terms of Service](https://antigravity.google/terms).
 
 5. **Run management is additive assurance, never provider admission.** Measure
    lifecycle and signed-posture coverage across all twelve stable `ProviderId`

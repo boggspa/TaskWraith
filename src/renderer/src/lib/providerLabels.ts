@@ -19,7 +19,7 @@ const getProviderOfferUnavailableReason = (provider: ProviderId): string => {
   }
   if (provider === 'cursor') return CURSOR_RETIRED_MESSAGE
   if (provider === 'antigravity') {
-    return 'AntiGravity needs its consent or Gemini API setup before new runs.'
+    return 'Set up the official AntiGravity CLI or a Gemini API key before running.'
   }
   return `${getProviderLabel(provider)} is not currently offered for new runs.`
 }

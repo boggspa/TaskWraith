@@ -30,7 +30,7 @@ export interface AntigravityInProcessSdkRuntimeIdentityAuthority {
 
 export interface AntigravityOfficialAgyLaunchControls {
   readonly transport: 'official-agy-cli'
-  readonly riskConsentAcceptedAt: number
+  readonly riskConsentAcceptedAt?: number
   readonly binarySource: Exclude<AgyBinarySource, 'missing'>
   readonly binaryProvenanceState: AgyProvenanceState
   readonly binaryProvenanceTeamId: string | null
@@ -357,11 +357,17 @@ function normalizeSdkRuntime(value: unknown): AntigravityInProcessSdkRuntimeIden
 }
 
 function normalizeAgyControls(value: unknown): AntigravityOfficialAgyLaunchControls {
-  const input = exactRecord(value, Object.keys(AGY_CONTROL_FIELDS), 'official agy controls')
+  const raw = record(value, 'official agy controls')
+  const fields = Object.keys(AGY_CONTROL_FIELDS).filter(
+    (key) => key !== 'riskConsentAcceptedAt' || Object.hasOwn(raw, key)
+  )
+  const input = exactRecord(raw, fields, 'official agy controls')
   if (input.transport !== 'official-agy-cli') throw new TypeError('Invalid agy transport.')
   return {
     transport: 'official-agy-cli',
-    riskConsentAcceptedAt: positiveFinite(input.riskConsentAcceptedAt, 'agy risk consent'),
+    ...(input.riskConsentAcceptedAt === undefined
+      ? {}
+      : { riskConsentAcceptedAt: positiveFinite(input.riskConsentAcceptedAt, 'legacy agy receipt') }),
     binarySource: oneOf(input.binarySource, ['path', 'common'], 'agy binary source'),
     binaryProvenanceState: oneOf(
       input.binaryProvenanceState,

@@ -1,11 +1,8 @@
 /**
  * Standalone (pure-Node Host / TUI) provider support matrix.
  *
- * Inventory and boundary only: this module does not admit providers, mint
- * credentials, or implement a second consent wall. The production Node Host
- * composes the static `LIVE_SELECTABLE_PROVIDER_IDS` plus one explicitly guarded
- * AntiGravity adapter. That adapter reads the existing profile consent and
- * requires a current nonempty `agy models` proof before it exposes any model.
+ * The Host uses the live provider set. AntiGravity requires the official
+ * binary and a nonempty authenticated model catalogue before a Plan run.
  */
 
 import { LIVE_SELECTABLE_PROVIDER_IDS } from '../shared/retiredProviders'
@@ -32,16 +29,16 @@ export interface HostStandaloneProviderMatrixRow {
 
 export interface HostStandaloneAntigravityStatus {
   readonly providerId: 'antigravity'
-  readonly kind: 'conditional'
+  readonly kind: 'live'
   readonly standaloneHost: 'composed'
-  readonly run: 'conditional'
+  readonly run: 'available'
   readonly detail: string
 }
 
 const GROK_ENV_KEYS = ['XAI_API_KEY', 'GROK_API_KEY'] as const
 
 const ANTIGRAVITY_DETAIL =
-  'Conditionally composed. Standalone runs require the existing two-part profile consent plus a current nonempty authenticated `agy models` proof.'
+  'Standalone Plan runs use the installed official CLI and a current authenticated model catalogue.'
 
 interface LiveStandaloneFacts {
   readonly displayProvider: string
@@ -65,6 +62,13 @@ const LIVE_STANDALONE: Readonly<Record<string, LiveStandaloneFacts>> = {
     catalogManualFlow: true,
     envKeys: [],
     detail: 'Interactive `claude auth login` when a TTY launcher is present.'
+  },
+  antigravity: {
+    displayProvider: 'AntiGravity',
+    run: 'available',
+    catalogManualFlow: true,
+    envKeys: [],
+    detail: ANTIGRAVITY_DETAIL
   },
   kimi: {
     displayProvider: 'Kimi',
@@ -122,17 +126,6 @@ const LIVE_STANDALONE: Readonly<Record<string, LiveStandaloneFacts>> = {
   }
 }
 
-const ANTIGRAVITY_ROW: HostStandaloneProviderMatrixRow = {
-  providerId: 'antigravity',
-  displayProvider: 'AntiGravity',
-  kind: 'conditional',
-  standaloneHost: 'composed',
-  run: 'conditional',
-  catalogManualFlow: true,
-  envKeys: [],
-  detail: ANTIGRAVITY_DETAIL
-}
-
 function liveRow(providerId: string): HostStandaloneProviderMatrixRow {
   const facts = LIVE_STANDALONE[providerId]
   if (!facts) {
@@ -146,23 +139,23 @@ function liveRow(providerId: string): HostStandaloneProviderMatrixRow {
   }
 }
 
-/** Every standalone-relevant provider row: the static live ids, then guarded AntiGravity. */
+/** One standalone row per live provider. */
 export function hostStandaloneProviderMatrix(): readonly HostStandaloneProviderMatrixRow[] {
-  return [...LIVE_SELECTABLE_PROVIDER_IDS.map(liveRow), ANTIGRAVITY_ROW]
+  return LIVE_SELECTABLE_PROVIDER_IDS.map(liveRow)
 }
 
 /** Provider ids the production Node Host actually composes. */
 export function hostStandaloneComposedProviderIds(): readonly string[] {
-  return [...LIVE_SELECTABLE_PROVIDER_IDS, 'antigravity']
+  return [...LIVE_SELECTABLE_PROVIDER_IDS]
 }
 
 /** Explicit AntiGravity projection: composed, but never admitted without live proof. */
 export function hostStandaloneAntigravityStatus(): HostStandaloneAntigravityStatus {
   return {
     providerId: 'antigravity',
-    kind: 'conditional',
+    kind: 'live',
     standaloneHost: 'composed',
-    run: 'conditional',
+    run: 'available',
     detail: ANTIGRAVITY_DETAIL
   }
 }
