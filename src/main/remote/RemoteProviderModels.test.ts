@@ -1,3 +1,4 @@
+import { PROVIDER_MODEL_CATALOG_REFRESH_MS } from '../../shared/providerModelCatalogLimits'
 import { describe, expect, it, vi } from 'vitest'
 import type { ProviderModelsMessage } from '../BridgeBroadcaster'
 import { PROVIDER_MODEL_CATALOG_MAX_MODELS_PER_PROVIDER } from '../../shared/providerModelCatalogLimits'
@@ -107,6 +108,29 @@ describe('buildRemoteProviderModelsMessage', () => {
 })
 
 describe('createRemoteProviderModelsPublisher', () => {
+  it('re-publishes changed rows for devices that remain connected', async () => {
+    vi.useFakeTimers()
+    let model = 'first'
+    const publish = vi.fn()
+    const publisher = createRemoteProviderModelsPublisher({
+      build: () => ({ providers: [{ provider: 'codex', models: [{ id: model, label: model }] }] }),
+      publish
+    })
+    try {
+      await publisher.refresh()
+      await vi.advanceTimersByTimeAsync(PROVIDER_MODEL_CATALOG_REFRESH_MS)
+      expect(publish).toHaveBeenCalledOnce()
+      model = 'new'
+      await vi.advanceTimersByTimeAsync(PROVIDER_MODEL_CATALOG_REFRESH_MS)
+      expect(publish).toHaveBeenLastCalledWith({
+        providers: [{ provider: 'codex', models: [{ id: 'new', label: 'new' }] }]
+      })
+    } finally {
+      publisher.dispose()
+      vi.useRealTimers()
+    }
+  })
+
   it('suppresses an older build that resolves after a newer generation', async () => {
     const resolveBuilds: Array<(message: ProviderModelsMessage) => void> = []
     const publish = vi.fn()

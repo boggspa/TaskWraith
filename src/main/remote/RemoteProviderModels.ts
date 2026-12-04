@@ -1,5 +1,8 @@
 import type { ProviderModelOption, ProviderModelsMessage } from '../BridgeBroadcaster'
-import { PROVIDER_MODEL_CATALOG_MAX_MODELS_PER_PROVIDER } from '../../shared/providerModelCatalogLimits'
+import {
+  PROVIDER_MODEL_CATALOG_MAX_MODELS_PER_PROVIDER,
+  PROVIDER_MODEL_CATALOG_REFRESH_MS
+} from '../../shared/providerModelCatalogLimits'
 
 type ProviderModelLoader<Provider extends string> = (
   provider: Provider
@@ -99,6 +102,7 @@ export async function buildRemoteProviderModelsMessage<Provider extends string>(
 
 export interface RemoteProviderModelsPublisher {
   refresh: () => Promise<boolean>
+  dispose: () => void
 }
 
 export function createRemoteProviderModelsPublisher(deps: {
@@ -107,18 +111,42 @@ export function createRemoteProviderModelsPublisher(deps: {
   onError?: (error: unknown) => void
 }): RemoteProviderModelsPublisher {
   let generation = 0
-  return {
-    refresh: async () => {
-      const requestGeneration = ++generation
-      try {
-        const message = await deps.build()
-        if (requestGeneration !== generation) return false
+  let disposed = false
+  let periodic: ReturnType<typeof setTimeout> | undefined
+  let lastPublished: string | undefined
+
+  const refresh = async (background: boolean): Promise<boolean> => {
+    if (disposed) return false
+    if (periodic) clearTimeout(periodic)
+    const requestGeneration = ++generation
+    try {
+      const message = await deps.build()
+      if (requestGeneration !== generation) return false
+      const revision = JSON.stringify(message)
+      if (!background || revision !== lastPublished) {
         deps.publish(message)
-        return true
-      } catch (error) {
-        if (requestGeneration === generation) deps.onError?.(error)
-        return false
+        lastPublished = revision
       }
+      return true
+    } catch (error) {
+      if (requestGeneration === generation) deps.onError?.(error)
+      return false
+    } finally {
+      if (requestGeneration === generation) {
+        periodic = setTimeout(() => {
+          void refresh(true)
+        }, PROVIDER_MODEL_CATALOG_REFRESH_MS)
+        periodic.unref?.()
+      }
+    }
+  }
+
+  return {
+    refresh: () => refresh(false),
+    dispose: () => {
+      disposed = true
+      generation += 1
+      if (periodic) clearTimeout(periodic)
     }
   }
 }

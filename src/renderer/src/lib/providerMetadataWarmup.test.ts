@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { PROVIDER_MODEL_CATALOG_REFRESH_MS } from '../../../shared/providerModelCatalogLimits'
 import { scheduleProviderMetadataWarmup } from './providerMetadataWarmup'
 
 class FakeEventTarget {
@@ -30,7 +31,7 @@ function schedulerOptions(
   quietMs = 1_000
 ) {
   return {
-    providers: ['claude', 'kimi', 'cursor'],
+    providers: { initial: ['claude', 'kimi', 'cursor'], recurring: [] },
     refresh,
     eventTarget: eventTarget as unknown as Window,
     quietMs,
@@ -96,13 +97,30 @@ describe('scheduleProviderMetadataWarmup', () => {
     controller.dispose()
   })
 
+  it('refreshes loaded catalogues periodically during an active chat and cancels on dispose', async () => {
+    vi.useFakeTimers()
+    const target = new FakeEventTarget()
+    const refresh = vi.fn(async () => {})
+    const controller = scheduleProviderMetadataWarmup({
+      ...schedulerOptions(target, refresh),
+      providers: { initial: [], recurring: ['codex', 'ollama'] }
+    })
+    await vi.advanceTimersByTimeAsync(PROVIDER_MODEL_CATALOG_REFRESH_MS - 1)
+    target.dispatch('keydown')
+    await vi.advanceTimersByTimeAsync(1)
+    expect(refresh.mock.calls).toEqual([['codex'], ['ollama']])
+    controller.dispose()
+    await vi.advanceTimersByTimeAsync(PROVIDER_MODEL_CATALOG_REFRESH_MS)
+    expect(refresh).toHaveBeenCalledTimes(2)
+  })
+
   it('deduplicates providers and disposal cancels pending work and input listeners', async () => {
     vi.useFakeTimers()
     const target = new FakeEventTarget()
     const refresh = vi.fn(async () => {})
     const controller = scheduleProviderMetadataWarmup({
       ...schedulerOptions(target, refresh),
-      providers: ['claude', 'claude']
+      providers: { initial: ['claude', 'claude'], recurring: [] }
     })
 
     controller.dispose()

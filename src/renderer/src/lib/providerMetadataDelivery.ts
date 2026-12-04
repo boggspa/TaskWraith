@@ -1,3 +1,4 @@
+import type { ProviderMetadataWarmupPlan } from './providerMetadataWarmup'
 import type { ProviderId } from '../../../main/store/types'
 import { LIVE_SELECTABLE_PROVIDER_IDS } from '../../../shared/retiredProviders'
 
@@ -15,10 +16,16 @@ import { LIVE_SELECTABLE_PROVIDER_IDS } from '../../../shared/retiredProviders'
 export const IMMEDIATE_PROVIDER_METADATA_IDS: readonly ProviderId[] = ['pi', 'ollama']
 
 /** The providers the idle warmup queue owns for one boot. */
-export function providerMetadataWarmupQueue(activeProvider: ProviderId): ProviderId[] {
-  return (LIVE_SELECTABLE_PROVIDER_IDS as readonly ProviderId[]).filter(
-    (provider) => provider !== activeProvider && !IMMEDIATE_PROVIDER_METADATA_IDS.includes(provider)
-  )
+export function providerMetadataWarmupQueue(
+  activeProvider: ProviderId
+): ProviderMetadataWarmupPlan<ProviderId> {
+  return {
+    initial: (LIVE_SELECTABLE_PROVIDER_IDS as readonly ProviderId[]).filter(
+      (provider) =>
+        provider !== activeProvider && !IMMEDIATE_PROVIDER_METADATA_IDS.includes(provider)
+    ),
+    recurring: ['codex', 'claude', 'kimi', 'mistral', 'ollama']
+  }
 }
 
 /**

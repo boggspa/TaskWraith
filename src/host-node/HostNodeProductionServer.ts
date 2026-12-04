@@ -1,3 +1,4 @@
+import { PROVIDER_MODEL_CATALOG_REFRESH_MS } from '../shared/providerModelCatalogLimits'
 import { ThreadCatalogueHostRunWindow } from './ThreadCatalogueHostRunWindow'
 import { ThreadCatalogueHostRecovery } from './ThreadCatalogueHostRecovery'
 import { ThreadOrphanFoldRecovery } from './ThreadOrphanFoldRecovery'
@@ -450,6 +451,7 @@ export class HostNodeProductionServer {
   private composition: HostStandaloneComposition | null = null
   private listener: HostNodeProductionListener | null = null
   private providerWarmup: Promise<void> | null = null
+  private providerCatalogRefreshTimer: ReturnType<typeof setInterval> | null = null
   private disposeResources: (() => boolean | Promise<boolean>) | null = null
   private permissionConsentAuthority: HostNodePermissionConsentAuthority | null = null
   private threadCatalogue: ThreadCatalogueClient | null = null
@@ -1047,7 +1049,12 @@ export class HostNodeProductionServer {
       if (this.stopRequested) return
       this.publishRegistryEntry()
       this.phaseValue = 'running'
-      this.providerWarmup = this.warmProviderOffers(this.domain.registry)
+      this.refreshProviderOffers()
+      this.providerCatalogRefreshTimer = setInterval(
+        () => this.refreshProviderOffers(),
+        PROVIDER_MODEL_CATALOG_REFRESH_MS
+      )
+      this.providerCatalogRefreshTimer.unref?.()
     } catch (error) {
       this.clearSignals()
       try {
@@ -1095,6 +1102,8 @@ export class HostNodeProductionServer {
 
   private async cleanup(): Promise<void> {
     let listenerFailure: Error | null = null
+    if (this.providerCatalogRefreshTimer) clearInterval(this.providerCatalogRefreshTimer)
+    this.providerCatalogRefreshTimer = null
     this.leaseTickUnsubscribe?.()
     this.leaseTickUnsubscribe = null
     this.leases?.stop()
@@ -1391,6 +1400,13 @@ export class HostNodeProductionServer {
     this.signals.clear()
   }
 
+  private refreshProviderOffers(): void {
+    if (this.stopRequested || !this.domain || this.providerWarmup) return
+    this.providerWarmup = this.warmProviderOffers(this.domain.registry).finally(() => {
+      this.providerWarmup = null
+    })
+  }
+
   private async warmProviderOffers(registry: HostNodeDomainPorts['registry']): Promise<void> {
     // Start with the built-in inventory. Publish account-dependent rows through
     // the same journal as other projection changes as each provider answers.
@@ -1398,7 +1414,9 @@ export class HostNodeProductionServer {
       registry.providerIds.map(async (providerId) => {
         const before = registry.getOffers(providerId)
         const after = await registry.refreshOffers(providerId)
-        if (before !== after && !this.stopRequested) this.queueReconciliation()
+        if (before?.offerRevision !== after?.offerRevision && !this.stopRequested) {
+          this.queueReconciliation()
+        }
       })
     )
   }

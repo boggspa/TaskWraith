@@ -10,7 +10,7 @@ import {
 
 describe('providerMetadataWarmupQueue', () => {
   it('keeps the active provider, Pi and Ollama out of the idle queue and nothing else', () => {
-    const queue = providerMetadataWarmupQueue('codex')
+    const { initial: queue, recurring } = providerMetadataWarmupQueue('codex')
     expect(queue).not.toContain('codex')
     expect(queue).not.toContain('pi')
     expect(queue).not.toContain('ollama')
@@ -20,10 +20,11 @@ describe('providerMetadataWarmupQueue', () => {
       )
     )
     expect(queue.length).toBeGreaterThan(0)
+    expect(recurring).toEqual(['codex', 'claude', 'kimi', 'mistral', 'ollama'])
   })
 
   it('does not exempt a provider merely because it is active', () => {
-    expect(providerMetadataWarmupQueue('ollama')).toContain('codex')
+    expect(providerMetadataWarmupQueue('ollama').initial).toContain('codex')
   })
 })
 

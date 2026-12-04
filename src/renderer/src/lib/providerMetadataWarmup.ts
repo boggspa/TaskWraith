@@ -1,3 +1,5 @@
+import { PROVIDER_MODEL_CATALOG_REFRESH_MS } from '../../../shared/providerModelCatalogLimits'
+
 export const PROVIDER_METADATA_WARMUP_QUIET_MS = 20_000
 
 type WarmupTimerHandle = unknown
@@ -9,8 +11,13 @@ export interface ProviderMetadataWarmupController {
   noteActivity: () => void
 }
 
+export interface ProviderMetadataWarmupPlan<Provider extends string> {
+  initial: readonly Provider[]
+  recurring: readonly Provider[]
+}
+
 export interface ProviderMetadataWarmupOptions<Provider extends string> {
-  providers: readonly Provider[]
+  providers: ProviderMetadataWarmupPlan<Provider>
   refresh: (provider: Provider) => Promise<unknown>
   eventTarget?: WarmupEventTarget
   quietMs?: number
@@ -39,7 +46,10 @@ export function scheduleProviderMetadataWarmup<Provider extends string>(
     ((callback: () => void, delayMs: number) => window.setTimeout(callback, delayMs))
   const clearTimer =
     options.clearTimer ?? ((handle: WarmupTimerHandle) => window.clearTimeout(handle as number))
-  const pending = [...new Set(options.providers)]
+  const pending = [...new Set(options.providers.initial)]
+  const recurring = [...new Set(options.providers.recurring)]
+  let recurringTimer: WarmupTimerHandle | null = null
+  let recurringRunning = false
 
   let disposed = false
   let running = false
@@ -93,10 +103,37 @@ export function scheduleProviderMetadataWarmup<Provider extends string>(
     if (!running) scheduleNext()
   }
 
+  // Current catalogs also refresh while a user stays in one chat. Keep this
+  // separate from the startup idle queue, which waits for a quiet window.
+  const scheduleRecurring = (): void => {
+    if (disposed || recurring.length === 0) return
+    recurringTimer = setTimer(() => {
+      recurringTimer = null
+      void refreshRecurring()
+    }, PROVIDER_MODEL_CATALOG_REFRESH_MS)
+  }
+
+  const refreshRecurring = async (): Promise<void> => {
+    if (disposed || recurringRunning) return
+    recurringRunning = true
+    try {
+      for (const provider of recurring) {
+        if (disposed) break
+        await Promise.resolve()
+          .then(() => options.refresh(provider))
+          .catch(() => {})
+      }
+    } finally {
+      recurringRunning = false
+      scheduleRecurring()
+    }
+  }
+
   for (const eventName of ACTIVITY_EVENTS) {
     eventTarget.addEventListener(eventName, noteActivity, { capture: true, passive: true })
   }
   scheduleNext()
+  scheduleRecurring()
 
   return {
     noteActivity,
@@ -104,6 +141,7 @@ export function scheduleProviderMetadataWarmup<Provider extends string>(
       if (disposed) return
       disposed = true
       clearScheduledRun()
+      if (recurringTimer !== null) clearTimer(recurringTimer)
       for (const eventName of ACTIVITY_EVENTS) {
         eventTarget.removeEventListener(eventName, noteActivity, { capture: true })
       }
