@@ -251,7 +251,9 @@ describe('HostNodeCodexProvider', () => {
       discoverModels,
       configuredThread: thread({ modelId: 'future-codex', reasoningId: 'max' })
     })
-    expect((await instance.getOffers?.())?.models[0]).toMatchObject({ modelId: 'future-codex' })
+    const offers = await instance.getOffers?.()
+    expect(offers?.models[0]).toMatchObject({ modelId: 'future-codex' })
+    expect(offers?.models.some((model) => model.modelId === 'gpt-6.2-astra')).toBe(true)
     const sent = frames(child)
     const running = instance.run({
       runId: 'new-model',

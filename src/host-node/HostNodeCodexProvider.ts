@@ -8,10 +8,16 @@
  */
 
 import { existsSync } from 'node:fs'
-import { createHash } from 'node:crypto'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { spawn as nodeSpawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
+
+import { projectRuntimeModelOffers } from '../host-shared/RuntimeModelOffers'
+import {
+  CODEX_STAGED_ROLLOUT_MODEL_IDS,
+  CODEX_EXPLICITLY_RUNNABLE_MODEL_IDS,
+  isCodexModelRetired
+} from '../shared/codexModelLifecycle'
 
 import type {
   HostProviderRunPort,
@@ -372,28 +378,17 @@ class HostNodeCodexProviderInstance implements HostNodeProviderInstance {
           )
     )
     if (!rows?.length) return this.offers
-    const models = rows.map((row) => ({
-      modelId: row.id,
-      label: row.label,
-      available: true,
-      default: row.isDefault,
-      reasoning: row.supportedReasoningEfforts.map(({ reasoningEffort }) => ({
-        reasoningId: reasoningEffort,
-        label:
-          reasoningEffort === 'xhigh'
-            ? 'Extra High'
-            : reasoningEffort.charAt(0).toUpperCase() + reasoningEffort.slice(1),
-        available: true
-      }))
-    }))
-    return {
-      ...this.offers,
-      models,
-      offerRevision: createHash('sha256')
-        .update(this.offers.offerRevision)
-        .update(JSON.stringify(models))
-        .digest('hex')
-    }
+    const liveIds = new Set(rows.map((row) => row.id))
+    const appended = this.offers.models
+      .filter(
+        ({ modelId }) =>
+          !liveIds.has(modelId) &&
+          !isCodexModelRetired(modelId) &&
+          (CODEX_STAGED_ROLLOUT_MODEL_IDS.has(modelId) ||
+            CODEX_EXPLICITLY_RUNNABLE_MODEL_IDS.has(modelId))
+      )
+      .map(({ modelId, label }) => ({ id: modelId, label }))
+    return projectRuntimeModelOffers(this.offers, [...rows, ...appended])
   }
 
   async getStatus(): Promise<HostProviderStatusProjection> {

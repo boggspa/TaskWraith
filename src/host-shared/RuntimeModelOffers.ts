@@ -1,5 +1,8 @@
 import { createHash } from 'node:crypto'
-import type { HostProviderOffersProjection } from '../shared/hostSetupProtocol'
+import {
+  HOST_SETUP_MAX_MODELS,
+  type HostProviderOffersProjection
+} from '../shared/hostSetupProtocol'
 
 export interface RuntimeModelRow {
   id: string
@@ -14,7 +17,7 @@ export function projectRuntimeModelOffers(
   rows: readonly RuntimeModelRow[]
 ): HostProviderOffersProjection {
   const byId = new Map(base.models.map((model) => [model.modelId, model]))
-  const models = rows.map((row) => {
+  const models = rows.slice(0, HOST_SETUP_MAX_MODELS).map((row) => {
     const previous = byId.get(row.id)
     return {
       modelId: row.id,

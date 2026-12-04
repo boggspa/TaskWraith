@@ -26,7 +26,13 @@ import {
   isCursorGrokModelId,
   migrateRetiredCursorGrokModelId
 } from '../../shared/grok45Models'
-import { activeCodexModelRows, isCodexModelRetired } from '../../shared/codexModelLifecycle'
+import {
+  activeCodexModelRows,
+  CODEX_EXPLICITLY_RUNNABLE_MODEL_IDS,
+  CODEX_STAGED_ROLLOUT_MODEL_IDS,
+  isCodexModelRetired
+} from '../../shared/codexModelLifecycle'
+export { CODEX_EXPLICITLY_RUNNABLE_MODEL_IDS, CODEX_STAGED_ROLLOUT_MODEL_IDS } from '../../shared/codexModelLifecycle'
 import {
   isAboveXhighReasoningEffort,
   sortByReasoningEffortLadder
@@ -423,57 +429,6 @@ export function codexReasoningEffortsForModel<T extends CodexReasoningEffortOpti
   // catalog order and the existing tiers do not move.
   return sortByReasoningEffortLadder(normalized, (option) => option.reasoningEffort)
 }
-
-// GPT-5.6 trio: GA'd upstream on 2026-07-09, but OpenAI is ramping accounts
-// gradually AND the CLI catalog gates the rows behind
-// minimal_client_version=0.144.0 — so a given user's live `model/list` may
-// omit them for a while. `get-agent-models` appends these static rows to the
-// live list when missing (the id-dedupe prefers the CLI's row the day it
-// appears). This replaces the retired preview-catalog append for the trio.
-export const CODEX_STAGED_ROLLOUT_MODEL_IDS: ReadonlySet<string> = new Set([
-  // GPT-6 Astra (launched 2026-09-03). Codex CLI 0.153.1 bundles the catalog
-  // entry, but the app-server withholds the row from `model/list` entirely
-  // while rollout is per-organisation — verified 2026-09-03 against 0.153.1:
-  // neither `includeHidden: false` nor `true` returns it. `thread/start`
-  // nonetheless ACCEPTS the id and echoes it back, which is exactly what the
-  // release note promises ("configurable ... without showing it in the model
-  // picker"), so the append offers a model the seat can really select. The
-  // CLI's own row wins the id-dedupe the day discovery starts returning it.
-  'gpt-6-astra',
-  // GPT-6 Sol and Luna (Codex changelog 2026-09-22, alongside Codex CLI
-  // 0.155.0). The official model pages list both ids, but neither the account
-  // catalog the installed 0.153.0 fetched that day nor upstream's bundled
-  // catalog at rust-v0.155.1 carries the rows, and a ChatGPT-account turn on
-  // 0.153.0 was refused with "model is not supported" — the same staged
-  // rollout the 5.6 trio went through. The CLI's own row wins the id-dedupe
-  // the day discovery returns it.
-  'gpt-6-sol',
-  'gpt-6-luna',
-  // GPT-6.2 Astra and Sol (2026-11-17): the official model, pricing and Codex
-  // models pages list both ids and say they are available in Codex on
-  // supported plans, but the account catalog Codex CLI 0.159.0 fetched that
-  // day carries neither row. The CLI's own row wins the id-dedupe the day
-  // discovery returns it.
-  'gpt-6.2-astra',
-  'gpt-6.2-sol',
-  // GPT-6.1 Sol left this set on 2026-10-07: it is GA and Codex's own default
-  // model, and the private-home `models_cache.json` fetched by Codex CLI
-  // 0.159.0 lists it first. A turn refused with "model is not supported" now
-  // means the Codex CLI TaskWraith launched is outdated, not a rollout gap.
-  'gpt-5.6-sol',
-  'gpt-5.6-terra',
-  'gpt-5.6-luna'
-])
-
-// Models the Codex CLI stopped returning from `model/list` but which still
-// answer a direct request, re-appended so a discovery gap cannot silently empty
-// a picker row. EMPTY since 2026-09-18: its three members — gpt-5.4,
-// gpt-5.4-mini and gpt-5.3-codex-spark — were retired from the lineup by the
-// user, so they are now dated rows in CODEX_MODEL_RETIREMENTS instead and
-// `mergeCodexLiveModelRows` filters them out of the appends anyway. The set
-// stays because the discovery-gap problem it solves is real and recurring; the
-// next discovery-hidden-but-runnable model belongs here.
-export const CODEX_EXPLICITLY_RUNNABLE_MODEL_IDS: ReadonlySet<string> = new Set<string>()
 
 // Fallback default when a persisted/unknown id can't be resolved, and the row
 // that carries `isDefault`. GPT-6.1 Sol by user decision (2026-10-07), replacing
