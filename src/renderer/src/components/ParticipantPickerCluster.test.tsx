@@ -26,6 +26,16 @@ function participant(
 }
 
 describe('buildParticipantProviderModelPatch', () => {
+  it('shares an ACP-discovered model and its ladder with roster pickers', () => {
+    const model = { id: 'kimi-code/k3.1-pro-highspeed', label: 'K3.1 Pro Highspeed',
+      supportedReasoningEfforts: [{ reasoningEffort: 'low' }, { reasoningEffort: 'high' }]
+    }
+    const groups = buildParticipantPickerProviderGroups(true, false, {
+      ready: true, providerIds: ['kimi'], runtimeModelsByProvider: { kimi: [model] }
+    }, 'kimi')
+    expect(groups.find((group) => group.provider === 'kimi')?.modelOptions).toEqual([model])
+  })
+
   it('carries permissions and grants across providers while clearing runtime/session hygiene', () => {
     const patch = buildParticipantProviderModelPatch(
       participant({

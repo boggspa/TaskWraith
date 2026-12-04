@@ -927,6 +927,7 @@ declare global {
       // src/main/services/ProviderRateService.ts.
       getProviderRates: () => Promise<unknown>
       probeProviderRates: () => Promise<unknown>
+      onAgentModelCatalog: (listener: (provider: ProviderId, models: unknown) => void) => () => void
       getAgentModels: (provider: ProviderId) => Promise<
         Array<{
           id: string

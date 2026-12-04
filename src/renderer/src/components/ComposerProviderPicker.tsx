@@ -90,9 +90,12 @@ interface ProviderRow {
   rerouteLabel?: string
 }
 
+import type { ConfiguredProviderSnapshot } from '../hooks/useConfiguredProviderSnapshot'
+
 export interface ConfiguredProviderPickerSnapshot {
   ready: boolean
   providerIds: readonly ProviderId[]
+  runtimeModelsByProvider?: ConfiguredProviderSnapshot['runtimeModelsByProvider']
 }
 
 export interface ProviderPickerAvailability {

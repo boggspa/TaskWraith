@@ -316,7 +316,8 @@ export function buildEnsembleAddProviderGroups(
     return {
       provider: row.id,
       label: row.label,
-      modelOptions: defaults.modelOptions.filter((option) => option.id !== 'custom'),
+      modelOptions: (availability.snapshot.runtimeModelsByProvider?.[row.id] ?? defaults.modelOptions)
+        .filter((option) => option.id !== 'custom'),
       fastModeCapableModelIds: defaults.fastModeCapableModelIds,
       ...(row.pauseLabel ? { pauseLabel: row.pauseLabel } : {}),
       ...(row.rerouteLabel ? { rerouteLabel: row.rerouteLabel } : {})

@@ -10,6 +10,8 @@ import { useHostProjection } from './useHostProjection'
 import type { HostProjectionState } from '../lib/host/HostProjectionStore'
 import type { HostProjectedProvider } from '../lib/host/hostSnapshotProjection'
 
+import type { CombinedModelPickerModelOption } from '../lib/combinedModelPickerTypes'
+
 export interface ConfiguredProviderModel {
   id: string
   label: string
@@ -20,6 +22,7 @@ export interface ConfiguredProviderSnapshot {
   ready: boolean
   providerIds: ProviderId[]
   modelsByProvider?: Partial<Record<ProviderId, ConfiguredProviderModel[]>>
+  runtimeModelsByProvider?: Partial<Record<ProviderId, CombinedModelPickerModelOption[]>>
 }
 
 export const ANTIGRAVITY_GEMINI_API_SECRET_MUTATION_EVENT =
@@ -238,6 +241,15 @@ export function useConfiguredProviderSnapshot(refreshKey = ''): ConfiguredProvid
   const prevRefreshKey = useRef(refreshKey)
   const [blockedForRefreshKey, setBlockedForRefreshKey] = useState(false)
   const [fallbackCache, setFallbackCache] = useState<CachedConfiguredProviderFallback | null>(null)
+  const [runtimeModels, setRuntimeModels] = useState<ConfiguredProviderSnapshot['runtimeModelsByProvider']>()
+
+  useEffect(() => window.api?.onAgentModelCatalog?.((provider, models) => {
+    if (!isLiveSelectableProvider(provider) || provider === 'antigravity' || !Array.isArray(models)) return
+    const rows = (models as Awaited<ReturnType<typeof window.api.getAgentModels>>)
+      .filter((model) => typeof model?.id === 'string' && model.id.length > 0)
+      .map((model) => ({ ...model, label: model.label || model.id }))
+    setRuntimeModels((previous) => ({ ...previous, [provider]: rows }))
+  }), [])
 
   useEffect(() => {
     let cancelled = false
@@ -303,9 +315,9 @@ export function useConfiguredProviderSnapshot(refreshKey = ''): ConfiguredProvid
   if (blockedForRefreshKey) return PENDING_CONFIGURED_PROVIDER_SNAPSHOT
 
   const hostSnapshot = configuredProviderSnapshotFromHostProjection(state)
-  if (hostSnapshot.ready) return hostSnapshot
+  if (hostSnapshot.ready) return { ...hostSnapshot, runtimeModelsByProvider: runtimeModels }
 
   return fallbackCache?.refreshKey === refreshKey && fallbackCache.snapshot.ready
-    ? fallbackCache.snapshot
-    : PENDING_CONFIGURED_PROVIDER_SNAPSHOT
+    ? { ...fallbackCache.snapshot, runtimeModelsByProvider: runtimeModels }
+    : { ...PENDING_CONFIGURED_PROVIDER_SNAPSHOT, runtimeModelsByProvider: runtimeModels }
 }

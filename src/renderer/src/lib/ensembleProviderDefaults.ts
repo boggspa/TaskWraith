@@ -1,3 +1,4 @@
+import { isKimiManagedRuntimeModelId } from '../../../shared/kimiModels'
 /*
  * ensembleProviderDefaults — per-provider model + reasoning + fast-tier
  * options for the ensemble participant chip flyouts. Mirrors the
@@ -735,8 +736,18 @@ function isClaudeHaikuModel(modelId?: string | null): boolean {
 export function getEnsembleReasoningOptions(
   provider: ProviderId,
   modelId?: string | null,
-  modelMetadata?: { capabilities?: readonly string[] | null } | null
+  modelMetadata?: {
+    capabilities?: readonly string[] | null
+    supportedReasoningEfforts?: CombinedModelPickerModelOption['supportedReasoningEfforts']
+  } | null
 ): CombinedModelPickerReasoningOption[] {
+  if (modelMetadata?.supportedReasoningEfforts) {
+    return modelMetadata.supportedReasoningEfforts.map(({ reasoningEffort, ...flags }) => ({
+      ...flags,
+      value: reasoningEffort,
+      label: reasoningEffort === 'xhigh' ? 'Extra High' : reasoningEffort[0].toUpperCase() + reasoningEffort.slice(1)
+    }))
+  }
   switch (provider) {
     case 'codex': {
       // Mirrors main's codexModelSupportsMaxReasoning / -UltracodeReasoning
@@ -1096,7 +1107,7 @@ function normalizeReasoningEffortToken(value?: string | null): string {
  * K2.8 took the axis with it when it replaced K2.7 on the standard route.
  */
 export function kimiModelHasSelectableReasoning(model?: string | null): boolean {
-  return kimiModelSupportsReasoningEfforts(model)
+  return kimiModelSupportsReasoningEfforts(model) || isKimiManagedRuntimeModelId(model)
 }
 
 /**

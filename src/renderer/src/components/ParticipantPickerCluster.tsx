@@ -59,12 +59,13 @@ export const PERMISSION_PRESET_OPTIONS: PermissionOption[] = [
 export function buildParticipantProviderModelPatch(
   participant: EnsembleParticipant,
   provider: ProviderId,
-  model: string
+  model: string,
+  metadata?: CombinedModelPickerModelOption
 ): Partial<EnsembleParticipant> {
   if (provider !== participant.provider) {
-    return buildProviderModelChangeParticipantPatch(provider, model, undefined, participant)
+    return buildProviderModelChangeParticipantPatch(provider, model, metadata, participant)
   }
-  return buildSameProviderModelChangeParticipantPatch(participant, model)
+  return buildSameProviderModelChangeParticipantPatch(participant, model, metadata)
 }
 
 /** Build the lossless participant patch for one reasoning-ladder selection.
@@ -149,7 +150,7 @@ export function buildParticipantPickerProviderGroups(
             configuredProviderSnapshot.modelsByProvider?.antigravity || [],
             row.id === currentProvider ? selectedModelId : undefined
           )
-        : providerDefaults.modelOptions
+        : configuredProviderSnapshot.runtimeModelsByProvider?.[row.id] ?? providerDefaults.modelOptions
     return {
       provider: row.id,
       label: row.label,
@@ -191,7 +192,7 @@ export function ParticipantPickerCluster({
   const modelOptions: CombinedModelPickerModelOption[] =
     participant.provider === 'antigravity'
       ? groupAntigravityModelRows(antigravityModels, participant.model)
-      : defaults.modelOptions
+      : configuredProviderSnapshot.runtimeModelsByProvider?.[participant.provider] ?? defaults.modelOptions
   // Display the participant's model, mapping the agnostic 'cli-default' seed to
   // the provider's preferred id so the chip reads cleanly. The stored value is
   // untouched until the user actually picks a model.
@@ -208,7 +209,8 @@ export function ParticipantPickerCluster({
   )
 
   const onSelectProviderModel = (provider: ProviderId, model: string): void => {
-    onPatch(buildParticipantProviderModelPatch(participant, provider, model))
+    const metadata = providerGroups.find((group) => group.provider === provider)?.modelOptions.find((option) => option.id === model)
+    onPatch(buildParticipantProviderModelPatch(participant, provider, model, metadata))
   }
 
   const selectedReasoning =

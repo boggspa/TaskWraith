@@ -1,3 +1,5 @@
+import { mistralRuntimeWireModelId } from '../../../shared/mistralRuntimeModelId'
+
 /**
  * Whether a provider's model catalogue may be used to reject a stored model id.
  *
@@ -29,6 +31,10 @@ export function providerModelCatalogueAccepts(
   catalogue: readonly { id: string }[],
   modelId: string
 ): boolean {
+  // The Vibe runtime reports an unavailable saved alias at launch.
+  if (mistralRuntimeWireModelId(modelId, 'vibe') || mistralRuntimeWireModelId(modelId, 'api')) {
+    return catalogue.length === 0 || catalogue.some(({ id }) => id.startsWith('mistral-'))
+  }
   if (catalogue.length === 0) return true
   return catalogue.some((model) => model.id === modelId)
 }

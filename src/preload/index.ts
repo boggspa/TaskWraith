@@ -573,6 +573,11 @@ function stickyAppWatchOk(value: unknown): { ok: boolean } {
 }
 
 // Custom APIs for renderer
+type AgentModelCatalogListener = (provider: ProviderId, models: unknown) => void
+const agentModelCatalogListeners = new Set<AgentModelCatalogListener>()
+const latestAgentModelCatalogs = new Map<ProviderId, unknown>()
+const agentModelCatalogRequests = new Map<ProviderId, object>()
+
 const api = {
   hostPlatform: process.platform,
   pagedChatLiveUpdatesEnabled: process.env.TASKWRAITH_PAGED_CHAT_LIVE_UPDATES !== '0',
@@ -826,7 +831,21 @@ const api = {
   // about possible drift.
   getProviderRates: () => ipcRenderer.invoke('providerRates:get'),
   probeProviderRates: () => ipcRenderer.invoke('providerRates:probe'),
-  getAgentModels: (provider: ProviderId) => ipcRenderer.invoke('get-agent-models', provider),
+  getAgentModels: async (provider: ProviderId) => {
+    const request = {}
+    agentModelCatalogRequests.set(provider, request)
+    const models: unknown = await ipcRenderer.invoke('get-agent-models', provider)
+    if (agentModelCatalogRequests.get(provider) === request) {
+      latestAgentModelCatalogs.set(provider, models)
+      for (const listener of agentModelCatalogListeners) listener(provider, models)
+    }
+    return models
+  },
+  onAgentModelCatalog: (listener: AgentModelCatalogListener) => {
+    agentModelCatalogListeners.add(listener)
+    for (const [provider, models] of latestAgentModelCatalogs) listener(provider, models)
+    return () => { agentModelCatalogListeners.delete(listener) }
+  },
   getAgentRateLimits: (provider: ProviderId, options?: { force?: boolean }) =>
     ipcRenderer.invoke('get-agent-rate-limits', provider, options),
   importCodexUsageCredential: (filePath?: string) =>
