@@ -352,18 +352,21 @@ struct ModelContextLengthsTests {
         #expect(row?.formatted == "1.0M")
     }
 
-    @Test("antigravity group includes Argon before the existing gemini-api floor")
+    @Test("antigravity lists Gemini 4 API families ahead of the older API models")
     func antigravityGroupMirrorsPickerRows() {
         let groups = ModelContextLengths.buildGroups()
         let models = groups.first { $0.provider == "antigravity" }?.models ?? []
         #expect(models.map(\.modelId) == [
             "gemini-api:gemini-4-argon",
+            "gemini-api:gemini-4-neon",
+            "gemini-api:gemini-4-carbon",
+            "gemini-api:gemini-4-hydrogen",
             "gemini-api:gemini-2.5-pro",
             "gemini-api:gemini-2.5-flash",
             "gemini-api:gemini-2.5-flash-lite",
             "gemini-api:gemini-2.0-flash",
         ])
-        #expect(models.first?.contextWindow == 1_048_576)
+        #expect(models.prefix(4).map(\.contextWindow) == Array(repeating: 1_048_576, count: 4))
     }
 
     // MARK: - Mistral group
