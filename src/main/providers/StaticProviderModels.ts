@@ -1733,7 +1733,7 @@ function staticRowsForProvider(provider: ProviderId, options: StaticProviderMode
     case 'kimi':
       return KIMI_STATIC_MODELS
     case 'ollama':
-      return OLLAMA_STATIC_MODELS
+      return OLLAMA_STATIC_MODELS.map((row) => ({ ...row, source: 'suggested' as const }))
     case 'gemini':
       return GEMINI_STATIC_MODELS
     case 'grok':

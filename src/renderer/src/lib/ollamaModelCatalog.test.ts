@@ -2,6 +2,16 @@ import { describe, expect, it } from 'vitest'
 import { mergeOllamaModelCatalog, ollamaModelCatalogKey } from './ollamaModelCatalog'
 
 describe('mergeOllamaModelCatalog', () => {
+  it('keeps installed and Cloud rows ahead of clearly labelled suggestions', () => {
+    const models = mergeOllamaModelCatalog([
+      { id: 'llama3.1:8b', label: 'llama3.1:8b', source: 'local' },
+      { id: 'gemma4:cloud', label: 'gemma4', source: 'cloud' }
+    ])
+    expect(models.slice(0, 2).map((row) => row.source).sort()).toEqual(['cloud', 'local'])
+    expect(models.find((row) => row.source === 'suggested')?.label).toMatch(/ · Suggested$/)
+    expect(mergeOllamaModelCatalog(models)).toEqual(models)
+  })
+
   it('humanises Cloud recommendations while preserving their exact wire ids', () => {
     const models = mergeOllamaModelCatalog([
       { id: 'glm-5.3-flash:cloud', label: 'glm-5.3-flash' },

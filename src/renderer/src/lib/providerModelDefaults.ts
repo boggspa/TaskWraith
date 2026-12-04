@@ -54,6 +54,8 @@ interface CodexModelOption {
   defaultReasoningEffort?: string | null
   /** Ollama `/api/show` capability names retained for model-aware controls. */
   capabilities?: string[]
+  /** Ollama rows carry their source through repeated picker merges. */
+  source?: 'local' | 'cloud' | 'suggested'
   additionalSpeedTiers?: string[]
   /** Provider-discovered effective context window for the current account. */
   contextWindow?: number

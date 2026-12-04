@@ -1,4 +1,7 @@
-import { normalizeOllamaModelKey } from '../../../shared/ollamaModelAvailability'
+import {
+  isOllamaCloudModelId,
+  normalizeOllamaModelKey
+} from '../../../shared/ollamaModelAvailability'
 import type { CodexModelOption } from './providerModelDefaults'
 import { OLLAMA_DEFAULT_MODELS } from './providerModelDefaults'
 import { canonicalModelIdForProvider, humaniseModelId } from './modelDisplayName'
@@ -8,10 +11,7 @@ export function ollamaModelCatalogKey(modelId?: string | null): string {
   return normalizeOllamaModelKey(canonical || modelId)
 }
 
-function resolveOllamaCatalogLabel(
-  model: CodexModelOption,
-  previous?: CodexModelOption
-): string {
+function resolveOllamaCatalogLabel(model: CodexModelOption, previous?: CodexModelOption): string {
   const id = String(model.id || '').trim()
   const humanLabel = humaniseModelId('ollama', id)
   if (humanLabel && normalizeOllamaModelKey(humanLabel) !== normalizeOllamaModelKey(id)) {
@@ -33,20 +33,33 @@ export function mergeOllamaModelCatalog(models?: CodexModelOption[] | null): Cod
       label: resolveOllamaCatalogLabel(model, previous)
     })
   }
-  for (const model of OLLAMA_DEFAULT_MODELS) add(model)
-  const liveDefaultKey = Array.isArray(models)
-    ? ollamaModelCatalogKey(models.find((model) => model.isDefault)?.id)
-    : ''
-  if (liveDefaultKey) {
-    for (const [key, model] of byKey) {
-      byKey.set(key, { ...model, isDefault: key === liveDefaultKey })
+  for (const model of OLLAMA_DEFAULT_MODELS) add({ ...model, source: 'suggested' })
+  if (Array.isArray(models)) {
+    for (const model of models) {
+      add({
+        ...model,
+        source: model.source ?? (isOllamaCloudModelId(model.id) ? 'cloud' : 'local')
+      })
     }
   }
-  if (Array.isArray(models)) {
-    for (const model of models) add(model)
-  }
+  const rows = [...byKey.values()]
+  const present = rows.filter((row) => row.source !== 'suggested')
+  const defaultRow =
+    present.find((row) => row.isDefault && !row.disabled) ??
+    present.find((row) => !row.disabled) ??
+    rows.find((row) => row.isDefault && !row.disabled)
+  const suggestions = rows
+    .filter((row) => row.source === 'suggested')
+    .map((row) => ({
+      ...row,
+      label: `${(row.label ?? row.id).replace(/ · Suggested$/, '')} · Suggested`
+    }))
+
   return [
-    ...byKey.values(),
+    ...[...present, ...suggestions].map((row) => ({
+      ...row,
+      isDefault: row.id === defaultRow?.id
+    })),
     OLLAMA_DEFAULT_MODELS.find((model) => model.id === 'custom') || {
       id: 'custom',
       label: 'Custom model ID'
