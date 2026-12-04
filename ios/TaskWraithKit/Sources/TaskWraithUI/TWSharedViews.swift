@@ -1253,7 +1253,8 @@ struct ProviderModelPicker: View {
     @State private var isPresented = false
 
     private var currentCatalog: ProviderModelCatalog? {
-        catalogs.first { $0.provider.lowercased() == provider.lowercased() }
+        let catalog = catalogs.first { $0.provider.lowercased() == provider.lowercased() }
+        return catalog?.groupingAntigravityEfforts(selectedModelId: modelId)
     }
     private var reasoningLabel: String? {
         guard let effort = reasoningEffort,
@@ -1308,7 +1309,7 @@ struct ProviderModelPicker: View {
                 modelId = nil
             }
             twNormalizeReasoningSelection(
-                catalog: catalog, modelId: modelId, reasoningEffort: &reasoningEffort)
+                catalog: currentCatalog, modelId: modelId, reasoningEffort: &reasoningEffort)
             if newProvider.lowercased() == "kimi" { kimiThinkingEnabled = true }
             normalizeFastModeSelection(catalog: catalog, modelId: modelId)
         }
@@ -1772,8 +1773,11 @@ struct ProviderModelPickerPanel<TopContent: View>: View {
         self.topContent = topContent()
     }
 
-    private var currentCatalog: ProviderModelCatalog? {
+    private var rawCurrentCatalog: ProviderModelCatalog? {
         catalogs.first { $0.provider.lowercased() == provider.lowercased() }
+    }
+    private var currentCatalog: ProviderModelCatalog? {
+        rawCurrentCatalog?.groupingAntigravityEfforts(selectedModelId: modelId)
     }
     private var isKimiProvider: Bool { provider.lowercased() == "kimi" }
     private var resolvedDefaultModel: ModelOption? {
@@ -1861,7 +1865,7 @@ struct ProviderModelPickerPanel<TopContent: View>: View {
                             ForEach(catalogs) { catalog in
                                 providerSection(catalog)
                             }
-                        } else if let catalog = currentCatalog {
+                        } else if let catalog = rawCurrentCatalog {
                             modelRows(for: catalog)
                         }
                     }
@@ -1958,7 +1962,8 @@ struct ProviderModelPickerPanel<TopContent: View>: View {
     }
 
     @ViewBuilder
-    private func modelRows(for catalog: ProviderModelCatalog) -> some View {
+    private func modelRows(for source: ProviderModelCatalog) -> some View {
+        let catalog = source.groupingAntigravityEfforts(selectedModelId: modelId)
         let isCurrentProvider = catalog.provider.lowercased() == provider.lowercased()
         let defaultModel =
             catalog.models.first(where: { $0.isDefault == true }) ?? catalog.models.first
@@ -1996,6 +2001,21 @@ struct ProviderModelPickerPanel<TopContent: View>: View {
     // model and updates live as the user taps models.
 
     private var ladderEffortBinding: Binding<String?> {
+        if let catalog = rawCurrentCatalog,
+            let currentId = modelId ?? resolvedDefaultModel?.id,
+            catalog.antigravityEffort(for: currentId) != nil
+        {
+            return Binding(
+                get: { catalog.antigravityEffort(for: modelId ?? currentId) },
+                set: { effort in
+                    guard let effort,
+                        let variant = catalog.antigravityModelId(
+                            for: modelId ?? currentId, effort: effort)
+                    else { return }
+                    modelId = variant
+                    reasoningEffort = effort
+                })
+        }
         return $reasoningEffort
     }
 
@@ -2402,6 +2422,10 @@ private func twLadderStopLabel(_ index: Int, provider: String?) -> String {
     if provider?.lowercased() == "muse" {
         if index == 0 { return "Minimal" }
         if index == 6 { return "Ultra" }
+        if index == 4 { return "Extra High" }
+    }
+    if provider?.lowercased() == "antigravity" {
+        if index == 1 { return "Low" }
         if index == 4 { return "Extra High" }
     }
     let stop = twReasoningStops[index]
@@ -2914,6 +2938,10 @@ private func twNormalizeReasoningSelection(
         reasoningEffort = nil
         return
     }
+    if let effort = catalog?.antigravityEffort(for: option?.id), efforts.contains(effort) {
+        reasoningEffort = effort
+        return
+    }
     if let current = reasoningEffort, efforts.contains(current) { return }
     reasoningEffort = twDefaultReasoningEffort(for: option)
 }
@@ -2975,7 +3003,8 @@ private struct ProviderModelPickerSheet: View {
     @State private var localKimiThinkingEnabled = true
 
     private var currentCatalog: ProviderModelCatalog? {
-        catalogs.first { $0.provider.lowercased() == provider.lowercased() }
+        let catalog = catalogs.first { $0.provider.lowercased() == provider.lowercased() }
+        return catalog?.groupingAntigravityEfforts(selectedModelId: modelId)
     }
 
     private var canvasFill: Color {
