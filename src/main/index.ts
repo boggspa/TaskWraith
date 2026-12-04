@@ -1968,6 +1968,8 @@ import {
 import { resolvePiTaskWraithToolSelection } from './pi/PiTaskWraithToolSelection'
 import { buildPiCredentialEnv, piModelPolicyVerdict, PI_UPSTREAM_LABELS } from './pi/PiModelPolicy'
 import { findPiStaticModel, splitPiWireModelId } from './pi/PiModels'
+import { isPiXiaomiUltraspeedWireId } from '../shared/piXiaomiModelId'
+import { createPiXiaomiModelCatalog } from '../host-shared/pi/PiXiaomiModelCatalog'
 import { PiKeyStore } from './pi/PiKeyStore'
 import { createPiIsolatedHome } from './pi/PiIsolatedHome'
 import { loadPiRpcImageContents } from './pi/PiImageContent'
@@ -24049,6 +24051,7 @@ async function runCursorProvider(event: Electron.IpcMainInvokeEvent, payload: Ag
 // allowlist by posture + project-config discovery disabled + the credential
 // env firewall (buildPiCredentialEnv) so a parent-env hosted-provider key can
 // never widen the seat beyond the policy wall.
+const readXiaomiModelCatalog = createPiXiaomiModelCatalog()
 let piKeyStoreRef: PiKeyStore | null = null
 
 /** Shared dispatch-slot timeline for the Cerebras upstream. runPiProvider is
@@ -24231,6 +24234,14 @@ async function runPiProvider(event: Electron.IpcMainInvokeEvent, payload: AgentR
       true
     )
     return
+  }
+
+  if (isPiXiaomiUltraspeedWireId(model)) {
+    const models = await readXiaomiModelCatalog((candidate) => keyLoad.keys[candidate])
+    if (!models.some(({ id }) => id === model)) {
+      failFast(`MiMo UltraSpeed is not advertised for your ${PI_UPSTREAM_LABELS[upstream]} account.`, false)
+      return
+    }
   }
 
   let piImages: Awaited<ReturnType<typeof loadPiRpcImageContents>> = []
@@ -61995,12 +62006,15 @@ if (isGeminiMcpBridgeProcess) {
         const configured = new Set<string>(
           piKeyStoreRef ? piKeyStoreRef.getStatus().configuredUpstreams : []
         )
-        return staticFallback.filter((row) => {
+        const fallback = staticFallback.filter((row) => {
           const wireId =
             typeof (row as { id?: unknown }).id === 'string' ? (row as { id: string }).id : ''
           const split = splitPiWireModelId(wireId)
           return split ? configured.has(split.upstream) : false
         })
+        const loaded = piKeyStoreRef?.loadKeys()
+        const xiaomi = await readXiaomiModelCatalog((upstream) => loaded?.status === 'ok' ? loaded.keys[upstream] : undefined)
+        return publishLiveModels([...fallback, ...xiaomi])
       }
       if (provider !== 'codex') {
         return staticFallback

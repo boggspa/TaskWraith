@@ -20,7 +20,7 @@ describe('providerMetadataWarmupQueue', () => {
       )
     )
     expect(queue.length).toBeGreaterThan(0)
-    expect(recurring).toEqual(['codex', 'claude', 'kimi', 'mistral', 'ollama'])
+    expect(recurring).toEqual(['codex', 'claude', 'kimi', 'mistral', 'ollama', 'pi'])
   })
 
   it('does not exempt a provider merely because it is active', () => {

@@ -24,7 +24,7 @@ export function providerMetadataWarmupQueue(
       (provider) =>
         provider !== activeProvider && !IMMEDIATE_PROVIDER_METADATA_IDS.includes(provider)
     ),
-    recurring: ['codex', 'claude', 'kimi', 'mistral', 'ollama']
+    recurring: ['codex', 'claude', 'kimi', 'mistral', 'ollama', 'pi']
   }
 }
 

@@ -1,3 +1,4 @@
+import { isPiXiaomiUltraspeedWireId } from '../../shared/piXiaomiModelId'
 import { isKimiManagedRuntimeModelId } from '../../shared/kimiModels'
 import { claudeRuntimeWireModelId } from '../../shared/claudeRuntimeModelId'
 import type { ProviderId } from '../store/types'
@@ -1850,7 +1851,8 @@ export function normalizeCliProviderModel(provider: ProviderId, model?: string |
       return PI_DEFAULT_MODEL_WIRE_ID
     }
     const canonicalModel = canonicalPiWireModelId(trimmed)
-    return PI_MODEL_WIRE_IDS.has(canonicalModel) ? canonicalModel : PI_DEFAULT_MODEL_WIRE_ID
+    return PI_MODEL_WIRE_IDS.has(canonicalModel) || isPiXiaomiUltraspeedWireId(canonicalModel)
+      ? canonicalModel : PI_DEFAULT_MODEL_WIRE_ID
   }
   if (provider === 'antigravity') {
     // S3 intentionally has no static AntiGravity model catalogue. Preserve a

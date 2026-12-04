@@ -1,3 +1,4 @@
+import { isPiXiaomiUltraspeedWireId } from '../../../shared/piXiaomiModelId'
 import { mistralRuntimeWireModelId } from '../../../shared/mistralRuntimeModelId'
 
 /**
@@ -31,6 +32,9 @@ export function providerModelCatalogueAccepts(
   catalogue: readonly { id: string }[],
   modelId: string
 ): boolean {
+  if (isPiXiaomiUltraspeedWireId(modelId)) {
+    return catalogue.length === 0 || catalogue.some(({ id }) => id.includes('/'))
+  }
   // The Vibe runtime reports an unavailable saved alias at launch.
   if (mistralRuntimeWireModelId(modelId, 'vibe') || mistralRuntimeWireModelId(modelId, 'api')) {
     return catalogue.length === 0 || catalogue.some(({ id }) => id.startsWith('mistral-'))

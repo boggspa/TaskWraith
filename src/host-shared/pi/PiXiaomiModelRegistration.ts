@@ -28,6 +28,7 @@
 import { writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { XIAOMI_TOKEN_PLAN_UPSTREAMS, type PiUpstreamId } from './PiModelPolicy'
+import { PI_XIAOMI_ULTRASPEED_SPEC } from './PiXiaomiModelCatalog'
 import { findPiStaticModel } from './PiModels'
 
 /** MiMo ids the pinned pi does not bundle; every other MiMo row is pi's own. */
@@ -55,8 +56,10 @@ export function writePiXiaomiModelRegistration(input: {
     throw new TypeError('Pi Xiaomi model id is invalid.')
   }
   if (!isPiXiaomiTokenPlanUpstream(input.upstream)) return false
-  if (!PI_XIAOMI_REGISTERED_MODEL_IDS.includes(modelId)) return false
-  const model = findPiStaticModel(`${input.upstream}/${modelId}`)
+  if (modelId !== PI_XIAOMI_ULTRASPEED_SPEC.id && !PI_XIAOMI_REGISTERED_MODEL_IDS.includes(modelId)) return false
+  const model = modelId === PI_XIAOMI_ULTRASPEED_SPEC.id
+    ? { ...PI_XIAOMI_ULTRASPEED_SPEC, modelId, label: 'MiMo V2.6 Pro UltraSpeed' }
+    : findPiStaticModel(`${input.upstream}/${modelId}`)
   if (!model) return false
 
   const config = {
