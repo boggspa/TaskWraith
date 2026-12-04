@@ -780,6 +780,72 @@ describe('EnsembleOrchestrator host-wide admission', () => {
 })
 
 describe('Team peers using host admission', () => {
+  it('streams peer rows in arrival order and preserves their identities on save', async () => {
+    vi.useFakeTimers()
+    try {
+      const record = chat('team-transcript', [
+        participant('first-seat', 'codex', 1),
+        participant('second-seat', 'claude', 2)
+      ])
+      record.ensemble = normalizeTeamConfig(record.ensemble!)
+      const broadcastTranscriptTail = vi.fn<(chat: ChatRecord) => void>()
+      const admission = controlledScheduler()
+      const h = harness([record], admission, { broadcastTranscriptTail })
+      h.orchestrator.startRound({
+        chatId: record.appChatId,
+        prompt: 'Review independently.',
+        event: { sender: {} as Electron.WebContents }
+      })
+      await vi.waitFor(() => expect(h.dispatched).toHaveLength(2))
+      const first = h.dispatched.find((peer) => peer.provider === 'codex')!
+      const second = h.dispatched.find((peer) => peer.provider === 'claude')!
+      const emit = (peer: AgentRunPayload, payload: Record<string, unknown>) =>
+        h.orchestrator.handleProviderOutput(
+          peer.provider,
+          { appRunId: peer.appRunId, appChatId: peer.appChatId },
+          payload
+        )
+      const peerRows = (chat: ChatRecord) =>
+        chat.messages.filter((row) => row.role === 'assistant' || row.role === 'tool')
+      const streamedRows = () => peerRows(broadcastTranscriptTail.mock.lastCall![0])
+
+      emit(second, { type: 'content', text: 'Claude started.' })
+      await vi.advanceTimersByTimeAsync(40)
+      const [claudeOpening] = streamedRows()
+      expect(claudeOpening.content).toBe('Claude started.')
+
+      emit(first, { type: 'content', itemId: 'codex-progress', text: 'Codex started' })
+      emit(second, { type: 'tool_use', tool_id: 'thinking', tool_name: 'claude_thinking' })
+      emit(first, { type: 'content', itemId: 'codex-progress', text: '.' })
+      emit(first, { type: 'content', itemId: 'codex-final', text: 'Codex finished.' })
+      await vi.advanceTimersByTimeAsync(40)
+      const live = streamedRows()
+      expect(live.map((row) => [row.metadata?.ensembleProvider, row.role, row.content])).toEqual([
+        ['claude', 'assistant', 'Claude started.'],
+        ['codex', 'assistant', 'Codex started.'],
+        ['claude', 'tool', ''],
+        ['codex', 'assistant', 'Codex finished.']
+      ])
+      expect(live[0]).toBe(claudeOpening)
+      emit(second, { type: 'tool_result', tool_id: 'thinking', output: 'Trace body.' })
+
+      // Finishing a peer before the debounce saves the pending rows together.
+      finish(h, second)
+      h.settle(second.appRunId!)
+      const saved = peerRows(h.chats.get(record.appChatId)!)
+      expect(saved.map((row) => row.id)).toEqual(live.map((row) => row.id))
+      expect(saved[2].toolActivities?.[0]).toMatchObject({
+        status: 'success',
+        resultSummary: 'Trace body.'
+      })
+      finish(h, first)
+      h.settle(first.appRunId!)
+      await admission.scheduler.whenIdle()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('keeps queued peers on the opening history after an earlier peer finishes', async () => {
     const record = chat('team-batched', [
       participant('a', 'codex', 1),

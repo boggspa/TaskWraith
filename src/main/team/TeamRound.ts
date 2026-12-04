@@ -1,6 +1,8 @@
 import { MAX_ENSEMBLE_PARTICIPANTS } from '../../shared/ensembleLimits'
 import type { ChatRecord, EnsembleConfig, EnsembleParticipant } from '../store/types'
 
+export { isTeamRoundId } from '../../shared/ensembleRoundLifecycle'
+
 /** Persist the existing multi-seat record shape without inheriting Ensemble authority. */
 export function normalizeTeamConfig(config: EnsembleConfig): EnsembleConfig {
   const round = config.activeRound
@@ -57,10 +59,6 @@ export function teamPeerRoster(config: EnsembleConfig): EnsembleParticipant[] {
   if (new Set(config.participants.map((seat) => seat.id)).size !== config.participants.length)
     throw new Error('Team seats need unique identities.')
   return peers
-}
-
-export function isTeamRoundId(roundId: string | undefined): boolean {
-  return roundId?.startsWith('team-') === true
 }
 
 const TEAM_ORDERING_TOOLS: ReadonlySet<string> = new Set([

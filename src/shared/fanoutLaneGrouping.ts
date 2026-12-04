@@ -1,4 +1,5 @@
 import type { ChatMessage, ToolActivity, TranscriptMediaRef } from '../main/store/types'
+import { isTeamRoundId } from './ensembleRoundLifecycle'
 import { coalesceMirroredTaskWraithActivities } from './toolActivityMirrorCoalesce'
 
 /**
@@ -35,6 +36,7 @@ export function isEnsembleFanoutResultMessage(message: ChatMessage): boolean {
   return (
     message.role === 'assistant' &&
     message.metadata?.kind === 'ensembleParticipant' &&
+    !isTeamRoundId(message.metadata.ensembleRoundId) &&
     typeof message.metadata?.ensembleLaneId === 'string' &&
     message.metadata.ensembleLaneId.trim().length > 0
   )
@@ -81,6 +83,7 @@ function stringMetadata(message: ChatMessage, key: string): string {
 const LANE_KEY_SEPARATOR = String.fromCharCode(0)
 
 export function fanoutLaneGroupingKey(message: ChatMessage): string | null {
+  if (isTeamRoundId(message.metadata?.ensembleRoundId)) return null
   const laneId = stringMetadata(message, 'ensembleLaneId')
   if (!laneId) return null
   const isContent = isEnsembleFanoutResultMessage(message)

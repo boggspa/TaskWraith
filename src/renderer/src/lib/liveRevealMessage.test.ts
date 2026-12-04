@@ -247,6 +247,25 @@ describe('liveRevealMessage', () => {
     ).toEqual(['tool-new'])
   })
 
+  it('tracks the latest thinking or tool stack of each working Team peer', () => {
+    const tool = (id: string, runId: string) =>
+      msg({ id, runId, role: 'tool', toolActivities: [{ id, status: 'success' } as any] })
+    const messages = [
+      tool('first-old', 'first'),
+      tool('second-thinking', 'second'),
+      tool('first-thinking', 'first'),
+      tool('settled-tool', 'settled')
+    ]
+
+    expect(
+      resolveLiveToolMessageIds(messages, {
+        revealChatIsRunning: true,
+        revealRunId: 'first',
+        workingTeamRunIds: new Set(['first', 'second'])
+      })
+    ).toEqual(['first-thinking', 'second-thinking'])
+  })
+
   it('does not hold a settled stack live once the turn is over', () => {
     const messages = [
       msg({

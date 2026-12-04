@@ -1,4 +1,5 @@
 import type { ChatMessage, ChatRecord } from '../../../main/store/types'
+import { isTeamRoundId } from '../../../shared/ensembleRoundLifecycle'
 
 /**
  * 1.0.4-AV1 — Round-as-card transcript grouping.
@@ -83,7 +84,7 @@ export function groupEnsembleMessagesByRound(
   while (i < messages.length) {
     const message = messages[i]
     const roundId = extractRoundId(message)
-    if (!roundId) {
+    if (!roundId || isTeamRoundId(roundId)) {
       items.push({ type: 'message', message })
       i += 1
       continue

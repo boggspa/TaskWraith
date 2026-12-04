@@ -28,7 +28,11 @@ import {
   shouldAutoCollapseActivityStackForView,
   summarizeCollapsedSuperGroup
 } from '../lib/collapsedActivityStack'
-import { isEnsembleRoundDispatchLive } from '../../../shared/ensembleRoundLifecycle'
+import {
+  isEnsembleRoundDispatchLive,
+  isTeamRoundId,
+  LIVE_ENSEMBLE_LANE_STATUSES
+} from '../../../shared/ensembleRoundLifecycle'
 import {
   ensembleSideMessageBody,
   ensembleSideMessageRoute,
@@ -335,6 +339,7 @@ import { ChatMessageMediaStrip, collectMessageMediaRefs, type ChatMediaRef } fro
 import { collectInlineImageRefIds } from '../lib/resolveMarkdownImageRef'
 import { FileTypeIcon } from './FileTypeIcon'
 import { PooledAgentIcon } from './icons/PooledAgentIcon'
+import { ProviderBrandLogo } from './icons/ProviderBrandLogo'
 import { FileChangeOwnerCell, FileChangePathCell } from './FileChangeSummaryCells'
 import { ThinkingIndicator } from './AppChromeSymbols'
 import {
@@ -564,13 +569,15 @@ function ActivityStackSpeakerHeader({
     <div className="activity-stack-speaker-header" aria-label={`Activity from ${label}`}>
       <div className={`message-meta${providerHook ? ` provider-${providerHook}` : ''}`}>
         <span className="message-meta-label">
-          {pooledAgentIdentity && (
+          {pooledAgentIdentity ? (
             <PooledAgentIcon
               identity={pooledAgentIdentity}
               size={14}
               className="message-meta-agent-icon"
             />
-          )}
+          ) : providerHook && isTeamRoundId(message.metadata?.ensembleRoundId) ? (
+            <ProviderBrandLogo provider={providerHook} className="message-meta-agent-icon" />
+          ) : null}
           {label}
         </span>
         {modelBadge && (
@@ -3838,20 +3845,31 @@ export const TranscriptPanel = memo(function TranscriptPanel({
       }),
     [displayMessages, revealEnabled, revealChatIsRunning, revealRunId]
   )
+  const activeTeamRound = currentChat?.ensemble?.activeRound
+  const workingTeamRunIds = useMemo(() => {
+    if (activeTeamRound?.status !== 'running' || !isTeamRoundId(activeTeamRound.roundId)) return
+    const ids = new Set<string>()
+    for (const lane of Object.values(activeTeamRound.lanes || {})) {
+      if (lane.runId && LIVE_ENSEMBLE_LANE_STATUSES.has(lane.status)) ids.add(lane.runId)
+    }
+    return ids
+  }, [activeTeamRound])
   const liveMeasurementMessageIds = useMemo(
     () =>
       resolveLiveMeasurementMessageIds(displayMessages, {
         revealEnabled,
         revealChatIsRunning: liveMeasurementChatIsRunning,
         revealRunId,
-        workingFanoutParticipantIds: workingLaneParticipantIds
+        workingFanoutParticipantIds: workingLaneParticipantIds,
+        workingTeamRunIds
       }),
     [
       displayMessages,
       revealEnabled,
       liveMeasurementChatIsRunning,
       revealRunId,
-      workingLaneParticipantIds
+      workingLaneParticipantIds,
+      workingTeamRunIds
     ]
   )
   const displayRunBoundaryByMessageId = useMemo(() => {
@@ -6829,13 +6847,19 @@ export const TranscriptPanel = memo(function TranscriptPanel({
                               }`}
                             >
                               <span className="message-meta-label">
-                                {pooledAgentIdentity && (
+                                {pooledAgentIdentity ? (
                                   <PooledAgentIcon
                                     identity={pooledAgentIdentity}
                                     size={14}
                                     className="message-meta-agent-icon"
                                   />
-                                )}
+                                ) : isTeamRoundId(msg.metadata?.ensembleRoundId) &&
+                                  (providerClass || provider) ? (
+                                  <ProviderBrandLogo
+                                    provider={providerClass || provider || undefined}
+                                    className="message-meta-agent-icon"
+                                  />
+                                ) : null}
                                 {label}
                               </span>
                               {modelBadge && (

@@ -65,6 +65,8 @@ import {
   readEnsembleFanoutTranscriptParts,
   type EnsembleFanoutTranscriptPart
 } from '../shared/fanoutLaneGrouping'
+import { isTeamRoundId } from '../shared/ensembleRoundLifecycle'
+import { isTeamDispatchNotice } from '../shared/ensembleTranscriptNoise'
 import {
   matchOllamaBrand,
   resolveHealthEntryPresentation
@@ -3190,7 +3192,11 @@ function buildRow(
   // "System" header. Seed the frozen-at-stamp-time seat label; the closeout /
   // pooled-agent / guest speakers above win, and the caller's resolver never
   // clears a seeded speaker.
-  if (!row.speaker && message.role === 'system') {
+  if (
+    !row.speaker &&
+    (message.role === 'system' ||
+      (message.role === 'tool' && isTeamRoundId(metadata?.ensembleRoundId)))
+  ) {
     const seatLabel = ensembleSystemSeatLabel(metadata)
     if (seatLabel) row.speaker = seatLabel
   }
@@ -3992,6 +3998,8 @@ export function collapseConsecutiveAssistantRestatements(
     const prev = out[out.length - 1]
     if (
       prev &&
+      !isTeamRoundId(prev.metadata?.ensembleRoundId) &&
+      !isTeamRoundId(message.metadata?.ensembleRoundId) &&
       isPlainAssistantTextMessage(prev, attentionFor) &&
       isPlainAssistantTextMessage(message, attentionFor) &&
       speakerFor(prev) === speakerFor(message)
@@ -4120,7 +4128,7 @@ export function projectRemoteThread(
   // intentionally stay on the raw `all` (the user may have pinned a specific
   // occurrence, and run summaries resolve their own run→message associations).
   const visible = collapseConsecutiveAssistantRestatements(
-    groupFanoutLaneMessages(all),
+    groupFanoutLaneMessages(all.filter((message) => !isTeamDispatchNotice(message))),
     (m) => opts.speakerForMessage?.(m),
     attentionFor
   )

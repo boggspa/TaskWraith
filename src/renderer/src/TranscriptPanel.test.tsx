@@ -3857,6 +3857,102 @@ describe('collapsed one-liner super-groups', () => {
   })
 })
 
+describe('Team transcript', () => {
+  it('renders saved peer text and disclosures inline after the chat switches to Panel', () => {
+    const codex = ensembleParticipant()
+    const claude = ensembleParticipant({
+      id: 'claude-reviewer',
+      role: 'Reviewer',
+      provider: 'claude',
+      model: 'claude-sonnet-4-6',
+      order: 1
+    })
+    const roundId = 'team-history'
+    const peerMessage = (id: string, seat: EnsembleParticipant): ChatMessage => ({
+      id,
+      runId: `${seat.id}-run`,
+      role: 'assistant',
+      content: id,
+      timestamp: '2026-01-01T00:00:00.000Z',
+      metadata: {
+        kind: 'ensembleParticipant',
+        ensembleRoundId: roundId,
+        ensembleLaneId: `${seat.id}-lane`,
+        ensembleFanoutWaveId: 'team-dispatch',
+        ensembleFanoutCategory: 'user',
+        ensembleLaneIntent: 'write',
+        ensembleParticipantId: seat.id,
+        ensembleProvider: seat.provider,
+        ensembleModel: seat.model,
+        ensembleRole: seat.role
+      }
+    })
+    const thinking = peerMessage('peer-thinking', claude)
+    const messages: ChatMessage[] = [
+      { ...msg(0), metadata: { kind: 'ensembleRoundPrompt', ensembleRoundId: roundId } },
+      {
+        ...msg(1),
+        role: 'system',
+        content: 'Team host queue · 2 admitted now, 0 waiting',
+        metadata: { kind: 'ensembleRoundStatus', ensembleRoundId: roundId }
+      },
+      peerMessage('claude-opening', claude),
+      peerMessage('codex-progress', codex),
+      {
+        ...thinking,
+        role: 'tool',
+        content: '',
+        metadata: { ...thinking.metadata, kind: 'ensembleParticipantTools' },
+        toolActivities: [
+          {
+            id: 'thinking',
+            displayName: 'Thinking',
+            toolName: 'claude_thinking',
+            category: 'task',
+            status: 'success',
+            metadata: { ensembleProvider: claude.provider },
+            resultSummary: 'Reviewed the transcript.'
+          },
+          {
+            id: 'shell',
+            displayName: 'Shell',
+            toolName: 'shell',
+            category: 'shell',
+            status: 'success',
+            metadata: { ensembleProvider: claude.provider },
+            resultSummary: 'Finished checks.'
+          }
+        ]
+      },
+      peerMessage('claude-reply', claude)
+    ]
+    const chat = activeEnsembleChat(codex)
+    chat.ensemble = { ...chat.ensemble!, participants: [codex, claude] }
+    const html = renderToStaticMarkup(
+      <TranscriptPanel
+        {...makeProps({
+          currentChat: chat,
+          messages,
+          collapseOlderRounds: true,
+          fanoutLaneLayout: 'paired',
+          virtualize: false
+        })}
+      />
+    )
+
+    const rowIds = Array.from(html.matchAll(/data-message-id="([^"]+)"/g), (match) => match[1])
+    expect(rowIds).toEqual(['m0', 'claude-opening', 'codex-progress', 'peer-thinking', 'claude-reply'])
+    expect(html).toContain('message-meta provider-codex')
+    expect(html).toContain('message-meta provider-claude')
+    expect(html).toContain('provider-brand-logo-claude is-static message-meta-agent-icon')
+    expect(html).toContain('collapsed-activity-stack is-collapsed')
+    expect(html).toContain('aria-expanded="false"')
+    expect(html).toContain('Thought')
+    expect(html).toContain('1 command')
+    expect(html).not.toContain('data-fanout-slot')
+  })
+})
+
 describe('routine Ensemble transcript receipts', () => {
   it('hides fan-out queue and adapter notices without leaving a system-notice group', () => {
     const notices = [

@@ -1,5 +1,5 @@
 import type { ChatMessage, EnsembleRoundState } from '../../../main/store/types'
-import { isEnsembleRoundPresentationLive } from '../../../shared/ensembleRoundLifecycle'
+import { isEnsembleRoundPresentationLive, isTeamRoundId } from '../../../shared/ensembleRoundLifecycle'
 import {
   ensembleFanoutParticipantId,
   isEnsembleFanoutResultMessage
@@ -15,9 +15,12 @@ export interface LiveRevealMessageOptions {
 export interface LiveToolMessageOptions {
   revealChatIsRunning: boolean
   revealRunId?: string | null
+  /** Each active Team peer has its own current thinking or tool stack. */
+  workingTeamRunIds?: ReadonlySet<string>
 }
 
-export interface LiveMeasurementMessageOptions extends LiveRevealMessageOptions {
+export interface LiveMeasurementMessageOptions
+  extends LiveRevealMessageOptions, LiveToolMessageOptions {
   /** Seats whose fan-out lane cards are currently working (shimmer / busy). */
   workingFanoutParticipantIds?: ReadonlySet<string> | null
 }
@@ -103,21 +106,33 @@ export function resolveLiveToolMessageIds(
   if (!options.revealChatIsRunning) return []
   const ids: string[] = []
   const seen = new Set<string>()
+  const workingTeamRunIds = options.workingTeamRunIds
+  const isCandidate = (message: ChatMessage): boolean =>
+    workingTeamRunIds
+      ? Boolean(message.runId && workingTeamRunIds.has(message.runId)) &&
+        isLiveToolMessageCandidate(message)
+      : !isTeamRoundId(message.metadata?.ensembleRoundId) &&
+        isLiveToolMessageCandidate(message, options.revealRunId)
   const push = (id: string): void => {
     if (seen.has(id)) return
     seen.add(id)
     ids.push(id)
   }
   for (const message of messages) {
-    if (!isLiveToolMessageCandidate(message, options.revealRunId)) continue
+    if (!isCandidate(message)) continue
     if (toolMessageHasActiveActivity(message)) push(message.id)
   }
-  // Only the NEWEST candidate — every older stack of the same turn still folds
-  // as the conversation moves past it, which is the whole point of the fold.
+  // Keep only the newest candidate per working run, plus the active tools above.
+  const seenRuns = new Set<string>()
+  const runCount = workingTeamRunIds?.size ?? 1
   for (let index = messages.length - 1; index >= 0; index -= 1) {
-    if (!isLiveToolMessageCandidate(messages[index], options.revealRunId)) continue
-    push(messages[index].id)
-    break
+    const message = messages[index]
+    if (!isCandidate(message)) continue
+    const runId = workingTeamRunIds ? message.runId || '' : ''
+    if (seenRuns.has(runId)) continue
+    seenRuns.add(runId)
+    push(message.id)
+    if (seenRuns.size === runCount) break
   }
   return ids
 }

@@ -1,10 +1,29 @@
+import { isTeamRoundId } from './ensembleRoundLifecycle'
+
 interface EnsembleTranscriptNoticeLike {
   role?: unknown
   content?: unknown
-  metadata?: { kind?: unknown } | null
+  metadata?: { kind?: unknown; ensembleRoundId?: unknown; ensembleFanoutDispatch?: unknown } | null
 }
 
 const MAX_NOTICE_LENGTH = 512
+
+/** The parallel-admission receipts for Team peers are represented by the live roster. */
+export function isTeamDispatchNotice(message: EnsembleTranscriptNoticeLike): boolean {
+  const metadata = message.metadata
+  if (
+    message.role !== 'system' ||
+    metadata?.kind !== 'ensembleRoundStatus' ||
+    !isTeamRoundId(metadata.ensembleRoundId)
+  ) {
+    return false
+  }
+  return (
+    Boolean(metadata.ensembleFanoutDispatch) ||
+    (typeof message.content === 'string' &&
+      /^Team (?:host queue ·|provider dispatch started ·)/.test(message.content))
+  )
+}
 
 const ROUTINE_SUCCESS_NOTICES = [
   /^Routed next: .+\.$/,
@@ -30,6 +49,7 @@ const ROUTINE_SUCCESS_NOTICES = [
 export function isRedundantEnsembleTranscriptNotice(
   message: EnsembleTranscriptNoticeLike
 ): boolean {
+  if (isTeamDispatchNotice(message)) return true
   if (message.role !== 'system' || message.metadata?.kind !== 'ensembleRoundStatus') return false
   if (typeof message.content !== 'string') return false
   const content = message.content.trim()

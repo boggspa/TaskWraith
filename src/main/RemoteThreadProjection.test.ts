@@ -2540,6 +2540,31 @@ describe('RemoteThreadProjection', () => {
         toolActivities: ids.map((id) => activity({ id, displayName: id }))
       })
 
+    it('projects Team peers as individually attributed messages and tool rows', () => {
+      const teamRow = (row: ChatMessage): ChatMessage => ({
+        ...row,
+        metadata: { ...row.metadata, ensembleRoundId: 'team-history' }
+      })
+      const first = teamRow(contentFragment(1, 'lane-a', 'Checking.'))
+      const second = teamRow(contentFragment(2, 'lane-b', 'Checking.'))
+      const tools = teamRow(toolFragment(3, 'lane-a', ['read-1']))
+      const final = teamRow(contentFragment(4, 'lane-a', 'Done.'))
+      const receipt = msg(0, {
+        role: 'system',
+        content: 'Team host queue · 2 admitted now, 0 waiting',
+        metadata: { kind: 'ensembleRoundStatus', ensembleRoundId: 'team-history' }
+      })
+
+      const snap = project({ kind: 'latestN', n: 10 }, [receipt, first, second, tools, final])
+
+      expect(snap.rows.map((row) => row.id)).toEqual([first.id, second.id, tools.id, final.id])
+      expect(snap.rows.every((row) => row.fanoutResult === undefined)).toBe(true)
+      expect(snap.rows[2]).toMatchObject({
+        speaker: 'Claude / Scout',
+        toolSummary: { activityCount: 1 }
+      })
+    })
+
     it('folds one lane\'s fragments into a single card row, the desktop fold', () => {
       const snap = project({ kind: 'latestN', n: 10 }, [
         contentFragment(1, 'lane-a', 'Looking at the tests.'),

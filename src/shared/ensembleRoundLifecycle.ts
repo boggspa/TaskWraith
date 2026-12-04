@@ -53,6 +53,11 @@ const LIVE_ENSEMBLE_PARTICIPANT_STATUSES = new Set<EnsembleLifecycleParticipantS
   'sleeping'
 ])
 
+/** The persisted round id keeps its collaboration mode when the chat switches modes. */
+export function isTeamRoundId(roundId: unknown): boolean {
+  return typeof roundId === 'string' && roundId.startsWith('team-')
+}
+
 /**
  * Lane states that mean "this seat has not finished".
  *

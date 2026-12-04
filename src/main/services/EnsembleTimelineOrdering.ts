@@ -1,15 +1,18 @@
 import type { ChatMessage, ConcurrentLane, EnsembleParticipant } from '../store/types'
+import { plainDataEqual } from '../../shared/chatUpdateTransport'
+import { isTeamRoundId } from '../../shared/ensembleRoundLifecycle'
 
 /**
  * Timeline identity, ordering, and append helpers extracted from
- * EnsembleOrchestrator. Canonical ActiveParticipantRun and
- * ParticipantTimelineEntry types remain in the monolith. This module accepts a
- * structural run shape so it does not import the 23k-line orchestrator (avoids
- * a runtime/type cycle). No ordering, merge, or id-generation change.
+ * EnsembleOrchestrator. This module accepts a structural run shape so it
+ * does not depend on the orchestrator.
  */
 
-/** Mirrors ParticipantTimelineEntry in EnsembleOrchestrator (canonical type stays there). */
-type TimelineEntry = { kind: 'content'; text: string } | { kind: 'tool'; toolId: string }
+/** Tool results update the existing tool entry. Distinct content items open a new entry. */
+export type ParticipantTimelineEntry = (
+  | { kind: 'content'; text: string }
+  | { kind: 'tool'; toolId: string }
+) & { teamArrival?: { sequence: number; timestamp: string } }
 
 /** Structural run subset of ActiveParticipantRun used by timeline ordering/append helpers. */
 export type TimelineOrderingRun = {
@@ -22,7 +25,7 @@ export type TimelineOrderingRun = {
   fanoutLabel?: string
   fanoutCategory?: 'user' | 'orchestrated'
   participant: Pick<EnsembleParticipant, 'id'> & { order?: number }
-  timeline?: TimelineEntry[]
+  timeline?: ParticipantTimelineEntry[]
   forceNextTimelineContentEntry?: boolean
 }
 
@@ -197,14 +200,91 @@ export function runTimelineInsertionIndex(
   return insertionIndex < 0 ? messages.length : insertionIndex
 }
 
+let teamTranscriptSequence = 0
+
+/** Stamp new rows before either transcript scheduler can batch them by run. */
+export function stampTeamTimelineEntries(run: TimelineOrderingRun, nowIso: () => string): void {
+  if (!isTeamRoundId(run.roundId) || !run.timeline?.length) return
+  const timeline = run.timeline
+  let start = timeline.length
+  while (start > 0 && !timeline[start - 1].teamArrival) start -= 1
+  if (start === timeline.length) return
+  const timestamp = nowIso()
+  for (let index = start; index < timeline.length; index += 1) {
+    timeline[index].teamArrival = { sequence: ++teamTranscriptSequence, timestamp }
+  }
+}
+
+function teamArrivalSequence(message: ChatMessage): number {
+  const sequence = message.metadata?.teamTranscriptSequence
+  return typeof sequence === 'number' ? sequence : Infinity
+}
+
+/** Merge one peer's new rows into the shared timeline, preserving existing rows and IDs. */
+export function insertTeamTimelineMessages(
+  messages: ChatMessage[],
+  newRows: ChatMessage[],
+  roundId: string,
+  onInsert?: (index: number, rows: ChatMessage[], beforeId?: string) => void
+): ChatMessage[] {
+  if (newRows.length === 0) return messages
+  const firstSequence = teamArrivalSequence(newRows[0])
+  let start = messages.length
+  // Leave the prefix alone, including notices and historical rows without sequence data.
+  for (let index = messages.length - 1; index >= 0; index -= 1) {
+    const message = messages[index]
+    if (message.metadata?.ensembleRoundId !== roundId) continue
+    if (message.metadata.kind === 'ensembleRoundPrompt') break
+    const sequence = teamArrivalSequence(message)
+    if (sequence === Infinity) continue
+    if (sequence <= firstSequence) break
+    start = index
+  }
+
+  const merged = messages.slice(0, start)
+  let next = 0
+  for (let index = start; index < messages.length; index += 1) {
+    const message = messages[index]
+    const sequence = teamArrivalSequence(message)
+    if (message.metadata?.ensembleRoundId === roundId && sequence !== Infinity) {
+      const first = next
+      while (next < newRows.length && teamArrivalSequence(newRows[next]) < sequence) next += 1
+      if (next > first) {
+        const rows = newRows.slice(first, next)
+        onInsert?.(merged.length, rows, message.id)
+        merged.push(...rows)
+      }
+    }
+    merged.push(message)
+  }
+  if (next < newRows.length) {
+    const rows = newRows.slice(next)
+    onInsert?.(merged.length, rows)
+    merged.push(...rows)
+  }
+  return merged
+}
+
+/** The fast broadcaster recognizes appends by reference equality of the prefix. */
+export function reuseTeamTailRows(
+  messages: ChatMessage[],
+  prior: ChatMessage[] | undefined
+): ChatMessage[] {
+  if (!prior) return messages
+  return messages.map((message, index) => {
+    const previous = prior[index]
+    return previous?.id === message.id && plainDataEqual(previous, message) ? previous : message
+  })
+}
+
 /** Push a content fragment into the run's timeline, merging into
  * the last entry if it's also content. This is how the "speak,
  * tool, speak, tool" interleaving emerges — tools break the chunk;
  * consecutive content stays in one entry. */
-export function appendTimelineContent(run: TimelineOrderingRun, text: string): void {
+export function appendTimelineContent(run: TimelineOrderingRun, text: string, newItem = false): void {
   if (!run.timeline) run.timeline = []
   const last = run.timeline[run.timeline.length - 1]
-  if (!run.forceNextTimelineContentEntry && last && last.kind === 'content') {
+  if (!newItem && !run.forceNextTimelineContentEntry && last && last.kind === 'content') {
     last.text += text
     return
   }

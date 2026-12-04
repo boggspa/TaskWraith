@@ -270,10 +270,14 @@ import {
 import {
   appendTimelineContent,
   appendTimelineTool,
+  insertTeamTimelineMessages,
   isRunTimelineMessage,
   laneTranscriptMetadata,
+  reuseTeamTailRows,
   runTimelineInsertionIndex,
-  timelineMessageId
+  stampTeamTimelineEntries,
+  timelineMessageId,
+  type ParticipantTimelineEntry
 } from './EnsembleTimelineOrdering'
 import {
   applySeatChangePatch,
@@ -675,27 +679,6 @@ export const SUPERSEDED_TRANSPORT_REAP_GRACE_MS = 15_000
 const DEFAULT_EXACT_CANCELLATION_PROOF_TIMEOUT_MS = 2_000
 
 /**
- * Per-run chronological event log. Each entry preserves the order
- * the orchestrator observed content / tool events, so the flush
- * pass can materialise the participant's turn as a sequence of
- * interleaved messages (the natural "speak, do, speak, do" flow
- * most agents follow). Pre-1.0.3-post-ship the orchestrator
- * batched all content into one assistant message + all tool calls
- * into one tool message, which read as "wall of text, then wall
- * of operations" — not the inline experience the maintainer wanted.
- *
- *   - `{ kind: 'content', text }` — accumulated content for this
- *     chunk. Consecutive content events without an intervening tool
- *     concatenate into the SAME entry. New content after a tool
- *     event opens a fresh entry.
- *   - `{ kind: 'tool', toolId }` — references the tool activity by
- *     id (stored in `run.toolActivities`). Tool results pair back
- *     into the activity but don't add a new timeline entry — the
- *     existing tool entry's activity gets updated in place.
- */
-type ParticipantTimelineEntry = { kind: 'content'; text: string } | { kind: 'tool'; toolId: string }
-
-/**
  * Providers with a live, qualified session-resume transport across ensemble
  * turns. Marked Kimi Code ACP seats join this set because session/resume
  * restores native history; legacy Kimi is filtered at the call site. Grok's
@@ -997,7 +980,7 @@ interface ConcurrentWriteScopePreflight {
 function appendProviderContent(
   run: ActiveParticipantRun,
   text: string,
-  options: { trustedIncremental?: boolean; claudeCumulative?: boolean } = {}
+  options: { trustedIncremental?: boolean; claudeCumulative?: boolean; newItem?: boolean } = {}
 ): boolean {
   if (!text) return false
 
@@ -1009,7 +992,7 @@ function appendProviderContent(
     // folding that case drops real text.
     if (options.trustedIncremental) {
       run.content += text
-      appendTimelineContent(run, text)
+      appendTimelineContent(run, text, options.newItem)
       return true
     }
     const fold = foldBridgeRunText(run.content, text)
@@ -1019,7 +1002,7 @@ function appendProviderContent(
       // restatement contributes nothing. This mirrors the solo/bridge lane.
       if (fold.kind !== 'tail') return false
       run.content = text
-      appendTimelineContent(run, fold.tail)
+      appendTimelineContent(run, fold.tail, options.newItem)
       return true
     }
     // Explicit snapshot carriers (Cursor runItemCumulative/snapshot) use shape
@@ -1029,13 +1012,13 @@ function appendProviderContent(
     if (fold.kind === 'skip') return false
     if (fold.kind === 'tail') {
       run.content = text
-      appendTimelineContent(run, fold.tail)
+      appendTimelineContent(run, fold.tail, options.newItem)
       return true
     }
   }
 
   run.content += text
-  appendTimelineContent(run, text)
+  appendTimelineContent(run, text, options.newItem)
   return true
 }
 
@@ -1077,6 +1060,7 @@ function buildRunTimelineDesiredMessages(input: {
     const desiredMessages: ChatMessage[] = []
     for (let i = 0; i < timeline.length; i += 1) {
       const entry = timeline[i]
+      const arrival = entry.teamArrival
       if (entry.kind === 'content') {
         const id = timelineMessageId(run.runId, i, 'content')
         desiredIds.add(id)
@@ -1109,7 +1093,7 @@ function buildRunTimelineDesiredMessages(input: {
           id,
           role: 'assistant',
           content,
-          timestamp: previous?.timestamp || timestamp,
+          timestamp: previous?.timestamp || arrival?.timestamp || timestamp,
           runId: run.runId,
           metadata: {
             kind: 'ensembleParticipant',
@@ -1135,6 +1119,7 @@ function buildRunTimelineDesiredMessages(input: {
                 ? previous.metadata.ensembleStatus
                 : visibleStatus,
             ensembleTimelineIndex: i,
+            ...(arrival ? { teamTranscriptSequence: arrival.sequence } : {}),
             ...pooledAgentTranscriptMetadata(run.participant),
             // Model preview: pass the participant's configured model so
             // the renderer can show e.g. "Codex / GPT 5.5" next to the
@@ -1163,7 +1148,7 @@ function buildRunTimelineDesiredMessages(input: {
           id,
           role: 'tool',
           content: '',
-          timestamp: previous?.timestamp || timestamp,
+          timestamp: previous?.timestamp || arrival?.timestamp || timestamp,
           runId: run.runId,
           toolActivities: [activity],
           metadata: {
@@ -1176,6 +1161,7 @@ function buildRunTimelineDesiredMessages(input: {
             ...(run.participant.stageRole ? { ensembleStageRole: run.participant.stageRole } : {}),
             ensembleOrder: run.participant.order,
             ensembleTimelineIndex: i,
+            ...(arrival ? { teamTranscriptSequence: arrival.sequence } : {}),
             ensembleModel: run.participant.model,
             ...pooledAgentTranscriptMetadata(run.participant),
             ...ensembleReasoningMetadata(run.participant)
@@ -1403,6 +1389,7 @@ interface ActiveRoundRuntime {
   teamWaveStarted?: true
   /** Shared pre-round history for all peers, including those queued for capacity. */
   teamOpeningMessages?: ChatMessage[]
+  teamTailMessages?: ChatMessage[]
   chatId: string
   roundId: string
   roundStartObservation?: ReturnType<typeof createEnsembleRoundStartObservation>
@@ -13986,10 +13973,12 @@ export class EnsembleOrchestrator {
           run.lastContentItemId !== undefined &&
           itemId !== run.lastContentItemId &&
           run.content.length > 0
-        const chunk = `${itemTransition ? '\n\n---\n\n' : ''}${text}`
+        const inlineItemTransition = itemTransition && isTeamRoundId(run.roundId)
+        const chunk = `${itemTransition && !inlineItemTransition ? '\n\n---\n\n' : ''}${text}`
         const appended = appendProviderContent(run, chunk, {
           trustedIncremental: !taggedCumulative,
-          claudeCumulative: payload.cumulative === true
+          claudeCumulative: payload.cumulative === true,
+          newItem: inlineItemTransition
         })
         if (itemId) run.lastContentItemId = itemId
         if (appended) this.scheduleFlush(run)
@@ -20292,6 +20281,14 @@ export class EnsembleOrchestrator {
     // Immediate / terminal flushes must not also fire from the chat debounce.
     this.chatFlushScheduler.cancelRun(run.chatId, run.runId)
     this.tailBroadcastScheduler.cancelRun(run.chatId, run.runId)
+    const inlineTeamTimeline = isTeamRoundId(run.roundId)
+    if (inlineTeamTimeline && this.flushChatOverlay?.chatId !== run.chatId) {
+      const pendingPeers = this.chatFlushScheduler.pendingRunIds(run.chatId)
+      if (pendingPeers.length > 0) {
+        this.flushScheduledRuns(run.chatId, pendingPeers, { run, final, reason })
+        return
+      }
+    }
     if (run.flushTimer) {
       clearTimeout(run.flushTimer)
       run.flushTimer = undefined
@@ -20487,33 +20484,34 @@ export class EnsembleOrchestrator {
     const newTimelineMessages = desiredMessages.filter((message) =>
       desiredMessageById.has(message.id)
     )
-    // Dispatch chronology for the first-flush placement rules: chat.runs is
-    // appended per seeded run, so its array order IS the dispatch order.
-    const runDispatchOrder = new Map(chat.runs.map((chatRun, index) => [chatRun.runId, index]))
-    const insertionIndex =
-      retainedExistingTimelineMessage || run.releaseOwnedFanoutTranscriptAtTail
-        ? messages.length
-        : runTimelineInsertionIndex(
-            messages,
-            newTimelineMessages,
-            run,
-            preferredInsertionIndex,
-            runDispatchOrder
-          )
-    if (newTimelineMessages.length > 0) {
-      if (insertionIndex === messages.length) {
-        recordTranscriptMutation((author) => author.append(newTimelineMessages))
+    const recordInsertion = (index: number, rows: ChatMessage[], beforeId?: string): void => {
+      if (beforeId) {
+        recordTranscriptMutation((author) => author.insertBefore(index, beforeId, rows))
       } else {
-        const beforeId = messages[insertionIndex]?.id
-        if (beforeId) {
-          recordTranscriptMutation((author) =>
-            author.insertBefore(insertionIndex, beforeId, newTimelineMessages)
-          )
-        } else {
-          transcriptAuthor = null
-          if (flushOverlay) flushOverlay.transcriptAuthor = null
-        }
+        recordTranscriptMutation((author) => author.append(rows))
       }
+    }
+    if (inlineTeamTimeline) {
+      messages = insertTeamTimelineMessages(
+        messages,
+        newTimelineMessages,
+        run.roundId,
+        recordInsertion
+      )
+    } else if (newTimelineMessages.length > 0) {
+      // The run records are appended at dispatch and carry the Panel placement order.
+      const runDispatchOrder = new Map(chat.runs.map((chatRun, index) => [chatRun.runId, index]))
+      const insertionIndex =
+        retainedExistingTimelineMessage || run.releaseOwnedFanoutTranscriptAtTail
+          ? messages.length
+          : runTimelineInsertionIndex(
+              messages,
+              newTimelineMessages,
+              run,
+              preferredInsertionIndex,
+              runDispatchOrder
+            )
+      recordInsertion(insertionIndex, newTimelineMessages, messages[insertionIndex]?.id)
       messages = [
         ...messages.slice(0, insertionIndex),
         ...newTimelineMessages,
@@ -20747,6 +20745,7 @@ export class EnsembleOrchestrator {
    * applies every pending lane and saves once.
    */
   private scheduleFlush(run: ActiveParticipantRun): void {
+    stampTeamTimelineEntries(run, () => this.deps.nowIso())
     this.chatFlushScheduler.schedule(run.chatId, run.runId)
     this.tailBroadcastScheduler.schedule(run.chatId, run.runId)
   }
@@ -20756,12 +20755,16 @@ export class EnsembleOrchestrator {
    * several seats share an in-memory overlay so intermediate flushRun calls do
    * not each hit deps.saveChat.
    */
-  private flushScheduledRuns(chatId: string, runIds: string[]): void {
+  private flushScheduledRuns(
+    chatId: string,
+    runIds: string[],
+    immediate?: { run: ActiveParticipantRun; final: boolean; reason?: string }
+  ): void {
     const runs = runIds
       .map((runId) => this.runsByRunId.get(runId))
       .filter((run): run is ActiveParticipantRun => Boolean(run))
-    if (runs.length === 0) return
-    if (runs.length === 1) {
+    if (runs.length === 0 && !immediate) return
+    if (runs.length === 1 && !immediate) {
       this.flushRun(runs[0])
       return
     }
@@ -20775,6 +20778,7 @@ export class EnsembleOrchestrator {
     }
     try {
       for (const run of runs) this.flushRun(run)
+      if (immediate) this.flushRun(immediate.run, immediate.final, immediate.reason)
       const result = this.flushChatOverlay.chat
       const transcriptAuthor = this.flushChatOverlay.transcriptAuthor
       if (result !== base) {
@@ -20800,9 +20804,15 @@ export class EnsembleOrchestrator {
     const chat = this.deps.getChat(chatId)
     if (!chat?.ensemble) return
     if (chat.ensemble.activeRound?.status !== 'running') return
+    const inlineTeamTimeline = isTeamRoundId(chat.ensemble.activeRound.roundId)
+    // Fast frames start from the saved transcript, so include peer rows already
+    // announced by an earlier frame while they are still queued for persistence.
+    const projectedRunIds = inlineTeamTimeline
+      ? new Set([...this.chatFlushScheduler.pendingRunIds(chatId), ...runIds])
+      : runIds
     let messages = chat.messages
     let changed = false
-    for (const runId of runIds) {
+    for (const runId of projectedRunIds) {
       const run = this.runsByRunId.get(runId)
       if (!run || run.chatId !== chatId) continue
       if (!run.timeline || run.timeline.length === 0) continue
@@ -20819,14 +20829,22 @@ export class EnsembleOrchestrator {
         existingMessageById
       })
       const desiredById = new Map(desiredMessages.map((row) => [row.id, row]))
-      const reconciled = messages.map((row) => desiredById.get(row.id) ?? row)
-      for (const row of desiredMessages) {
-        if (!existingMessageById.has(row.id)) reconciled.push(row)
-      }
-      messages = reconciled
+      const reconciled = messages.map((row) => {
+        const desired = desiredById.get(row.id)
+        return desired && (!inlineTeamTimeline || !plainDataEqual(row, desired)) ? desired : row
+      })
+      const newRows = desiredMessages.filter((row) => !existingMessageById.has(row.id))
+      messages = inlineTeamTimeline
+        ? insertTeamTimelineMessages(reconciled, newRows, run.roundId)
+        : [...reconciled, ...newRows]
       changed = true
     }
     if (!changed) return
+    const runtime = inlineTeamTimeline ? this.roundsByChatId.get(chatId) : undefined
+    if (runtime?.roundId === chat.ensemble.activeRound.roundId) {
+      messages = reuseTeamTailRows(messages, runtime.teamTailMessages)
+      runtime.teamTailMessages = messages
+    }
     this.deps.broadcastTranscriptTail({ ...chat, messages })
   }
 
