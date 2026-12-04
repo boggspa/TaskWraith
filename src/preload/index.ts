@@ -795,6 +795,11 @@ const api = {
       ready: boolean
       providerIds: ProviderId[]
     }>,
+  onConfiguredProviderSnapshotChanged: (callback: () => void) => {
+    const listener = () => callback()
+    ipcRenderer.on('configured-provider-snapshot-changed', listener)
+    return () => ipcRenderer.removeListener('configured-provider-snapshot-changed', listener)
+  },
   // 1.0.5-EW35 — Currency sub-slice (c): live FX rate snapshot.
   // Renderer hydrates `formatCost`'s in-memory rate table from this
   // on app boot. `refreshFxRates` is reserved for a future explicit

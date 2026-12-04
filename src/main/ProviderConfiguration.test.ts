@@ -5,6 +5,7 @@ import {
   CONFIGURED_PROVIDER_PROBE_DEADLINE_MS,
   createConfiguredProviderDetector,
   detectConfiguredProviders,
+  type ConfiguredModelPublication,
   type DetectConfiguredProvidersDependencies
 } from './ProviderConfiguration'
 
@@ -474,6 +475,36 @@ describe('configured AntiGravity discovery', () => {
       expect(detector.modelsSnapshot(optedInSettings).get('antigravity')).toEqual([
         { id: 'gemini-3.6-flash-high', label: 'Gemini 3.6 Flash High' }
       ])
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('publishes late model updates and ignores callbacks from an old generation', async () => {
+    vi.useFakeTimers()
+    try {
+      const onDiscoveryComplete = vi.fn()
+      const publications: ConfiguredModelPublication[] = []
+      const detector = createConfiguredProviderDetector({
+        ...antigravityDependencies(async () => []),
+        getAntigravityCombinedModels: async (_settings, publication) => {
+          publications.push(publication!)
+          return []
+        },
+        onDiscoveryComplete
+      }, { staggerMs: 0 })
+      detector.start(optedInSettings)
+      await vi.runAllTimersAsync()
+      const live = [{ id: 'gemini-next-high', label: 'Gemini Next' }]
+      publications[0].publish(live)
+      expect(detector.modelsSnapshot(optedInSettings).get('antigravity')).toEqual(live)
+      expect(onDiscoveryComplete).toHaveBeenCalledTimes(2)
+      detector.refresh(optedInSettings)
+      await vi.runAllTimersAsync()
+      expect(publications[0].isCurrent()).toBe(false)
+      publications[0].publish(live)
+      expect(detector.modelsSnapshot(optedInSettings).has('antigravity')).toBe(false)
+      expect(onDiscoveryComplete).toHaveBeenCalledTimes(3)
     } finally {
       vi.useRealTimers()
     }

@@ -48,6 +48,9 @@ export interface AuthenticatedAgyModelDiscoveryDependencies {
   capture?: AgyModelProbeDependencies['capture']
   inheritedEnv?: AgyModelProbeDependencies['env']
   timeoutMs?: number
+  /** A background result can outlive its caller's initial picker deadline. */
+  onLiveModels?: (models: readonly AgyModel[]) => void
+  isCurrent?: () => boolean
   /**
    * Last-known-good cache location. Omitting `userDataPath` disables the cache
    * entirely and falls straight through to the hardcoded floor, which is what
@@ -205,13 +208,14 @@ export async function discoverAuthenticatedAgyModels(
   }
 
   const runProbe = async (): Promise<AgyModel[]> => {
+    if (deps.isCurrent?.() === false) return []
     const result = await probeAgyModels({
       resolveBinary: async () => resolvedBinary,
       capture: deps.capture ?? captureAgyModelDiscoveryOutput,
       env: deps.inheritedEnv,
       timeoutMs: deps.timeoutMs
     })
-    if (result.error || result.models.length === 0) return []
+    if (result.error || result.models.length === 0 || deps.isCurrent?.() === false) return []
     // Persisted, not awaited-for-correctness: a cache write failure must not
     // turn a good discovery into a failed one. The `.catch` is load-bearing —
     // `void` alone discards the promise WITHOUT a rejection handler, so a
@@ -226,7 +230,10 @@ export async function discoverAuthenticatedAgyModels(
     // up on it: the round-trip really did succeed, which is exactly what the
     // quota gate needs to know. That is why a first-ever launch can still open
     // the gate a couple of seconds after showing the floor.
-    if (offerable.length > 0) record({ source: 'live', cachedAtMs: null })
+    if (offerable.length > 0) {
+      record({ source: 'live', cachedAtMs: null })
+      deps.onLiveModels?.(offerable)
+    }
     return offerable
   }
 
@@ -247,9 +254,10 @@ export async function discoverAuthenticatedAgyModels(
   }
 
   const cachedOfferable = offerableAgyModels(cached.models)
+  if (deps.isCurrent?.() === false) return []
   if (cachedOfferable.length > 0) {
     record({ source: 'cached', cachedAtMs: cached.updatedAtMs })
-    // Refresh in the background for the next generation. Unawaited on purpose:
+    // Refresh in the background for this generation. Unawaited on purpose:
     // awaiting it is what previously guaranteed the lane timed out. If it
     // succeeds it upgrades the provenance to 'live'.
     void runProbe().catch(() => {})
@@ -267,6 +275,7 @@ export async function discoverAuthenticatedAgyModels(
   }
   // The floor is a hardcoded mirror, NOT evidence of anything. Recording it as
   // such is the whole point of this signal.
+  if (deps.isCurrent?.() === false) return []
   record({ source: 'floor', cachedAtMs: null })
   return offerableAgyModels(antigravityAgyStaticModels())
 }

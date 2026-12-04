@@ -908,6 +908,7 @@ declare global {
         providerIds: ProviderId[]
         modelsByProvider?: Partial<Record<ProviderId, Array<{ id: string; label: string }>>>
       }>
+      onConfiguredProviderSnapshotChanged: (callback: () => void) => () => void
       // 1.0.5-EW35 — Currency sub-slice (c): live FX rate snapshot.
       getFxRates: () => Promise<{
         rates: { USD: 1; GBP: number; EUR: number }

@@ -1,7 +1,11 @@
 import Foundation
 import TaskWraithKit
 
-private let agyEfforts = ["low", "medium", "high", "xhigh"]
+private let agyEfforts = ["low", "medium", "high", "xhigh", "max"]
+private let agyEffortSuffixes = [
+    ("extra-high", "xhigh"), ("extra_high", "xhigh"), ("extrahigh", "xhigh"),
+    ("x-high", "xhigh"), ("x_high", "xhigh"),
+] + agyEfforts.map { ($0, $0) }
 
 private struct AgyModelVariant {
     let family: String
@@ -13,9 +17,9 @@ private struct AgyModelVariant {
         guard !id.hasPrefix("gemini-api:"),
             id != "gpt-oss-120b-medium",
             id != "antigravity-acp:gpt-oss-120b-medium",
-            let effort = agyEfforts.first(where: { id.hasSuffix("-" + $0) })
+            let (suffix, effort) = agyEffortSuffixes.first(where: { id.hasSuffix("-" + $0.0) })
         else { return nil }
-        self.family = String(id.dropLast(effort.count + 1))
+        self.family = String(id.dropLast(suffix.count + 1))
         self.effort = effort
         self.model = model
     }

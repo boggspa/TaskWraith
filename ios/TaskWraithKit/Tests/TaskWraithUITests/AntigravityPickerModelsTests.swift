@@ -45,6 +45,22 @@ struct AntigravityPickerModelsTests {
                 == "antigravity-acp:gemini-4-carbon-high")
     }
 
+    @Test func groupsNewSuffixSpellingsWithoutMixingRoutes() {
+        let catalog = ProviderModelCatalog(provider: "antigravity", models: [
+            ModelOption(id: "gemini-4-neon-low"),
+            ModelOption(id: "gemini-4-neon-extra-high"),
+            ModelOption(id: "gemini-4-neon-max"),
+            ModelOption(id: "antigravity-acp:gemini-4-neon-high"),
+            ModelOption(id: "gemini-api:gemini-4-neon-high"),
+        ])
+        let rows = catalog.groupingAntigravityEfforts(selectedModelId: "gemini-4-neon-max").models
+        #expect(rows.map(\.id) == [
+            "gemini-4-neon-max", "antigravity-acp:gemini-4-neon-high", "gemini-api:gemini-4-neon-high",
+        ])
+        #expect(rows[0].supportedReasoningEfforts?.map(\.reasoningEffort) == ["low", "xhigh", "max"])
+        #expect(catalog.antigravityModelId(for: rows[0].id, effort: "xhigh") == "gemini-4-neon-extra-high")
+    }
+
     @Test func keepsUnavailableEffortDisabledAndLeavesFixedModelsAlone() {
         let fixed = ModelOption(id: "gpt-oss-120b-medium", label: "GPT-OSS")
         let catalog = ProviderModelCatalog(

@@ -18634,9 +18634,11 @@ const managedRunConfiguredProviderDiscovery = createConfiguredProviderDetector({
       env: createCliEnv({}),
       ambientApiKeyAllowed: devinAmbientApiKeyEnabled()
     }).credentialPresent,
-  getAntigravityCombinedModels: (settings) =>
+  getAntigravityCombinedModels: (settings, publication) =>
     discoverAuthenticatedAntigravityCombinedModels(settings, {
       getSecretStore: () => antigravityGeminiApiSecretStoreRef,
+      isCurrent: publication?.isCurrent,
+      onModelsUpdated: publication?.publish,
       // Without a userDataPath the agy last-known-good cache is inert and every
       // failed discovery drops to the hardcoded floor, so this is the wiring that
       // makes the cache real rather than dead code.
@@ -18652,7 +18654,10 @@ const managedRunConfiguredProviderDiscovery = createConfiguredProviderDetector({
       return 'unavailable'
     }
   },
-  onDiscoveryComplete: requestRemoteProviderModelsRefresh
+  onDiscoveryComplete: () => {
+    requestRemoteProviderModelsRefresh()
+    desktopWindows.broadcast('configured-provider-snapshot-changed')
+  }
 })
 const detectManagedRunConfiguredProviders = (settings: AppSettings): Promise<Set<ProviderId>> =>
   managedRunConfiguredProviderDiscovery.snapshot(settings)
@@ -61356,8 +61361,19 @@ if (isGeminiMcpBridgeProcess) {
       isMainRendererSender
     })
 
+    const refreshAntigravityCatalog = () =>
+      managedRunConfiguredProviderDiscovery.refreshAntigravityCatalog(AppStore.getSettings())
+    const antigravityCatalogTimer = setInterval(refreshAntigravityCatalog, 60_000)
+    antigravityCatalogTimer.unref?.()
+    app.on('browser-window-focus', refreshAntigravityCatalog)
+    app.once('will-quit', () => {
+      clearInterval(antigravityCatalogTimer)
+      app.off('browser-window-focus', refreshAntigravityCatalog)
+    })
+
     const getConfiguredProviderSnapshot = () => {
       const settings = AppStore.getSettings()
+      managedRunConfiguredProviderDiscovery.refreshAntigravityCatalog(settings)
       const snapshot = managedRunConfiguredProviderDiscovery.statusSnapshot(settings)
       const configuredModels = managedRunConfiguredProviderDiscovery.modelsSnapshot(settings)
       const discoveredAntigravityModels = configuredModels.get('antigravity')

@@ -9,6 +9,11 @@ export interface ConfiguredProviderModel {
   label: string
 }
 
+export interface ConfiguredModelPublication {
+  isCurrent: () => boolean
+  publish: (models: ConfiguredProviderModel[]) => void
+}
+
 export interface DetectConfiguredProvidersDependencies {
   /** Lightweight binary + credential presence checks used only for picker/roster presentation. */
   getCodexConfiguredStatus?: (
@@ -45,7 +50,8 @@ export interface DetectConfiguredProvidersDependencies {
   getAntigravityConfiguredModels?: (settings: AppSettings) => Promise<ConfiguredProviderModel[]>
   /** Combined authenticated agy + Gemini API catalog; called only after lane admission. */
   getAntigravityCombinedModels?: (
-    settings: AppSettings
+    settings: AppSettings,
+    publication?: ConfiguredModelPublication
   ) => Promise<AntigravityCombinedCatalogModel[]>
   /** Nonsecret key-generation identity used to invalidate a completed catalog. */
   getAntigravityGeminiApiKeyGeneration?: (settings: AppSettings) => string | null
@@ -74,6 +80,7 @@ export const CONFIGURED_PROVIDER_PROBE_STAGGER_MS = 250
 // consent-and-binary-gated fallback instead of racing it at the 1s generic
 // deadline and publishing a misleading ready-but-empty snapshot.
 export const ANTIGRAVITY_CONFIGURED_CATALOG_PROBE_DEADLINE_MS = 1_500
+export const ANTIGRAVITY_CATALOG_REFRESH_MS = 5 * 60_000
 
 type ProviderProbeOutcome = 'configured' | 'unconfigured' | 'unknown'
 
@@ -147,7 +154,8 @@ function settingsConfiguredProviders(settings: AppSettings): Set<ProviderId> {
 function configuredProviderProbes(
   settings: AppSettings,
   dependencies: DetectConfiguredProvidersDependencies,
-  deadlineMs: number = CONFIGURED_PROVIDER_PROBE_DEADLINE_MS
+  deadlineMs: number = CONFIGURED_PROVIDER_PROBE_DEADLINE_MS,
+  publication?: ConfiguredModelPublication
 ): ProviderProbe[] {
   const resolveProviderBinary = dependencies.resolveProviderBinary ?? resolveCliProviderBinary
   const getOllamaStatus = dependencies.getOllamaStatus ?? getOllamaStatusSnapshot
@@ -255,7 +263,7 @@ function configuredProviderProbes(
     includeWhenUnknown: false,
     deadlineMs: Math.max(deadlineMs, ANTIGRAVITY_CONFIGURED_CATALOG_PROBE_DEADLINE_MS),
     run: async () => {
-      const models = await getAntigravityConfiguredModels(settings)
+      const models = await getAntigravityConfiguredModels(settings, publication)
       return { configured: models.length > 0, models }
     }
   })
@@ -330,6 +338,8 @@ function configuredProviderCacheKey(
     // instead of leaving the snapshot frozen on the answer from before it.
     // Flag only: a re-stamped plan or timestamp is not a new generation.
     ollamaCliSignedIn: settings.ollamaCliSignIn?.signedIn === true,
+    antigravityEnabled: settings.antigravityEnabled === true,
+    antigravityOptInAcceptedAt: settings.antigravityOptInAcceptedAt || null,
     antigravityUseAcp: settings.antigravityUseAcp === true,
     antigravityGeminiApiDisclosureAcceptedAt:
       settings.antigravityGeminiApiDisclosureAcceptedAt || null,
@@ -350,6 +360,7 @@ export function createConfiguredProviderDetector(
 ): {
   start: (settings: AppSettings) => void
   refresh: (settings: AppSettings) => void
+  refreshAntigravityCatalog: (settings: AppSettings) => void
   snapshot: (settings: AppSettings) => Promise<Set<ProviderId>>
   statusSnapshot: (settings: AppSettings) => ConfiguredProviderDiscoveryStatus
   modelsSnapshot: (settings: AppSettings) => ReadonlyMap<ProviderId, ConfiguredProviderModel[]>
@@ -372,6 +383,17 @@ export function createConfiguredProviderDetector(
   let rosterConfigured = new Set<ProviderId>()
   let confirmedConfigured = new Set<ProviderId>()
   let configuredModels = new Map<ProviderId, ConfiguredProviderModel[]>()
+  let antigravityLastCheck = 0
+  let antigravityRequest = 0
+
+  const publishAntigravityModels = (settings: AppSettings, models: ConfiguredProviderModel[]) => {
+    if (models.length === 0) return
+    const changed = JSON.stringify(configuredModels.get('antigravity')) !== JSON.stringify(models)
+    configuredModels.set('antigravity', [...models])
+    rosterConfigured.add('antigravity')
+    confirmedConfigured.add('antigravity')
+    if (changed && completedKey !== null) dependencies.onDiscoveryComplete?.(settings)
+  }
 
   const start = (settings: AppSettings): void => {
     const key = configuredProviderCacheKey(settings, dependencies)
@@ -384,7 +406,19 @@ export function createConfiguredProviderDetector(
     confirmedConfigured = new Set()
     configuredModels = new Map()
     const currentGeneration = ++generation
-    const probes = configuredProviderProbes(settings, dependencies, deadlineMs)
+    let liveAntigravityModels: ConfiguredProviderModel[] | undefined
+    const isCurrent = () => currentGeneration === generation
+    const initialAntigravityRequest = ++antigravityRequest
+    antigravityLastCheck = Date.now()
+    const probes = configuredProviderProbes(settings, dependencies, deadlineMs, {
+      isCurrent: () => isCurrent() && initialAntigravityRequest === antigravityRequest,
+      publish: (models) => {
+        if (!isCurrent() || initialAntigravityRequest !== antigravityRequest || !models.length)
+          return
+        liveAntigravityModels = [...models]
+        publishAntigravityModels(settings, models)
+      }
+    })
     let remaining = probes.length
     if (remaining === 0) {
       completedKey = key
@@ -400,7 +434,9 @@ export function createConfiguredProviderDetector(
             providerDeadlineMs ?? deadlineMs
           ).then(({ outcome, result }) => {
             if (currentGeneration !== generation) return
-            if (outcome === 'configured') {
+            if (provider === 'antigravity' && liveAntigravityModels) {
+              configuredModels.set(provider, liveAntigravityModels)
+            } else if (outcome === 'configured') {
               rosterConfigured.add(provider)
               confirmedConfigured.add(provider)
               if (result?.models?.length) configuredModels.set(provider, [...result.models])
@@ -427,6 +463,26 @@ export function createConfiguredProviderDetector(
     refresh: (settings) => {
       startedKey = null
       start(settings)
+    },
+    refreshAntigravityCatalog: (settings) => {
+      const discover = dependencies.getAntigravityCombinedModels
+      const key = configuredProviderCacheKey(settings, dependencies)
+      if (
+        !discover ||
+        completedKey !== key ||
+        Date.now() - antigravityLastCheck < ANTIGRAVITY_CATALOG_REFRESH_MS
+      )
+        return
+      antigravityLastCheck = Date.now()
+      const request = ++antigravityRequest
+      const isCurrent = () => request === antigravityRequest && completedKey === key
+      const publish = (models: ConfiguredProviderModel[]) => {
+        if (isCurrent()) publishAntigravityModels(settings, models)
+      }
+      void Promise.resolve()
+        .then(() => discover(settings, { isCurrent, publish }))
+        .then(publish)
+        .catch(() => {})
     },
     start,
     snapshot: async (settings) => {

@@ -60,3 +60,44 @@ it('mirrors the combined non-secret rows for the external Host', async () => {
     { timeout: 2_000 }
   )
 })
+
+it('publishes a late CLI catalogue in the current generation', async () => {
+  const onModelsUpdated = vi.fn()
+  let finish!: (models: { id: string; label: string }[]) => void
+  const pending = new Promise<{ id: string; label: string }[]>((resolve) => {
+    finish = resolve
+  })
+  const settings = { antigravityEnabled: true, antigravityOptInAcceptedAt: 1 }
+  let current = true
+  const initial = await discoverAuthenticatedAntigravityCombinedModels(settings, {
+    discoverAgy: () => pending,
+    getSecretStore: () => null,
+    timeoutMs: 5,
+    isCurrent: () => current,
+    onModelsUpdated
+  })
+  expect(initial).toEqual([])
+  expect(onModelsUpdated).not.toHaveBeenCalled()
+  finish([{ id: 'gemini-next-high', label: 'Gemini Next (High)' }])
+  await vi.waitFor(() => expect(onModelsUpdated).toHaveBeenCalledOnce())
+  expect(onModelsUpdated.mock.calls[0][0][0]).toEqual({
+    id: 'gemini-next-high',
+    label: 'Gemini Next (High)'
+  })
+
+  let finishStale!: typeof finish
+  await discoverAuthenticatedAntigravityCombinedModels(settings, {
+    discoverAgy: () =>
+      new Promise((resolve) => {
+        finishStale = resolve
+      }),
+    getSecretStore: () => null,
+    timeoutMs: 5,
+    isCurrent: () => current,
+    onModelsUpdated
+  })
+  current = false
+  finishStale([{ id: 'stale-high', label: 'Stale (High)' }])
+  await Promise.resolve()
+  expect(onModelsUpdated).toHaveBeenCalledOnce()
+})

@@ -98,6 +98,29 @@ describe('antigravityModelGrouping', () => {
     ).toEqual(['low', 'medium', 'high'])
   })
 
+  it('groups future effort suffixes without merging CLI, ACP, or API routes', () => {
+    const options = [
+      { id: 'gemini-4-neon-low' },
+      { id: 'gemini-4-neon-extra-high' },
+      { id: 'gemini-4-neon-xhigh' },
+      { id: 'gemini-4-neon-max' },
+      { id: 'antigravity-acp:gemini-4-neon-high' },
+      { id: 'gemini-api:gemini-4-neon-high', label: 'Neon API' }
+    ]
+    const selected = 'gemini-4-neon-extra-high'
+    expect(groupAntigravityModelRows(options, selected).map((row) => row.id)).toEqual([
+      selected,
+      'antigravity-acp:gemini-4-neon-high',
+      'gemini-api:gemini-4-neon-high'
+    ])
+    expect(
+      antigravityReasoningLadderOptions(options, selected, false).map(({ value }) => value)
+    ).toEqual(['low', 'xhigh', 'max'])
+    expect(
+      antigravityReasoningLadderOptions(options, 'gemini-api:gemini-4-neon-high', false)
+    ).toEqual([])
+  })
+
   it('groups the live catalogue to one readable row per host model', () => {
     const rows = groupAntigravityModelRows(CATALOGUE)
     expect(rows.map((row) => row.label)).toEqual([

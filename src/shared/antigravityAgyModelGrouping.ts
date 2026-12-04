@@ -37,7 +37,7 @@ function stripAntigravityAcpModelNamespace(modelId: string): string {
   return trimmed
 }
 
-export type AntigravityEffort = 'low' | 'medium' | 'high' | 'xhigh'
+export type AntigravityEffort = 'low' | 'medium' | 'high' | 'xhigh' | 'max'
 export type AntigravityReasoningEffort = AntigravityEffort | 'on'
 
 /** Slider presentation order (matches the Grok/Cursor ladder, low → high). */
@@ -45,18 +45,22 @@ export const ANTIGRAVITY_EFFORT_ORDER: readonly AntigravityEffort[] = [
   'low',
   'medium',
   'high',
-  'xhigh'
+  'xhigh',
+  'max'
 ]
 
 export function normalizeAgyReasoningEffort(
   value: string | null | undefined
 ): AntigravityEffort | null {
   if (typeof value !== 'string') return null
-  const normalized = value.trim().toLowerCase()
+  const normalized = value
+    .trim()
+    .toLowerCase()
+    .replace(/^(?:extra|x)[-_ ]?high$/, 'xhigh')
   return ANTIGRAVITY_EFFORT_ORDER.find((effort) => effort === normalized) ?? null
 }
 
-const VARIANT_EFFORT_SUFFIX = /-(xhigh|high|medium|low)$/
+const VARIANT_EFFORT_SUFFIX = /-(extra[-_]?high|x[-_]?high|max|high|medium|low)$/
 export const FAST_MODEL_IDS = new Set(['flash-3.7', 'flash-3.6', 'flash-3.5'])
 
 const FIXED_REASONING_MODELS: Record<string, AntigravityReasoningEffort> = {
@@ -69,10 +73,9 @@ const FIXED_REASONING_MODELS: Record<string, AntigravityReasoningEffort> = {
 
 export function antigravityEffortForModelId(modelId: string): AntigravityReasoningEffort | null {
   const normalized = stripAntigravityAcpModelNamespace(modelId).toLowerCase()
+  if (normalized.startsWith(ANTIGRAVITY_GEMINI_API_MODEL_ID_PREFIX)) return null
   const match = VARIANT_EFFORT_SUFFIX.exec(normalized)
-  if (match) {
-    return match[1] as AntigravityEffort
-  }
+  if (match) return normalizeAgyReasoningEffort(match[1])
   if (normalized.endsWith('-thinking')) return 'on'
   return FIXED_REASONING_MODELS[normalized] ?? null
 }
@@ -192,11 +195,9 @@ function collectGroups(options: ReadonlyArray<CatalogueOptionLike>): {
     }
     const semanticId = stripAntigravityAcpModelNamespace(id)
     const normalized = semanticId.toLowerCase()
-    const effort =
-      !FIXED_REASONING_MODELS[normalized] && VARIANT_EFFORT_SUFFIX.exec(normalized)
-        ? (antigravityEffortForModelId(id) as AntigravityEffort)
-        : null
-    if (!effort) {
+    const match = FIXED_REASONING_MODELS[normalized] ? null : VARIANT_EFFORT_SUFFIX.exec(normalized)
+    const effort = normalizeAgyReasoningEffort(match?.[1])
+    if (!match || !effort) {
       // A curated label (differing from the id) is authored — keep it.
       const curated =
         option.label && option.label !== id && option.label !== semanticId
@@ -210,8 +211,12 @@ function collectGroups(options: ReadonlyArray<CatalogueOptionLike>): {
       })
       continue
     }
-    const baseId = semanticId.slice(0, semanticId.length - effort.length - 1)
-    let group = groupsByBase.get(baseId)
+    const baseId = normalized.slice(0, match.index)
+    // Each namespace represents a different executable route.
+    const groupKey = id.trim().toLowerCase().startsWith(ANTIGRAVITY_ACP_MODEL_ID_PREFIX)
+      ? `${ANTIGRAVITY_ACP_MODEL_ID_PREFIX}${baseId}`
+      : baseId
+    let group = groupsByBase.get(groupKey)
     if (!group) {
       group = {
         baseId,
@@ -219,8 +224,8 @@ function collectGroups(options: ReadonlyArray<CatalogueOptionLike>): {
         variants: [],
         defaultId: id
       }
-      groupsByBase.set(baseId, group)
-      orderedEntries.push({ kind: 'group', baseId })
+      groupsByBase.set(groupKey, group)
+      orderedEntries.push({ kind: 'group', baseId: groupKey })
     }
     if (!group.variants.some((variant) => variant.id === id)) {
       group.variants.push({
@@ -339,9 +344,9 @@ export function antigravityReasoningLadderOptions(
   const group = antigravityVariantGroupForModel(options, modelId)
   const fixedEffort = group ? null : antigravityEffortForModelId(modelId)
   const stops: AntigravityReasoningLadderOption[] = group
-    ? group.variants.map((variant) => ({
-        value: variant.effort,
-        label: antigravityEffortLabel(variant.effort)
+    ? [...new Set(group.variants.map((variant) => variant.effort))].map((effort) => ({
+        value: effort,
+        label: antigravityEffortLabel(effort)
       }))
     : fixedEffort
       ? [{ value: fixedEffort, label: antigravityEffortLabel(fixedEffort) }]

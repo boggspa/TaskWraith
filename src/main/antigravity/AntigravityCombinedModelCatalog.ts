@@ -57,6 +57,8 @@ export interface AntigravityCombinedModelCatalogDependencies {
     typeof discoverAuthenticatedAntigravityGeminiApiModels
   >[1]['loadSdk']
   readonly timeoutMs?: number
+  readonly isCurrent?: () => boolean
+  readonly onModelsUpdated?: (models: AntigravityCombinedCatalogModel[]) => void
   /**
    * Receives the nonsecret reason this pass did or did not produce live Gemini
    * API rows. This function is the only place that sees both discovery's own
@@ -77,10 +79,10 @@ const MAX_CATALOG_MODELS = 128
 function persistCombinedCatalog(
   models: readonly AntigravityCombinedCatalogModel[],
   deps: AntigravityCombinedModelCatalogDependencies
-): void {
-  const userDataPath = deps.agyDependencies?.cache?.userDataPath
-  if (!userDataPath) return
-  void writeAntigravityCatalogCache(userDataPath, models).catch(() => {})
+): Promise<void> {
+  return deps.isCurrent?.() === false
+    ? Promise.resolve()
+    : writeAntigravityCatalogCache(deps.agyDependencies?.cache?.userDataPath, models).catch(() => {})
 }
 
 /**
@@ -181,7 +183,7 @@ export async function discoverAuthenticatedAntigravityCombinedModels(
   deps: AntigravityCombinedModelCatalogDependencies
 ): Promise<AntigravityCombinedCatalogModel[]> {
   if (!settings) {
-    persistCombinedCatalog([], deps)
+    void persistCombinedCatalog([], deps)
     return []
   }
 
@@ -193,8 +195,24 @@ export async function discoverAuthenticatedAntigravityCombinedModels(
     Number.isFinite(deps.timeoutMs) && (deps.timeoutMs ?? 0) > 0
       ? Math.floor(deps.timeoutMs!)
       : DEFAULT_LANE_TIMEOUT_MS
-  const discoverAgy =
-    deps.discoverAgy ?? ((value) => discoverAuthenticatedAgyModels(value, deps.agyDependencies))
+  let liveAgyRows: readonly AntigravityCombinedCatalogModel[] | undefined
+  let publishLiveAgyRows: (() => void) | undefined
+  const receiveLiveAgyRows = (rows: readonly AntigravityCombinedCatalogModel[]): void => {
+    if (rows.length === 0 || deps.isCurrent?.() === false) return
+    liveAgyRows = rows
+    publishLiveAgyRows?.()
+  }
+  const discoverAgy = deps.discoverAgy
+    ? async () => {
+        const rows = await deps.discoverAgy!(settings)
+        receiveLiveAgyRows(rows)
+        return rows
+      }
+    : () => discoverAuthenticatedAgyModels(settings, {
+        ...deps.agyDependencies,
+        isCurrent: deps.isCurrent,
+        onLiveModels: receiveLiveAgyRows
+      })
   const discoverGeminiApi =
     deps.discoverGeminiApi ?? discoverAuthenticatedAntigravityGeminiApiModels
   // `agy models` is an authenticated CLI round-trip and can take longer than
@@ -207,7 +225,7 @@ export async function discoverAuthenticatedAntigravityCombinedModels(
     deps.resolveAgyBinary ?? (deps.discoverAgy ? undefined : resolveAgyCliBinary)
 
   const [agy, api, agyBinary] = await Promise.all([
-    boundedLane(() => discoverAgy(settings), timeoutMs),
+    boundedLane(discoverAgy, timeoutMs),
     apiAdmitted
       ? boundedLane(
           () =>
@@ -252,13 +270,6 @@ export async function discoverAuthenticatedAntigravityCombinedModels(
     })
   }
 
-  const rows: AntigravityCombinedCatalogModel[] = []
-  const seen = new Set<string>()
-  // A timed-out AGY model list previously contributed no rows at all, even
-  // even when the official binary
-  // was present. That made every picker show only the separately billed Gemini
-  // API rows. Keep the live result when it arrives; otherwise the verified
-  // binary-presence result admits the static CLI floor.
   const agyRows =
     agy.status === 'ok'
       ? agy.value
@@ -267,42 +278,56 @@ export async function discoverAuthenticatedAntigravityCombinedModels(
           ? antigravityAcpStaticModels()
           : offerableAgyModels(antigravityAgyStaticModels())
         : []
-  const argonAgyRows =
-    (agyRows.length > 0 || (agyBinary.status === 'ok' && Boolean(agyBinary.value?.binaryPath)))
-      ? ANTIGRAVITY_ARGON_AGY_MODEL_IDS.map((id) => ({ id, label: id }))
-      : []
-  for (const model of [...agyRows, ...argonAgyRows]) {
-    if (!isSafeModelRow(model)) continue
-    // The ONE place the transport switch changes the catalogue: with the
-    // switch on, agy-lane rows are emitted in the official-ACP namespace so
-    // dispatch quarantines them onto the Google-published ACP binary. With it
-    // off, ids are byte-identical to before this lane existed. This is a
-    // re-namespacing, NOT an additional source: the user sees one row per
-    // model either way, never the same model twice.
-    //
-    // A `gemini-api:` id is never re-namespaced even if the agy lane somehow
-    // produced one; that namespace owns its own dispatch arm and must keep it.
-    // Re-validated after projection because the prefix lengthens the id.
-    const projected =
-      acpAdmitted && !isAntigravityGeminiApiModelId(model.id)
-        ? { id: toAntigravityAcpModelId(model.id), label: model.label }
-        : { id: model.id, label: model.label }
-    if (!isSafeModelRow(projected) || seen.has(projected.id)) continue
-    seen.add(projected.id)
-    rows.push(projected)
-    if (rows.length >= MAX_CATALOG_MODELS) break
-  }
   const apiRows =
     liveApiRows ??
     (offersUnverifiedKeyFallback(apiAdmitted, api) ? antigravityGeminiApiStaticModels() : [])
-  for (const row of apiRows) {
-    if (!row || seen.has(row.id)) continue
-    seen.add(row.id)
-    rows.push(row)
-    if (rows.length >= MAX_CATALOG_MODELS) break
+  const projectRows = (agyRows: readonly AntigravityCombinedCatalogModel[]) => {
+    const rows: AntigravityCombinedCatalogModel[] = []
+    const seen = new Set<string>()
+    const argonAgyRows =
+      (agyRows.length > 0 || (agyBinary.status === 'ok' && Boolean(agyBinary.value?.binaryPath)))
+        ? ANTIGRAVITY_ARGON_AGY_MODEL_IDS.map((id) => ({ id, label: id }))
+        : []
+    for (const model of [...agyRows, ...argonAgyRows]) {
+      if (!isSafeModelRow(model)) continue
+      // The ONE place the transport switch changes the catalogue: with the
+      // switch on, agy-lane rows are emitted in the official-ACP namespace so
+      // dispatch quarantines them onto the Google-published ACP binary. With it
+      // off, ids are byte-identical to before this lane existed. This is a
+      // re-namespacing, NOT an additional source: the user sees one row per
+      // model either way, never the same model twice.
+      //
+      // A `gemini-api:` id is never re-namespaced even if the agy lane somehow
+      // produced one; that namespace owns its own dispatch arm and must keep it.
+      // Re-validated after projection because the prefix lengthens the id.
+      const projected =
+        acpAdmitted && !isAntigravityGeminiApiModelId(model.id)
+          ? { id: toAntigravityAcpModelId(model.id), label: model.label }
+          : { id: model.id, label: model.label }
+      if (!isSafeModelRow(projected) || seen.has(projected.id)) continue
+      seen.add(projected.id)
+      rows.push(projected)
+      if (rows.length >= MAX_CATALOG_MODELS) break
+    }
+    for (const row of apiRows) {
+      if (!row || seen.has(row.id)) continue
+      seen.add(row.id)
+      rows.push(row)
+      if (rows.length >= MAX_CATALOG_MODELS) break
+    }
+    return rows
   }
-  persistCombinedCatalog(rows, deps)
-  return rows
+
+  const initialRows = projectRows(liveAgyRows ?? agyRows)
+  if (deps.isCurrent?.() === false) return []
+  const initialPersist = persistCombinedCatalog(initialRows, deps)
+  publishLiveAgyRows = () => {
+    const rows = projectRows(liveAgyRows ?? agyRows)
+    if (JSON.stringify(rows) === JSON.stringify(initialRows)) return
+    void initialPersist.then(() => persistCombinedCatalog(rows, deps))
+    deps.onModelsUpdated?.(rows)
+  }
+  return initialRows
 }
 
 /**

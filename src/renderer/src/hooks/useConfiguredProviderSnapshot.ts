@@ -262,11 +262,16 @@ export function useConfiguredProviderSnapshot(refreshKey = ''): ConfiguredProvid
     }
 
     void read(true)
+    const unsubscribe = window.api?.onConfiguredProviderSnapshotChanged?.(() => {
+      void read(false)
+      void store?.refresh().catch(() => undefined)
+    })
     return () => {
       cancelled = true
+      unsubscribe?.()
       if (settleTimer !== undefined) window.clearTimeout(settleTimer)
     }
-  }, [refreshKey])
+  }, [refreshKey, store])
 
   // Clear a prior settings generation before paint. In particular, enabling
   // AntiGravity again must not briefly reuse models cached before a fresh
