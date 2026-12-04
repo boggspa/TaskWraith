@@ -358,6 +358,7 @@ describe('PairedHostProjectionGateway', () => {
         toCursor: 5,
         deltas: [
           {
+            protocolVersion: 2,
             projectionVersion: 2,
             generation: 3,
             previousCursor: 4,
