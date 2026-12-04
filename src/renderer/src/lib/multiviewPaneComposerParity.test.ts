@@ -67,17 +67,12 @@ describe('Multiview pane Composer context parity', () => {
     ).toHaveLength(1)
   })
 
-  it('keeps the focused goal-popover anchor out of the resting-pane builder', () => {
+  it('routes resting-pane goal commands through the focused pane', () => {
     const source = readFileSync(join(process.cwd(), 'src/renderer/src/App.tsx'), 'utf8')
 
-    // Every pane's <Composer> mounts the goal button; without this override the
-    // last-mounted pane clobbers the shared goalButtonRef and the focused goal
-    // popover portals over the wrong pane (position is measured off that ref).
-    expect(source.match(/goalButtonRef: paneGoalButtonDiscardRef/g)).toHaveLength(1)
-    expect(source).toContain('openGoalPopover: openPaneGoalControl')
-    expect(source).toContain('goalControlDisabledReason: undefined')
-    expect(source).toContain('projectedChatId: projectedPaneGoalChatIdRef.current')
-    expect(source).toContain('paneGoalHandoffRef.current.observeFocus(multiview.focusedPaneId)')
+    expect(source).toMatch(/handleGoalCommand: \(ctx\) =>\s*preserveForFocusedFlow\(/)
+    expect(source).not.toContain('openGoalPopover')
+    expect(source).not.toContain('paneGoalHandoffRef')
   })
 
   it('routes the Return-key live steer to the pane chat, never the focused draft', () => {
@@ -166,7 +161,6 @@ describe('Multiview pane Composer context parity', () => {
       'selectedParticipant',
       'setActiveEnsembleRosterPresetId',
       'steerIndicatorMessage',
-      'updateCurrentEnsembleFanoutIsolation',
       'updateCurrentEnsembleFanoutPolicy',
       'updateCurrentEnsembleMaxContinuationHops',
       'updateSelectedParticipant'

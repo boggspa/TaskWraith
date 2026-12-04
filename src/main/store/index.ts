@@ -7927,6 +7927,7 @@ export class AppStore {
       args.workspaceId && args.workspacePath ? 'workspace' : 'global'
     const config = {
       ...createDefaultEnsembleConfig(activeProvider, configuredProviders),
+      fanoutIsolation: 'any' as const,
       threadPermissionPresetId: 'default' as const
     }
     const isTeam = args.collaborationMode === 'team'
@@ -8080,6 +8081,7 @@ export class AppStore {
         const base = createDefaultEnsembleConfig(chat.provider)
         ensemble = {
           ...base,
+          fanoutIsolation: 'any',
           threadPermissionPresetId: trustedSeed.permissionPresetId === 'plan'
             ? 'read_only'
             : trustedSeed.permissionPresetId === 'full_access'

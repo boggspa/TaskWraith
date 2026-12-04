@@ -4,10 +4,9 @@ import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 
 /**
- * Mirrors `approvalOverlayIsolation.test.ts` for the scheduled-task countdown
- * and the goal runtime line.
+ * Mirrors `approvalOverlayIsolation.test.ts` for the scheduled-task countdown.
  *
- * Both used to read a `scheduledNowMs` derived from the shared 1 Hz tick
+ * The countdown used to read a `scheduledNowMs` derived from the shared 1 Hz tick
  * INSIDE ComposerInner, so the whole composer — textarea, pickers, overlay,
  * preview — reconciled once a second. Worse than the approval case it copies:
  * the gate was `hasVisibleScheduledCountdown`, true whenever ANY scheduled task
@@ -25,22 +24,19 @@ function source(relativePath: string): string {
 
 const composer = source('src/renderer/src/components/Composer.tsx')
 const scheduled = source('src/renderer/src/components/ScheduledTaskCountdown.tsx')
-const goal = source('src/renderer/src/components/GoalRuntimeLabel.tsx')
 
-describe('keeps the scheduled/goal countdown ticks out of ComposerInner', () => {
+describe('keeps scheduled countdown ticks out of ComposerInner', () => {
   it('Composer owns no clock of any kind', () => {
     expect(composer).not.toMatch(/useSharedNowTick\s*\(/)
     expect(composer).not.toContain('scheduledNowMs')
     expect(composer).not.toContain('formatScheduledTaskCountdown(')
-    expect(composer).not.toContain('formatGoalRuntimePopoverLabel(')
     // Cheap, strong invariant: after this extraction the composer reads the
     // clock nowhere at all, so any new in-component ticker trips this.
     expect(composer).not.toContain('Date.now()')
   })
 
-  it('Composer mounts the leaves instead', () => {
+  it('Composer mounts the countdown leaf', () => {
     expect(composer).toContain('<ScheduledTaskCountdown')
-    expect(composer).toContain('<GoalRuntimeLabel')
   })
 
   it('the scheduled countdown leaf owns the tick and stays a bare span', () => {
@@ -55,24 +51,8 @@ describe('keeps the scheduled/goal countdown ticks out of ComposerInner', () => 
     expect(scheduled).toContain("useSharedNowTick(status === 'pending')")
   })
 
-  it('the goal runtime leaf owns the tick and stays a bare <p> that can vanish', () => {
-    expect(goal).toMatch(/useSharedNowTick\s*\(/)
-    expect(goal).toContain('formatGoalRuntimePopoverLabel(')
-    expect(goal).toContain('className="composer-goal-runtime"')
-    /**
-     * LOAD-BEARING. `08-theme-picker-overrides.css` uses the direct-child
-     * selector `.composer-goal-popover > *` to lift the popover's children
-     * above its ::before/::after glass layers. A wrapper element would drop the
-     * <p> a level and it would render UNDER the sheen — and since no test in
-     * this repo renders the real Composer, that regression is invisible in CI.
-     */
-    expect(goal).toContain('if (!label) return null')
-    expect(goal).toMatch(/return <p className="composer-goal-runtime">/)
-  })
-
   it('is anchored to files that exist and are non-trivial', () => {
     expect(composer.length).toBeGreaterThan(10_000)
     expect(scheduled.length).toBeGreaterThan(500)
-    expect(goal.length).toBeGreaterThan(500)
   })
 })

@@ -9,11 +9,6 @@ import {
 
 const source = readFileSync(new URL('./ComposerEnsembleToggleButton.tsx', import.meta.url), 'utf8')
 const appSource = readFileSync(new URL('../App.tsx', import.meta.url), 'utf8')
-const css = readFileSync(
-  new URL('../assets/css/39-ensemble-roster-popover.css', import.meta.url),
-  'utf8'
-)
-
 const participants: EnsembleParticipant[] = [
   {
     id: 'builder',
@@ -35,16 +30,16 @@ const participants: EnsembleParticipant[] = [
   }
 ]
 
-describe('ComposerEnsembleToggleButton participant manager', () => {
-  it('dispatches a changed On/Off selection after closing its popover', () => {
-    const selectionStart = source.indexOf('const selectMode = (nextEnabled: boolean): void => {')
+describe('ComposerEnsembleToggleButton', () => {
+  it('dispatches a changed collaboration mode after closing its popover', () => {
+    const selectionStart = source.indexOf('const selectMode = (nextMode: CollaborationMode): void => {')
     const selectionEnd = source.indexOf('\n  const modeToggleTitle', selectionStart)
     const selection = source.slice(selectionStart, selectionEnd)
 
     expect(selectionStart).toBeGreaterThan(-1)
     expect(selection).toContain('if (modeToggleDisabled) return')
-    expect(selection.indexOf('setOpen(false)')).toBeLessThan(
-      selection.indexOf('if (nextEnabled !== enabled) onToggle(nextEnabled)')
+    expect(selection.indexOf('closePopover()')).toBeLessThan(
+      selection.indexOf('if (nextMode !== mode) onToggle(')
     )
   })
 
@@ -63,7 +58,7 @@ describe('ComposerEnsembleToggleButton participant manager', () => {
     expect(collapse).toContain("targetKind: 'single'")
   })
 
-  it('keeps the popover trigger enabled while locking only On/Off mode changes', () => {
+  it('keeps the popover trigger enabled while locking mode changes', () => {
     const modeControlStart = source.indexOf('const segmentedModeControl = (')
     const modeControlEnd = source.indexOf('\n\n  const popover =', modeControlStart)
     const modeControl = source.slice(modeControlStart, modeControlEnd)
@@ -72,7 +67,7 @@ describe('ComposerEnsembleToggleButton participant manager', () => {
     const trigger = source.slice(triggerStart, triggerEnd)
 
     expect(modeControlStart).toBeGreaterThan(-1)
-    expect(modeControl.match(/\n\s+disabled=\{modeToggleDisabled\}/g)).toHaveLength(2)
+    expect(modeControl.match(/\n\s+disabled=\{modeToggleDisabled\}/g)).toHaveLength(1)
     expect(modeControl).toContain('aria-disabled={modeToggleDisabled}')
     expect(modeControl).toContain('title={modeToggleTitle}')
     expect(source).toContain('if (modeToggleDisabled) return')
@@ -116,18 +111,9 @@ describe('ComposerEnsembleToggleButton participant manager', () => {
     expect(buildEnsembleParticipantRemoveMutation(participants, 'missing')).toBeNull()
   })
 
-  it('places one add/remove manager on the same mode row as On/Off', () => {
-    const rowStart = source.indexOf('className="composer-ensemble-toggle-mode-row"')
-    const managerStart = source.indexOf('<EnsembleAddParticipantButton', rowStart)
-    const segmentedStart = source.indexOf('{segmentedModeControl}', managerStart)
-
-    expect(rowStart).toBeGreaterThan(-1)
-    expect(managerStart).toBeGreaterThan(rowStart)
-    expect(segmentedStart).toBeGreaterThan(managerStart)
-    expect(source).toContain("content: 'Add / remove participant'")
-    expect(source).toContain('className="composer-ensemble-participant-remove-action"')
-    expect(source).toContain('popoverClassName="is-ensemble-roster-nested-picker"')
-    expect(css).toContain('.composer-ensemble-toggle-mode-row {')
-    expect(css).toContain('.composer-ensemble-participant-manager-trigger {')
+  it('offers only Off, Team and Panel in the popup', () => {
+    expect(source).toContain("['off', 'team', 'panel']")
+    expect(source).not.toContain('ComposerEnsembleRosterPopover')
+    expect(source).not.toContain('EnsembleAddParticipantButton')
   })
 })

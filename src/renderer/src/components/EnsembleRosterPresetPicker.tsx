@@ -20,12 +20,6 @@ export interface EnsembleRosterPresetPickerProps {
   onActivePresetChange?: (presetId: string | null) => void
   variant?: 'welcome' | 'compact'
   composerStyle?: ComposerStyle
-  /** Optional full-width second row rendered below the preset chips —
-   * the composer passes the ensemble orchestration controls here (see
-   * EnsembleOrchestrationRow) so mode / fan-out / history-budget /
-   * turn-budget live inside the same roster-presets section on every
-   * shell (the root is flex-wrap, so a 100%-basis child wraps cleanly). */
-  secondRow?: React.ReactNode
 }
 
 type PresetNameDialogState =
@@ -170,10 +164,11 @@ export function rosterPresetInteractionState(
   roundRunning: boolean
 ): { canSave: boolean; canApply: boolean; applyAtBoundary: boolean } {
   const available = Boolean(ensemble)
+  const canApply = available && !(roundRunning && ensemble?.collaborationMode === 'team')
   return {
     canSave: available,
-    canApply: available,
-    applyAtBoundary: available && roundRunning
+    canApply,
+    applyAtBoundary: canApply && roundRunning
   }
 }
 
@@ -183,8 +178,7 @@ export function EnsembleRosterPresetPicker({
   onApplyPreset,
   onActivePresetChange,
   variant = 'welcome',
-  composerStyle = 'default',
-  secondRow
+  composerStyle = 'default'
 }: EnsembleRosterPresetPickerProps): React.JSX.Element | null {
   const [presets, setPresets] = useState<EnsembleRosterPreset[]>(() => listEnsembleRosterPresets())
   const [popoverOpen, setPopoverOpen] = useState(false)
@@ -448,9 +442,6 @@ export function EnsembleRosterPresetPicker({
           <span className="composer-combined-picker-trigger-primary">{triggerLabel}</span>
         </button>
       </div>
-      {secondRow ? (
-        <div className="ensemble-roster-preset-picker-second-row">{secondRow}</div>
-      ) : null}
       {popoverOpen &&
         popoverPosition &&
         createPortal(

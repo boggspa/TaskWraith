@@ -713,6 +713,7 @@ function ParticipantLeadingRoleIcon({
 
 interface EnsembleParticipantsAboveRowProps {
   chat: ChatRecord
+  rosterPresets?: React.ReactNode
   /** Visible roster projection, including accepted changes waiting on an active seat boundary. */
   participantProjection?: EnsembleParticipant[]
   /**
@@ -913,6 +914,7 @@ export function buildEnsembleParticipantRemoveMutation(
 
 export function EnsembleParticipantsAboveRow({
   chat,
+  rosterPresets,
   participantProjection,
   externalSeats,
   selectedParticipantId,
@@ -990,8 +992,10 @@ export function EnsembleParticipantsAboveRow({
 
   if (chat.chatKind !== 'ensemble' || !chat.ensemble) return null
 
+  const isTeam = chat.ensemble.collaborationMode === 'team'
+  const modeLabel = isTeam ? 'Team' : 'Panel'
   const configuredAuthority = normalizeEnsembleAuthority({
-    participants,
+    participants: isTeam ? [] : participants,
     bossmanParticipantId: chat.ensemble.bossmanParticipantId,
     captainParticipantIds: chat.ensemble.captainParticipantIds,
     secondInCommandParticipantId: chat.ensemble.secondInCommandParticipantId
@@ -1014,8 +1018,8 @@ export function EnsembleParticipantsAboveRow({
   // action. When it is wired, render only that action so read fan-out does not
   // surface two adjacent Skip buttons for the same orchestration moment.
   const hasContextualSkipAction = canSkipReadFanout && onSkipReadFanout !== undefined
-  const canEditLiveParticipants = !isRoundRunning || onPatchParticipant !== undefined
-  const canMutateLiveRoster = !isRoundRunning || onLiveRosterMutation !== undefined
+  const canEditLiveParticipants = !isRoundRunning || (!isTeam && onPatchParticipant !== undefined)
+  const canMutateLiveRoster = !isRoundRunning || (!isTeam && onLiveRosterMutation !== undefined)
   const canAddParticipant =
     canMutateLiveRoster && participants.length < MAX_ENSEMBLE_PARTICIPANTS
   // Seat-position-aligned `grid-column` spans for the wrapped balanced-rows
@@ -1033,6 +1037,7 @@ export function EnsembleParticipantsAboveRow({
       : null
 
   const updateParticipant = (id: string, patch: Partial<EnsembleParticipant>): void => {
+    if (!canEditLiveParticipants) return
     if (
       id === configuredAuthority.bossmanParticipantId &&
       patch.stageRole === 'background'
@@ -1068,6 +1073,7 @@ export function EnsembleParticipantsAboveRow({
     participantId: string,
     authority: EnsembleParticipantAuthority
   ): void => {
+    if (isTeam) return
     if (
       !participants.some(
         (participant) =>
@@ -1171,6 +1177,17 @@ export function EnsembleParticipantsAboveRow({
       ...participant,
       order: index + 1
     }))
+    if (isTeam) {
+      return withSessionActivityLedger(chat, {
+        ...chat,
+        ensemble: {
+          ...chat.ensemble!,
+          maxParticipants: clampedMax,
+          participants: orderedNextParticipants,
+          updatedAt: new Date().toISOString()
+        }
+      })
+    }
     const authorityState = authorityOverride || {
       bossmanParticipantId: chat.ensemble?.bossmanParticipantId,
       captainParticipantIds: chat.ensemble?.captainParticipantIds,
@@ -1271,7 +1288,8 @@ export function EnsembleParticipantsAboveRow({
   }
 
   const removeParticipant = (id: string): void => {
-    if (id === configuredAuthority.bossmanParticipantId) return
+    if (!canMutateLiveRoster || id === configuredAuthority.bossmanParticipantId) return
+    if (isTeam && participants.length <= 1) return
     const nextSelectedParticipantId = resolveParticipantSelectionAfterRemoval(
       participants,
       id,
@@ -1293,7 +1311,7 @@ export function EnsembleParticipantsAboveRow({
     // Externals count toward the floor: one agent plus one person IS a panel,
     // and collapsing it would switch Ensemble off under somebody who is sitting
     // in the thread. Muted seats still count — they hold their position.
-    const collapseTarget = resolveEnsembleCollapseTarget(
+    const collapseTarget = !isTeam && resolveEnsembleCollapseTarget(
       participants,
       id,
       externalSeatChips.length
@@ -1323,7 +1341,7 @@ export function EnsembleParticipantsAboveRow({
     setDragId(null)
     setDragOverId(null)
     setDragGhost(null)
-    if (!targetId || sourceId === targetId) return
+    if (!canMutateLiveRoster || !targetId || sourceId === targetId) return
     const fromIdx = participants.findIndex((p) => p.id === sourceId)
     const toIdx = participants.findIndex((p) => p.id === targetId)
     if (fromIdx === -1 || toIdx === -1) return
@@ -1344,8 +1362,9 @@ export function EnsembleParticipantsAboveRow({
     <div
       className={`ensemble-above-row${animateEntrance ? ' ensemble-above-row-entering' : ''}`}
       role="region"
-      aria-label="Panel participants"
+      aria-label={`${modeLabel} participants`}
     >
+      {rosterPresets && <div className="ensemble-above-row-presets">{rosterPresets}</div>}
       <div
         ref={chipsContainerRef}
         className={`ensemble-above-row-chips ${
@@ -1421,6 +1440,7 @@ export function EnsembleParticipantsAboveRow({
               isDragging={dragId === participant.id}
               overflowOpen={false}
               rolePickerOpen={rolePickerOpenId === participant.id}
+              peerOnly={isTeam}
               onCloseRolePicker={() => setRolePickerOpenId(null)}
               onClick={() => {
                 const now = Date.now()
@@ -1618,9 +1638,10 @@ export function EnsembleParticipantsAboveRow({
         <div className="ensemble-above-row-roster-actions">
           <EnsembleAddParticipantButton
             disabled={!canAddParticipant}
+            peerOnly={isTeam}
             title={
               participants.length >= MAX_ENSEMBLE_PARTICIPANTS
-                ? `Panels support up to ${MAX_ENSEMBLE_PARTICIPANTS} participants.`
+                ? `${isTeam ? 'Teams' : 'Panels'} support up to ${MAX_ENSEMBLE_PARTICIPANTS} participants.`
                 : isRoundRunning
                   ? 'Add this participant to the remaining live roster.'
                   : 'Add another participant'
@@ -1653,17 +1674,21 @@ export function EnsembleParticipantsAboveRow({
             }}
             disabled={
               !selectedParticipantId ||
+              !canMutateLiveRoster ||
+              (isTeam && participants.length <= 1) ||
               selectedParticipantId === configuredAuthority.bossmanParticipantId ||
-              (isRoundRunning
-                ? onLiveRosterMutation === undefined || participants.length <= 1
-                : participants.length <= MIN_ENSEMBLE_PARTICIPANTS && !onCollapseToSolo)
+              (!isTeam && (isRoundRunning
+                ? participants.length <= 1
+                : participants.length <= MIN_ENSEMBLE_PARTICIPANTS && !onCollapseToSolo))
             }
             title={
               !selectedParticipantId
                 ? 'Select a participant chip first.'
                 : selectedParticipantId === configuredAuthority.bossmanParticipantId
                   ? 'Assign another Boss before removing this participant.'
-                : isRoundRunning
+                : isTeam
+                  ? participants.length <= 1 ? 'A Team must retain one participant.' : 'Remove the selected teammate.'
+                  : isRoundRunning
                   ? participants.length <= 1
                     ? 'A Panel must retain one participant.'
                     : 'Remove this participant from the live roster. An executing seat is removed when its current execution finishes.'
@@ -1671,7 +1696,7 @@ export function EnsembleParticipantsAboveRow({
                     ? 'Removing this leaves no Panel — the thread switches Panel off and continues with the remaining agent.'
                     : 'Remove the selected participant'
             }
-            aria-label="Remove selected Panel participant"
+            aria-label={`Remove selected ${modeLabel} participant`}
           >
             −
           </button>
@@ -1716,6 +1741,7 @@ export function EnsembleParticipantsAboveRow({
 
 export function EnsembleAddParticipantButton({
   disabled,
+  peerOnly = false,
   addDisabled = false,
   title,
   composerStyle,
@@ -1735,6 +1761,7 @@ export function EnsembleAddParticipantButton({
   managementContent
 }: {
   disabled: boolean
+  peerOnly?: boolean
   addDisabled?: boolean
   title: string
   composerStyle: ComposerStyle
@@ -1972,9 +1999,12 @@ export function EnsembleAddParticipantButton({
 
   const commitDraft = useCallback((): boolean => {
     if (addCommitDisabled) return false
-    onAdd({ ...draft, ...detailsDraft })
+    const details = peerOnly
+      ? { ...createEnsembleParticipantAddDetails(draft.provider, participants), instructions: '' }
+      : detailsDraft
+    onAdd({ ...draft, ...details })
     return true
-  }, [addCommitDisabled, detailsDraft, draft, onAdd])
+  }, [addCommitDisabled, detailsDraft, draft, onAdd, participants, peerOnly])
 
   const handleAddAnother = useCallback(() => {
     if (!commitDraft()) return
@@ -2060,7 +2090,7 @@ export function EnsembleAddParticipantButton({
       }
       disabled={pickerDisabled}
       repositionOnScroll
-      topContent={
+      topContent={peerOnly ? undefined : (
         <EnsembleAddParticipantFields
           provider={draft.provider}
           participants={participants}
@@ -2073,7 +2103,7 @@ export function EnsembleAddParticipantButton({
           onRolePresetIdChange={handleRolePresetIdChange}
           onAutoApprovalsChange={handleAutoApprovalsChange}
         />
-      }
+      )}
       bottomContent={
         participants.length > 0 || managementContent ? (
           <div className="ensemble-add-participant-bottom-row">
@@ -2095,7 +2125,7 @@ export function EnsembleAddParticipantButton({
       popoverClassName={`is-ensemble-add-participant${
         popoverClassName ? ` ${popoverClassName}` : ''
       }`}
-      dialogAriaLabel="Configure and add Panel participant"
+      dialogAriaLabel={`Configure and add ${peerOnly ? 'Team' : 'Panel'} participant`}
       customTrigger={
         customTrigger || {
           className: 'ensemble-above-add-participant',
@@ -2104,7 +2134,7 @@ export function EnsembleAddParticipantButton({
             !disabled && availableProviderGroups.length === 0
               ? 'Connect a provider before adding a participant.'
               : title,
-          ariaLabel: 'Add Panel participant'
+          ariaLabel: `Add ${peerOnly ? 'Team' : 'Panel'} participant`
         }
       }
       confirmActions={[
@@ -2304,6 +2334,7 @@ export function EnsembleAddParticipantFields({
 }
 
 interface ParticipantChipProps {
+  peerOnly?: boolean
   participant: EnsembleParticipant
   mentionParticipants: EnsembleParticipant[]
   /** One-based order in the sorted roster; this is the normal dispatch order. */
@@ -2405,6 +2436,7 @@ function ParticipantChip({
   isDragging,
   overflowOpen,
   rolePickerOpen,
+  peerOnly = false,
   onCloseRolePicker,
   onClick,
   onCloseOverflow,
@@ -2758,6 +2790,7 @@ function ParticipantChip({
       {rolePickerOpen && (
         <EnsembleChipRolePicker
           anchor={chipAnchor}
+          peerOnly={peerOnly}
           participant={participant}
           mentionParticipants={mentionParticipants}
           isBossman={isBossman}
@@ -3111,6 +3144,7 @@ export function resolveEnsembleChipRolePickerRows({
 }
 
 interface EnsembleChipRolePickerProps {
+  peerOnly?: boolean
   anchor: HTMLElement | null
   participant: EnsembleParticipant
   /** Roster used to resolve @mentions typed into the brief editor. */
@@ -3456,6 +3490,7 @@ export function resolveEnsembleChipRolePickerPlacement(input: {
 
 export function EnsembleChipRolePicker({
   anchor,
+  peerOnly = false,
   participant,
   mentionParticipants,
   isBossman,
@@ -3566,7 +3601,7 @@ export function EnsembleChipRolePicker({
         transform: position.above ? 'translateY(-100%)' : undefined
       }}
       role="dialog"
-      aria-label={`Seat roles for ${participant.role || providerLabel}`}
+      aria-label={`${peerOnly ? 'Team participant settings' : 'Seat roles'} for ${participant.role || providerLabel}`}
     >
       <div className="composer-combined-picker-column ensemble-chip-role-picker-column">
         <EnsembleChipNameField
@@ -3584,15 +3619,15 @@ export function EnsembleChipRolePicker({
           <PillButton
             size="compact"
             className="ensemble-above-overflow-toggle is-enabled"
-            aria-label={`Enabled in Panel rounds for ${providerLabel}`}
+            aria-label={`Enabled in ${peerOnly ? 'Team' : 'Panel'} rounds for ${providerLabel}`}
             aria-pressed={participant.enabled}
-            title={participant.enabled ? 'Included in Panel rounds.' : 'Excluded from Panel rounds.'}
+            title={participant.enabled ? 'Included in new requests.' : 'Excluded from new requests.'}
             disabled={locked}
             onClick={() => onPatch({ enabled: !participant.enabled })}
           >
             Enabled
           </PillButton>
-          <PillButton
+          {!peerOnly && <PillButton
             size="compact"
             className="ensemble-above-overflow-toggle is-auto thread-auto-approvals-pill"
             aria-label="Thread-wide Auto Approvals"
@@ -3608,9 +3643,9 @@ export function EnsembleChipRolePicker({
             onClick={() => onToggleBossmanAutoApprovals(!effectiveAutoApprovalsEnabled)}
           >
             Auto
-          </PillButton>
+          </PillButton>}
         </div>
-        {authorityRows.map((row) => (
+        {!peerOnly && authorityRows.map((row) => (
           <button
             key={row.value}
             type="button"
@@ -3637,8 +3672,8 @@ export function EnsembleChipRolePicker({
             )}
           </button>
         ))}
-        <div className="ensemble-chip-role-picker-divider" role="separator" />
-        {stageRows.map((row) => {
+        {!peerOnly && <div className="ensemble-chip-role-picker-divider" role="separator" />}
+        {!peerOnly && stageRows.map((row) => {
           const selected =
             row.value === 'any'
               ? participant.stageRole === undefined

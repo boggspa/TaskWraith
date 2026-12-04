@@ -199,7 +199,6 @@ import {
   resolveComposerRunTimecodeStartedAt,
   resolveCumulativeRunBaseMs
 } from './lib/cumulativeRunTimecode'
-import { createMultiviewGoalHandoff } from './lib/multiviewGoalHandoff'
 import type {
   AppSettings,
   WorkspaceRecord,
@@ -245,7 +244,6 @@ import type {
   HandoffCard,
   EnsembleParticipant,
   PermissionPresetId,
-  EnsembleFanoutIsolationPolicy,
   EnsembleFanoutPolicy,
   PinnedMessageGroup,
   AuditRunRecord,
@@ -260,9 +258,7 @@ import type {
 // same ghost shapes main's reconciler does.
 import { isActiveChatRunStatus } from '../../shared/chatRunStatus'
 import type { NormalizedProviderUsageSnapshot } from '../../main/ProviderQuotaSnapshots'
-import { resolveEnsembleFanoutIsolationPolicy } from '../../shared/ensembleFanoutIsolation'
 import {
-  activeGoalModeLabel,
   createActiveGoal,
   isUnfinishedActiveGoal,
   normalizeActiveGoalObjective,
@@ -3358,13 +3354,6 @@ function App(): React.JSX.Element {
   // retain this safe throwaway default; ChatViewPane overrides it at the actual
   // mount with a local ref measured against that pane's own transcript root.
   const paneComposerAreaDiscardRef = useRef<HTMLDivElement | null>(null)
-  // Same hazard for the goal button: every pane's <Composer> mounts the goal
-  // control, and the LAST mounted wins a shared ref — so the focused popover's
-  // portal anchor (updateGoalPopoverPosition) could measure a resting pane's
-  // button. Panes take this throwaway; only the focused composer binds the real
-  // goalButtonRef (mirrors sideChatComposer's DETACHED_SIDE_CHAT_GOAL_BUTTON_REF).
-  const paneGoalButtonDiscardRef = useRef<HTMLButtonElement | null>(null)
-  const paneGoalPopoverDiscardRef = useRef<HTMLDivElement | null>(null)
   const paneComposerRuntimeRegistryRef = useRef(
     new ChatSurfaceComposerRuntimeRegistry<ComposerProps>()
   )
@@ -3385,19 +3374,6 @@ function App(): React.JSX.Element {
   // handleImportPlanSlashCommand) all live in <Composer> now. App-level slash
   // `run()` closures that need to read or mutate the composer receive a
   // SlashCommandRunContext at dispatch time instead of reaching into globals.
-  const [goalPopoverOpen, setGoalPopoverOpen] = useState(false)
-  const paneGoalHandoffRef = useRef(createMultiviewGoalHandoff())
-  const openProjectedPaneGoalRef = useRef<() => void>(() => {})
-  const projectedPaneGoalChatIdRef = useRef<string | null>(null)
-  const [goalDraft, setGoalDraft] = useState('')
-  const [goalEditing, setGoalEditing] = useState(false)
-  const goalButtonRef = useRef<HTMLButtonElement | null>(null)
-  const goalPopoverRef = useRef<HTMLDivElement | null>(null)
-  const [goalPopoverPosition, setGoalPopoverPosition] = useState<{
-    left: number
-    top: number
-    width: number
-  } | null>(null)
   const adapterRef = useRef<GeminiStreamAdapter | null>(null)
   const activeRunsRef = useRef<Map<string, ActiveRunContext>>(new Map())
   // Phase K1 — short-window completion memory. The 07d6811 stream-safe
@@ -19671,14 +19647,6 @@ function App(): React.JSX.Element {
     currentProvider,
     currentGoalModeOptions
   )
-  const currentGoalMode =
-    currentResolvedGoal?.mode || resolveActiveGoalMode(currentProvider, currentGoalModeOptions)
-  const currentGoalModeLabel = activeGoalModeLabel(currentGoalMode)
-  const currentGoalStatus = currentActiveGoal?.status || 'empty'
-  const currentGoalButtonTitle = currentActiveGoal
-    ? `${currentGoalModeLabel} · ${currentActiveGoal.status}: ${currentActiveGoal.objective}`
-    : `${currentGoalModeLabel} · Set an active goal`
-
   const persistGoalForCurrentChat = (nextGoal: ActiveGoal | null): void => {
     const stateChat = currentChat
     if (!stateChat) return
@@ -19798,9 +19766,6 @@ function App(): React.JSX.Element {
             updatedAt: now.toISOString()
           }
     persistGoalForCurrentChat(goal)
-    setGoalDraft(goal.objective)
-    setGoalEditing(false)
-    setGoalPopoverOpen(true)
     return true
   }
 
@@ -19914,19 +19879,7 @@ function App(): React.JSX.Element {
       reason
     )
     persistGoalForCurrentChat(nextGoal)
-    setGoalDraft(nextGoal.objective)
-    setGoalEditing(false)
     return true
-  }
-
-  const markCurrentGoalBlocked = (): boolean => {
-    if (!currentActiveGoal) {
-      window.alert('No active goal is set for this chat.')
-      return false
-    }
-    const reason = window.prompt('Why is this goal blocked?', currentActiveGoal.blockedReason || '')
-    if (reason === null) return false
-    return updateCurrentGoalStatus('blocked', reason.trim() || 'Blocked by user.')
   }
 
   const clearCurrentGoal = (): boolean => {
@@ -19936,141 +19889,28 @@ function App(): React.JSX.Element {
       if (!confirmed) return false
     }
     persistGoalForCurrentChat(null)
-    setGoalDraft('')
-    setGoalEditing(false)
-    setGoalPopoverOpen(false)
     return true
   }
 
-  const updateGoalPopoverPosition = useCallback((): void => {
-    const trigger = goalButtonRef.current
-    if (!trigger) {
-      setGoalPopoverPosition(null)
-      return
-    }
-    const margin = 8
-    const gap = 8
-    const rect = trigger.getBoundingClientRect()
-    const surface = trigger.closest('.composer-surface') as HTMLElement | null
-    const surfaceRect = surface?.getBoundingClientRect() ?? rect
-    const popover = goalPopoverRef.current
-    const horizontalInset = 16
-    const availableWidth = Math.max(0, window.innerWidth - margin * 2)
-    const desiredWidth = Math.max(0, surfaceRect.width - horizontalInset)
-    const widthFloor = Math.min(320, availableWidth)
-    const width = Math.min(Math.max(desiredWidth, widthFloor), availableWidth)
-    const height = Math.min(popover?.offsetHeight || 240, window.innerHeight - margin * 2)
-    const preferredLeft = surfaceRect.left + horizontalInset / 2
-    const maxLeft = Math.max(margin, window.innerWidth - width - margin)
-    const left = Math.min(Math.max(preferredLeft, margin), maxLeft)
-
-    let top = rect.top - height - gap
-    if (top < margin) {
-      top = rect.bottom + gap
-      if (top + height + margin > window.innerHeight) {
-        top = Math.max(margin, window.innerHeight - height - margin)
-      }
-    }
-
-    setGoalPopoverPosition({
-      left: Math.round(left),
-      top: Math.round(top),
-      width: Math.round(width)
-    })
-  }, [])
-
-  useLayoutEffect(() => {
-    if (!goalPopoverOpen) {
-      setGoalPopoverPosition(null)
-      return
-    }
-    updateGoalPopoverPosition()
-    const frame = window.requestAnimationFrame(updateGoalPopoverPosition)
-    return () => window.cancelAnimationFrame(frame)
-  }, [
-    goalPopoverOpen,
-    goalEditing,
-    goalDraft,
-    currentActiveGoal?.id,
-    currentActiveGoal?.status,
-    currentActiveGoal?.objective,
-    updateGoalPopoverPosition
-  ])
-
-  useEffect(() => {
-    if (!goalPopoverOpen) return
-    const handlePointerDown = (event: MouseEvent): void => {
-      const target = event.target as Node | null
-      if (!target) return
-      if (goalButtonRef.current?.contains(target)) return
-      if (goalPopoverRef.current?.contains(target)) return
-      setGoalPopoverOpen(false)
-    }
-    const handleKeyDown = (event: KeyboardEvent): void => {
-      if (event.key === 'Escape') setGoalPopoverOpen(false)
-    }
-    document.addEventListener('mousedown', handlePointerDown, true)
-    document.addEventListener('keydown', handleKeyDown, true)
-    window.addEventListener('resize', updateGoalPopoverPosition)
-    window.addEventListener('scroll', updateGoalPopoverPosition, true)
-    return () => {
-      document.removeEventListener('mousedown', handlePointerDown, true)
-      document.removeEventListener('keydown', handleKeyDown, true)
-      window.removeEventListener('resize', updateGoalPopoverPosition)
-      window.removeEventListener('scroll', updateGoalPopoverPosition, true)
-    }
-  }, [goalPopoverOpen, updateGoalPopoverPosition])
-
-  const openGoalPopover = (editing = false, draftOverride?: string): void => {
-    // Call-time store read for the same reason as the plan-import guard above.
-    const fallbackDraft =
-      draftOverride !== undefined
-        ? draftOverride
-        : composerDraftState.getDraft(currentComposerChatId).trim()
-    setGoalDraft(currentActiveGoal?.objective || fallbackDraft)
-    setGoalEditing(editing)
-    setGoalPopoverOpen(true)
-  }
-
-  openProjectedPaneGoalRef.current = () => openGoalPopover(false)
-  projectedPaneGoalChatIdRef.current = currentChat?.appChatId || null
-  useEffect(
-    () => multiview.focusStore.subscribe(() => {
-      paneGoalHandoffRef.current.observeFocus(multiview.focusedPaneId)
-    }),
-    [multiview.focusStore, multiview.panes]
-  )
-  useLayoutEffect(() => {
-    paneGoalHandoffRef.current.reconcile({
-      panes: multiview.panes,
-      focusedPaneId: multiview.focusedPaneId,
-      projectedChatId: currentChat?.appChatId || null,
-      open: () => openGoalPopover(false)
-    })
-  })
-
-  const handleGoalSlashCommand = (
-    promptWithoutSlashToken: string,
-    rawPrompt: string = prompt,
-    options: { activateInlinePrompt?: boolean } = {}
-  ): boolean => {
-    const trimmed = rawPrompt.trim()
-    if (trimmed && !/^\/goal(?=\s|$)/i.test(trimmed)) {
-      if (options.activateInlinePrompt) {
-        return setGoalFromObjective(promptWithoutSlashToken)
-      } else {
-        openGoalPopover(false, promptWithoutSlashToken.trim())
-        return true
-      }
-    }
-    const args = trimmed.replace(/^\/goal(?=\s|$)/i, '').trim()
-    if (!args) {
-      openGoalPopover(false, '')
+  const handleGoalSlashCommand = (ctx: SlashCommandRunContext): boolean => {
+    if (ctx.dispatchSource === 'picker') {
+      const draft = `/goal ${ctx.promptWithoutSlashToken.trim()}`
+      ctx.setDraft(draft)
+      ctx.focusComposer(draft.length)
       return true
     }
+    const trimmed = ctx.rawPrompt.trim()
+    if (!/^\/goal(?=\s|$)/i.test(trimmed)) {
+      return setGoalFromObjective(ctx.promptWithoutSlashToken)
+    }
+    const args = trimmed.replace(/^\/goal(?=\s|$)/i, '').trim()
     const [verbToken, ...restTokens] = args.split(/\s+/)
     const verb = verbToken.toLowerCase()
     const remainder = restTokens.join(' ').trim()
+    if (!verb || verb === 'edit') {
+      rejectSlashCommandWithDraft(ctx, 'Use /goal <objective> to set or update the active goal.')
+      return true
+    }
     if (verb === 'pause') {
       return updateCurrentGoalStatus('paused', remainder)
     } else if (verb === 'resume') {
@@ -20081,9 +19921,6 @@ function App(): React.JSX.Element {
       return updateCurrentGoalStatus('completed', remainder)
     } else if (verb === 'blocked' || verb === 'block') {
       return updateCurrentGoalStatus('blocked', remainder || 'Blocked by user slash command.')
-    } else if (verb === 'edit') {
-      openGoalPopover(true)
-      return true
     } else {
       return setGoalFromObjective(args)
     }
@@ -22604,26 +22441,6 @@ function App(): React.JSX.Element {
     },
     [requestLiveEnsembleRoundConfigUpdate, updateChatById]
   )
-  const updateEnsembleFanoutIsolationForChat = useCallback(
-    (chatId: string, isolation: EnsembleFanoutIsolationPolicy): void => {
-      const nextIsolation: EnsembleFanoutIsolationPolicy =
-        resolveEnsembleFanoutIsolationPolicy(isolation)
-      updateChatById(chatId, (source) => {
-        if (!source.ensemble) return source
-        const patched: ChatRecord = {
-          ...source,
-          ensemble: {
-            ...source.ensemble,
-            fanoutIsolation: nextIsolation,
-            updatedAt: new Date().toISOString()
-          },
-          updatedAt: Date.now()
-        }
-        return withSessionActivityLedger(source, patched)
-      })
-    },
-    [updateChatById]
-  )
   const updateEnsembleMaxContinuationHopsForChat = useCallback(
     (chatId: string, nextMax: number): void => {
       const source = chatByIdRef.current.get(chatId)
@@ -22771,19 +22588,6 @@ function App(): React.JSX.Element {
       updateEnsembleFanoutPolicyForChat
     ]
   )
-  const updateCurrentEnsembleFanoutIsolation = useCallback(
-    (isolation: EnsembleFanoutIsolationPolicy) => {
-      if (!isCurrentEnsembleChat || !currentChat?.ensemble) return
-      updateEnsembleFanoutIsolationForChat(currentChat.appChatId, isolation)
-    },
-    [
-      isCurrentEnsembleChat,
-      currentChat?.appChatId,
-      currentChat?.ensemble,
-      updateEnsembleFanoutIsolationForChat
-    ]
-  )
-
   // 1.0.6 — persist the user-set max handoff turns for continuous rounds onto
   // chat.ensemble.maxContinuationHops. Range-clamped at the call site
   // (ContinuousHopsLimitChip enforces 1–1200); we still guard here so a malformed
@@ -22897,7 +22701,9 @@ function App(): React.JSX.Element {
     the chat-level fallback provider.
   */
   const composerPlaceholder = isCurrentEnsembleChat
-    ? 'Ask the ensemble. @ to direct a participant.'
+    ? currentChat?.ensemble?.collaborationMode === 'team'
+      ? 'Ask the Team…'
+      : 'Ask the Panel. @ to direct a participant.'
     : currentProvider === 'codex'
       ? 'Ask Codex anything. @ to mention files'
       : currentProvider === 'claude'
@@ -28340,7 +28146,7 @@ function App(): React.JSX.Element {
     /** `/ensemble` — turn panel mode on or off for this chat. */
     handleToggleEnsembleCommand: (ctx: SlashCommandRunContext, enabled: boolean) => void
     /**
-     * Open one of the composer's own icon-row surfaces (`/terminal`, `/plan`,
+     * Open one of the composer's own icon-row surfaces (`/terminal`,
      * `/blackboard`, `/canvas`, `/schedule`, bare `/multiview`). Those surfaces
      * own private popover state, so the command publishes a request rather than
      * calling into them — see `lib/composerSurfaceRequest`.
@@ -28549,17 +28355,6 @@ function App(): React.JSX.Element {
       group: 'Custom',
       run: (ctx) => {
         handleComposerSurfaceCommand(ctx, 'terminal')
-      }
-    },
-    {
-      kind: 'action',
-      id: 'taskwraith-plan',
-      command: '/plan',
-      label: 'Show plan',
-      description: 'Open this chat’s live todo lanes. To import a pasted plan, use /import-plan.',
-      group: 'Custom',
-      run: (ctx) => {
-        handleComposerSurfaceCommand(ctx, 'plan')
       }
     },
     {
@@ -29296,9 +29091,7 @@ function App(): React.JSX.Element {
     openWorkspacePopoutCommand: openWorkspacePopoutWindow,
     openSideChatCommand: openSideChatFromSlashCommand,
     handleGoalCommand: (ctx) => {
-      const handled = handleGoalSlashCommand(ctx.promptWithoutSlashToken, ctx.rawPrompt, {
-        activateInlinePrompt: ctx.dispatchSource === 'submit'
-      })
+      const handled = handleGoalSlashCommand(ctx)
       if (!handled && ctx.dispatchSource === 'submit') {
         ctx.setDraft(ctx.rawPrompt)
         ctx.focusComposer(ctx.rawPrompt.length)
@@ -29507,7 +29300,7 @@ function App(): React.JSX.Element {
     [multiview.openInNewPane]
   )
   // NOTE: the dedicated pane composer handlers for prompt-change, reasoning,
-  // fast-mode, custom-model, permission, model-change, and open-goal were
+  // fast-mode, custom-model, permission, and model-change were
   // removed in the multiview composer-parity slice: those flows now run through
   // the shared <Composer>'s own internal wrappers (driven by `paneComposerCtx`
   // — see renderMultiviewPaneCell), which persist via
@@ -30893,7 +30686,6 @@ function App(): React.JSX.Element {
   // are generated by enumerating that object's own keys — so a wrapper can
   // never be missing or mis-keyed relative to the impls.
   const composerHandlerImpls = {
-    clearCurrentGoal,
     clearExternalPathGrantPrompt,
     clearImagePermissions,
     clearPlanImportIfDraftChanged,
@@ -30931,10 +30723,8 @@ function App(): React.JSX.Element {
     handleSteer,
     handleToggleWelcomeEnsemble,
     handleTrustWorkspaceClick,
-    markCurrentGoalBlocked,
     markPersistentSessionRestartNeeded,
     openDiscordContextPicker,
-    openGoalPopover,
     openInspectorTab,
     openWorkspaceCommitsInInspector,
     openWorkspaceDiffInInspector,
@@ -30943,10 +30733,8 @@ function App(): React.JSX.Element {
     persistExternalPathGrantPrompt,
     refreshWorkflowState,
     rememberCurrentChatComposerSelection,
-    setGoalFromObjective,
     setPendingPlanImport,
-    syncPersistentModelSelection,
-    updateCurrentGoalStatus
+    syncPersistentModelSelection
   }
   const composerHandlerImplsRef = useRef(composerHandlerImpls)
   composerHandlerImplsRef.current = composerHandlerImpls
@@ -30996,7 +30784,6 @@ function App(): React.JSX.Element {
     patchEnsembleParticipantForChat,
     selectEnsembleParticipantForChat,
     setActiveEnsembleRosterPresetIdForChat,
-    updateEnsembleFanoutIsolationForChat,
     updateEnsembleFanoutPolicyForChat,
     updateEnsembleMaxContinuationHopsForChat
   }
@@ -31064,7 +30851,6 @@ function App(): React.JSX.Element {
       currentEnsembleFanoutPolicy,
       currentEnsembleContinuationHops,
       currentEnsembleMaxContinuationHops,
-      currentGoalModeLabel,
       currentProviderCapabilityWarning,
       configuredProviderSnapshot,
       cursorProviderAvailable,
@@ -31086,11 +30872,6 @@ function App(): React.JSX.Element {
       geminiTrustWriteBusy,
       geminiTrustWriteError,
       geminiWorkspaceTrustReady,
-      goalButtonRef,
-      goalDraft,
-      goalEditing,
-      goalPopoverPosition,
-      goalPopoverRef,
       grokProviderAvailable,
       handleDeleteQueuedMessage,
       handleEditQueuedMessage,
@@ -31132,9 +30913,6 @@ function App(): React.JSX.Element {
       setChats,
       setCurrentChat,
       setDiffActionMenuOpen,
-      setGoalDraft,
-      setGoalEditing,
-      setGoalPopoverOpen,
       setIntentNote,
       setPendingElevation,
       setPrimaryGitSnapshot,
@@ -31148,7 +30926,6 @@ function App(): React.JSX.Element {
       trustResult,
       trustSelectValue,
       updateCurrentEnsembleFanoutPolicy,
-      updateCurrentEnsembleFanoutIsolation,
       updateCurrentEnsembleMaxContinuationHops,
       updateSelectedParticipant,
       visibleScheduledTasks,
@@ -31192,7 +30969,6 @@ function App(): React.JSX.Element {
       currentEnsembleFanoutPolicy,
       currentEnsembleContinuationHops,
       currentEnsembleMaxContinuationHops,
-      currentGoalModeLabel,
       currentProviderCapabilityWarning,
       configuredProviderSnapshot,
       cursorProviderAvailable,
@@ -31207,11 +30983,6 @@ function App(): React.JSX.Element {
       geminiTrustWriteBusy,
       geminiTrustWriteError,
       geminiWorkspaceTrustReady,
-      goalButtonRef,
-      goalDraft,
-      goalEditing,
-      goalPopoverPosition,
-      goalPopoverRef,
       grokProviderAvailable,
       handleDeleteQueuedMessage,
       handleEditQueuedMessage,
@@ -31249,9 +31020,6 @@ function App(): React.JSX.Element {
       setChats,
       setCurrentChat,
       setDiffActionMenuOpen,
-      setGoalDraft,
-      setGoalEditing,
-      setGoalPopoverOpen,
       setIntentNote,
       setPendingElevation,
       setPrimaryGitSnapshot,
@@ -31265,7 +31033,6 @@ function App(): React.JSX.Element {
       trustResult,
       trustSelectValue,
       updateCurrentEnsembleFanoutPolicy,
-      updateCurrentEnsembleFanoutIsolation,
       updateCurrentEnsembleMaxContinuationHops,
       updateSelectedParticipant,
       visibleScheduledTasks,
@@ -31480,15 +31247,13 @@ function App(): React.JSX.Element {
       const viewerDualTelemetry = Boolean(viewerChat.chatKind === 'ensemble')
       // (Screen-watch title, media refs, pinned count, and the pane chrome/dock
       // helpers are shell-only and live in `renderMultiviewPaneCell`.)
-      const viewerGoalStatus = viewerChat.activeGoal?.status || 'empty'
-      const viewerGoalTitle = viewerChat.activeGoal
-        ? `${viewerChat.activeGoal.status}: ${viewerChat.activeGoal.objective}`
-        : 'Set active goal'
       const paneViewerSelection = viewerSelection
       const viewerProviderLabel = viewerProviderPresentation.providerLabel
       const paneIsEnsembleChat = viewerChat.chatKind === 'ensemble'
       const paneComposerPlaceholder = paneIsEnsembleChat
-        ? 'Ask the ensemble. @ to direct a participant.'
+        ? viewerChat.ensemble?.collaborationMode === 'team'
+          ? 'Ask the Team…'
+          : 'Ask the Panel. @ to direct a participant.'
         : viewerProvider === 'codex'
           ? 'Ask Codex anything. @ to mention files'
           : viewerProvider === 'claude'
@@ -31580,20 +31345,8 @@ function App(): React.JSX.Element {
         handleMultiviewPaneProviderChange(viewerPaneIndex, viewerChatId, provider, model)
       const paneRememberComposerSelection = (patch: Record<string, unknown>): void =>
         rememberMultiviewPaneComposerSelection(viewerChatId, patch)
-      const focusPaneForGoalControl = (): void =>
+      const focusPaneForTrustControl = (): void =>
         projectMultiviewPaneToHost(viewerPaneIndex, viewerChatId)
-      const openPaneGoalControl = (): void => {
-        const paneId = multiview.panes[viewerPaneIndex]?.id
-        if (!paneId || multiview.panes[viewerPaneIndex]?.chatId !== viewerChatId) return
-        paneGoalHandoffRef.current.request({ paneId, chatId: viewerChatId })
-        projectMultiviewPaneToHost(viewerPaneIndex, viewerChatId)
-        paneGoalHandoffRef.current.reconcile({
-          panes: multiview.panes,
-          focusedPaneId: multiview.focusedPaneId,
-          projectedChatId: projectedPaneGoalChatIdRef.current,
-          open: () => openProjectedPaneGoalRef.current()
-        })
-      }
       // Model/reasoning/fast/permission setters: <Composer>'s internal wrappers
       // call the chat-level setState setters (which drive the FOCUSED composer's
       // UI) AND `rememberCurrentChatComposerSelection`. For a pane, the focused
@@ -31715,8 +31468,6 @@ function App(): React.JSX.Element {
         },
         updateCurrentEnsembleFanoutPolicy: (policy: EnsembleFanoutPolicy) =>
           paneCtxHelpers.updateEnsembleFanoutPolicyForChat(viewerChatId, policy),
-        updateCurrentEnsembleFanoutIsolation: (isolation: EnsembleFanoutIsolationPolicy) =>
-          paneCtxHelpers.updateEnsembleFanoutIsolationForChat(viewerChatId, isolation),
         updateCurrentEnsembleMaxContinuationHops: (nextMax: number) =>
           paneCtxHelpers.updateEnsembleMaxContinuationHopsForChat(viewerChatId, nextMax),
         queuedMessagesAboveRowEntries: paneQueuedMessagesAboveRowEntries,
@@ -31874,27 +31625,15 @@ function App(): React.JSX.Element {
         // mutate the focused chat's session/persistent trust. Its first trust
         // interaction focuses the pane; the now-focused composer owns any change.
         sessionTrust: false,
-        setSessionTrust: () => focusPaneForGoalControl(),
+        setSessionTrust: focusPaneForTrustControl,
         trustResult: null,
         geminiWorkspaceTrustReady: viewerIsGlobalChat,
         trustSelectValue: viewerIsGlobalChat ? 'trusted' : 'untrusted',
-        handleTrustWorkspaceClick: focusPaneForGoalControl,
-        handleBridgeCommand: async () => focusPaneForGoalControl(),
-        markPersistentSessionRestartNeeded: focusPaneForGoalControl,
+        handleTrustWorkspaceClick: focusPaneForTrustControl,
+        handleBridgeCommand: async () => focusPaneForTrustControl(),
+        markPersistentSessionRestartNeeded: focusPaneForTrustControl,
         // attachments (display)
         imageAttachments: imageAttachmentsByChatId[viewerChatId] || EMPTY_IMAGE_ATTACHMENTS,
-        // goal (display)
-        currentActiveGoal: viewerChat.activeGoal || null,
-        currentGoalStatus: viewerGoalStatus,
-        currentGoalModeLabel: viewerChat.activeGoal
-          ? activeGoalModeLabel(viewerChat.activeGoal.mode)
-          : 'Guided by TaskWraith',
-        currentGoalButtonTitle: viewerGoalTitle,
-        goalControlDisabledReason: undefined,
-        goalDraft: viewerChat.activeGoal?.objective || '',
-        goalEditing: false,
-        goalPopoverPosition: null,
-        goalPopoverRef: paneGoalPopoverDiscardRef,
         // telemetry (display)
         composerTokenTally: viewerTokenTally,
         threadTokenTallyHasValue: paneThreadTokenTallyHasValue,
@@ -31936,12 +31675,6 @@ function App(): React.JSX.Element {
         openDiscordContextPicker: () =>
           paneCtxHelpers.openDiscordContextPickerForPane(viewerPaneIndex, viewerChatId),
         rememberCurrentChatComposerSelection: paneRememberComposerSelection,
-        openGoalPopover: openPaneGoalControl,
-        setGoalPopoverOpen: focusPaneForGoalControl,
-        setGoalFromObjective: focusPaneForGoalControl,
-        updateCurrentGoalStatus: focusPaneForGoalControl,
-        markCurrentGoalBlocked: focusPaneForGoalControl,
-        clearCurrentGoal: focusPaneForGoalControl,
         handlePickFolder: () => handlePickFolderForChat(viewerChatId),
         handlePickImages: () => handleMultiviewPanePickAttachments(viewerPaneIndex, viewerChatId),
         handleRemoveImageAttachment: (id: string) =>
@@ -31994,8 +31727,6 @@ function App(): React.JSX.Element {
         setCodexServiceTier: paneNoopSetter,
         setClaudeFastMode: paneNoopSetter,
         setApprovalMode: paneNoopSetter,
-        setGoalDraft: paneNoopSetter,
-        setGoalEditing: paneNoopSetter,
         setIntentNote: paneNoopSetter,
         setRawLogs: paneNoopSetter,
         setChats: paneNoopSetter,
@@ -32008,9 +31739,6 @@ function App(): React.JSX.Element {
         // ── focused-only singleton refs / state: avoid clobbering the focused
         //    composer or stacking portals. ──
         composerAreaRef: paneComposerAreaDiscardRef,
-        goalButtonRef: paneGoalButtonDiscardRef,
-        // The pane goal button hands off to the focused editor after exact projection.
-        goalPopoverOpen: false,
         intentNote: '',
         isPreparingDiffReview: false,
         persistentSessionNeedsRestart: false,
@@ -32200,7 +31928,6 @@ function App(): React.JSX.Element {
     composerTokenTally,
     contextModelId,
     cumulativeRunBaseMs,
-    currentActiveGoal,
     currentChat,
     currentEnsembleRoundStatus: currentEnsembleRound?.status,
     currentEnsembleActiveGoalStatus: currentChat?.activeGoal?.status ?? null,
@@ -32208,8 +31935,6 @@ function App(): React.JSX.Element {
     hasProjectReferenceContext: Boolean(
       currentProjectReferenceContextSelection?.referenceIds.length
     ),
-    currentGoalButtonTitle,
-    currentGoalStatus,
     currentProvider,
     currentProviderLabel,
     currentProviderModelOptions,
@@ -32219,7 +31944,6 @@ function App(): React.JSX.Element {
     dualComposerTelemetry,
     externalPathGrantPrompt,
     externalPathGrantPromptBusy,
-    goalPopoverOpen,
     handleCopyCurrentTranscript,
     handleRunInBackground,
     imageAttachments,

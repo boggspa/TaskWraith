@@ -9,7 +9,10 @@ import {
 describe('composerSurfaceRequest', () => {
   describe('nextComposerSurfaceRequest', () => {
     it('starts at nonce 1 so the inert 0 signal is never a real request', () => {
-      expect(nextComposerSurfaceRequest(null, 'plan')).toEqual({ surface: 'plan', nonce: 1 })
+      expect(nextComposerSurfaceRequest(null, 'blackboard')).toEqual({
+        surface: 'blackboard',
+        nonce: 1
+      })
       expect(nextComposerSurfaceRequest(undefined, 'canvas')).toEqual({
         surface: 'canvas',
         nonce: 1
@@ -17,34 +20,34 @@ describe('composerSurfaceRequest', () => {
     })
 
     it('advances the nonce when the SAME surface is requested twice', () => {
-      // The reason this is a nonce and not a boolean: running /plan, closing the
-      // popover by hand, then running /plan again must re-open it. A stable
+      // The reason this is a nonce and not a boolean: running /blackboard, closing the
+      // popover by hand, then running /blackboard again must re-open it. A stable
       // value would leave the second invocation doing nothing.
-      const first = nextComposerSurfaceRequest(null, 'plan')
-      const second = nextComposerSurfaceRequest(first, 'plan')
+      const first = nextComposerSurfaceRequest(null, 'blackboard')
+      const second = nextComposerSurfaceRequest(first, 'blackboard')
       expect(second.nonce).toBeGreaterThan(first.nonce)
-      expect(second.surface).toBe('plan')
+      expect(second.surface).toBe('blackboard')
     })
 
     it('keeps the nonce climbing across different surfaces', () => {
-      const plan = nextComposerSurfaceRequest(null, 'plan')
-      const canvas = nextComposerSurfaceRequest(plan, 'canvas')
-      const planAgain = nextComposerSurfaceRequest(canvas, 'plan')
+      const blackboard = nextComposerSurfaceRequest(null, 'blackboard')
+      const canvas = nextComposerSurfaceRequest(blackboard, 'canvas')
+      const blackboardAgain = nextComposerSurfaceRequest(canvas, 'blackboard')
       expect(canvas.nonce).toBe(2)
-      expect(planAgain.nonce).toBe(3)
+      expect(blackboardAgain.nonce).toBe(3)
     })
   })
 
   describe('composerSurfaceOpenSignal', () => {
     it('returns 0 when there is no request at all', () => {
-      expect(composerSurfaceOpenSignal(null, 'plan')).toBe(0)
-      expect(composerSurfaceOpenSignal(undefined, 'plan')).toBe(0)
+      expect(composerSurfaceOpenSignal(null, 'blackboard')).toBe(0)
+      expect(composerSurfaceOpenSignal(undefined, 'blackboard')).toBe(0)
     })
 
     it('returns 0 for every surface the request does not name', () => {
-      const request = nextComposerSurfaceRequest(null, 'plan')
+      const request = nextComposerSurfaceRequest(null, 'blackboard')
       for (const surface of COMPOSER_SURFACE_IDS) {
-        if (surface === 'plan') continue
+        if (surface === 'blackboard') continue
         expect(composerSurfaceOpenSignal(request, surface)).toBe(0)
       }
     })
@@ -69,7 +72,6 @@ describe('composerSurfaceRequest', () => {
         'blackboard',
         'canvas',
         'multiview',
-        'plan',
         'schedule',
         'terminal',
         'view'

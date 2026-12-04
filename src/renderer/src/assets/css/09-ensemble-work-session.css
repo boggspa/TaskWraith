@@ -1031,6 +1031,26 @@
   justify-content: center;
 }
 
+.ensemble-above-row-presets {
+  flex: 0 0 auto;
+  min-width: 0;
+}
+
+.ensemble-above-row-presets > .ensemble-roster-preset-picker {
+  width: auto;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+:is([data-composer-style="codex"], [data-composer-style="chatgpt"])
+  .composer-above-bar-stack > .ensemble-above-row:first-child {
+  border-radius: inherit;
+}
+
 /* 1.7.x — At 6+ participants the chip strip wraps into BALANCED rows
  * of at most 5 chips (was a fixed 6-column grid at 7+). The grid has
  * 60 fractional tracks (LCM of the possible row lengths 3 / 4 / 5);

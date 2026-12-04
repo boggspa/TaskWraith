@@ -32,8 +32,6 @@ import {
   normalizeEnsembleFanoutPolicy
 } from '../../lib/ensembleFanoutPolicy'
 import { buildContinuationHopsChangeRequest } from '../../lib/continuationHopsChangeRequest'
-import { resolveEnsembleFanoutIsolationPolicy } from '../../../../shared/ensembleFanoutIsolation'
-import { activeGoalModeLabel } from '../../../../shared/activeGoalPresentation'
 import {
   MIN_RIGHT_PANEL_WIDTH,
   MAX_RIGHT_PANEL_WIDTH,
@@ -757,8 +755,6 @@ export function MainAppLayout(props: MainAppLayoutProps): ReactNode {
 
   const sidePaneRef = useRef<HTMLElement | null>(null)
   const sideComposerAreaRef = useRef<HTMLDivElement | null>(null)
-  const sideGoalButtonRef = useRef<HTMLButtonElement | null>(null)
-  const sideGoalPopoverRef = useRef<HTMLDivElement | null>(null)
   const sideComposerChatIdRef = useRef<string | null>(sideChat?.appChatId || null)
   sideComposerChatIdRef.current = sideChat?.appChatId || null
 
@@ -1065,18 +1061,6 @@ export function MainAppLayout(props: MainAppLayoutProps): ReactNode {
           getProjectReferenceContextSelection(sideChat.appChatId)?.referenceIds.length
         ),
         imageAttachments: sideComposerAttachments,
-        currentActiveGoal: sideChat.activeGoal || null,
-        currentGoalStatus: sideChat.activeGoal?.status || 'empty',
-        currentGoalModeLabel: sideChat.activeGoal
-          ? activeGoalModeLabel(sideChat.activeGoal.mode)
-          : 'Guided by TaskWraith',
-        currentGoalButtonTitle: sideChat.activeGoal
-          ? `${sideChat.activeGoal.status}: ${sideChat.activeGoal.objective}`
-          : 'Set active goal',
-        goalControlDisabledReason: 'Open this linked chat as the main thread to manage its goal.',
-        goalButtonRef: sideGoalButtonRef,
-        goalPopoverRef: sideGoalPopoverRef,
-        goalPopoverPosition: null,
         contextMeter: null,
         contextUsedPercent: 0,
         contextLabel: 'Linked chat context',
@@ -1188,12 +1172,6 @@ export function MainAppLayout(props: MainAppLayoutProps): ReactNode {
         clearImagePermissions: noSideComposerAction,
         clearPlanImportIfDraftChanged: noSideComposerAction,
         openPlanImportReview: noSideComposerAction,
-        openGoalPopover: noSideComposerAction,
-        setGoalPopoverOpen: noSideComposerAction,
-        setGoalFromObjective: noSideComposerAction,
-        updateCurrentGoalStatus: noSideComposerAction,
-        markCurrentGoalBlocked: noSideComposerAction,
-        clearCurrentGoal: noSideComposerAction,
         applyEnsembleRosterPreset: applySideRosterPreset,
         setActiveEnsembleRosterPresetId: (presetId: string | null) =>
           patchSideEnsemble({ activeRosterPresetId: presetId || undefined }),
@@ -1210,10 +1188,6 @@ export function MainAppLayout(props: MainAppLayoutProps): ReactNode {
             concurrentModeEnabled: ensembleFanoutPolicyEnabled(normalized)
           })
         },
-        updateCurrentEnsembleFanoutIsolation: (isolation: any) =>
-          patchSideEnsemble({
-            fanoutIsolation: resolveEnsembleFanoutIsolationPolicy(isolation)
-          }),
         updateCurrentEnsembleMaxContinuationHops: updateSideMaxContinuationHops,
         setCurrentChat: (next: any) => {
           const updated = typeof next === 'function' ? next(sideChat) : next

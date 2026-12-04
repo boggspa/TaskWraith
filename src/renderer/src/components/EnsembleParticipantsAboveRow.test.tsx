@@ -75,6 +75,29 @@ function makeChat(participants: EnsembleParticipant[]): ChatRecord {
 }
 
 describe('EnsembleParticipantsAboveRow', () => {
+  it.each(['team', undefined] as const)('places presets alongside participant chips (%s)', (mode) => {
+    const chat = makeChat([
+      makeParticipant({ id: 'claude', role: 'Claude' }),
+      makeParticipant({ id: 'codex', role: 'Codex', provider: 'codex', order: 2 })
+    ])
+    chat.ensemble!.collaborationMode = mode
+    chat.ensemble!.bossmanParticipantId = 'claude'
+    const html = renderToStaticMarkup(
+      <EnsembleParticipantsAboveRow
+        chat={chat}
+        rosterPresets={<button type="button">Roster Presets</button>}
+        selectedParticipantId="claude"
+        onSelectParticipant={() => undefined}
+        onChatChange={() => undefined}
+      />
+    )
+    expect(html).toContain(`aria-label="${mode === 'team' ? 'Team' : 'Panel'} participants"`)
+    expect(html.indexOf('ensemble-above-row-presets')).toBeLessThan(html.indexOf('ensemble-above-row-chips'))
+    expect(html).toContain('>Roster Presets</button>')
+    expect(html.match(/class="ensemble-above-chip-body/g)).toHaveLength(2)
+    expect(html.includes('aria-label="Boss Claude')).toBe(mode !== 'team')
+  })
+
   it('discloses the read-only Boss review race in Auto Approvals consent', () => {
     expect(BOSS_AUTO_APPROVAL_CONSENT_MESSAGE).toContain(
       'eligible shell/file request still opens a modal'
@@ -1035,31 +1058,22 @@ describe('EnsembleParticipantsAboveRow', () => {
     it('uses the live provider order and omits retired providers and synthetic custom models', () => {
       // Every statically live provider shows regardless of which ids the
       // discovery snapshot lists (resolveProviderRows never hides a live
-      // provider) — only the retired/gemini id and the ungranted antigravity
-      // id are ever absent. The snapshot's providerIds below are intentionally
-      // narrower than the full live set to prove that.
+      // provider). The snapshot intentionally lists fewer than the live set.
+      const providerOrder = [
+        'codex', 'claude', 'antigravity', 'kimi', 'grok', 'ollama', 'pi', 'mistral', 'muse', 'devin'
+      ]
       expect(
         buildEnsembleAddProviderGroups(false, false, {
           snapshot: { ready: true, providerIds: ['codex', 'claude', 'kimi', 'ollama'] }
         }).map((group) => group.provider)
-      ).toEqual(['codex', 'claude', 'kimi', 'grok', 'ollama', 'pi', 'mistral', 'muse', 'devin'])
+      ).toEqual(providerOrder)
       const expanded = buildEnsembleAddProviderGroups(true, true, {
         snapshot: {
           ready: true,
           providerIds: ['codex', 'claude', 'kimi', 'grok', 'cursor', 'ollama']
         }
       })
-      expect(expanded.map((group) => group.provider)).toEqual([
-        'codex',
-        'claude',
-        'kimi',
-        'grok',
-        'ollama',
-        'pi',
-        'mistral',
-        'muse',
-        'devin'
-      ])
+      expect(expanded.map((group) => group.provider)).toEqual(providerOrder)
       expect(
         expanded.every((group) => group.modelOptions.every((model) => model.id !== 'custom'))
       ).toBe(true)

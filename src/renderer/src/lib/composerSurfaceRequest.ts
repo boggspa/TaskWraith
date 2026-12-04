@@ -5,12 +5,12 @@
  * The icon row under the composer (`.composer-telemetry-cluster`) is a set of
  * self-contained buttons: each holds a private `open` useState and positions
  * its own portal. A slash command's `run()` closure is built at the App level
- * and cannot reach into that state, so `/plan`, `/blackboard`, `/canvas`,
+ * and cannot reach into that state, so `/blackboard`, `/canvas`,
  * `/schedule` and a bare `/multiview` publish a REQUEST instead — a
  * `{ surface, nonce }` pair the owning component observes.
  *
  * The nonce is what makes it a request rather than a mode: two consecutive
- * `/plan` invocations differ, so the effect re-fires even though the surface id
+ * `/canvas` invocations differ, so the effect re-fires even though the surface id
  * is unchanged. Consumers must therefore key their effect on the nonce, never
  * on the surface id alone.
  *
@@ -24,7 +24,6 @@
 
 export const COMPOSER_SURFACE_IDS = [
   'terminal',
-  'plan',
   'blackboard',
   'canvas',
   'multiview',

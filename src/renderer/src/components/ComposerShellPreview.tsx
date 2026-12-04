@@ -5,7 +5,6 @@ import {
   ClaudeReturnSymbolIcon,
   FolderSymbolIcon,
   GitCommitSymbolIcon,
-  GoalSymbolIcon,
   PlusSymbolIcon,
   RunSymbolIcon,
   ScreenWatchSymbolIcon,
@@ -17,7 +16,6 @@ import { composerGitActionUsesCommitIcon } from '../lib/composerGitActionIcon'
 import { useComposerAboveBarStyleState } from '../hooks/useComposerAboveBarStyleState'
 import { composerVoicePlacementForStyle } from '../lib/composerVoicePlacement'
 import type {
-  ChatRecord,
   ComposerStyle,
   ExternalPathGrant,
   ProviderId,
@@ -37,7 +35,6 @@ import { GitMergeBadge, GitSyncChip } from './GitStatusChips'
 import { WorkspaceDiffStatsButton } from './WorkspaceDiffStatsButton'
 import { LiveThreadTokenTally } from './LiveThreadTokenTally'
 import type { ChatTokenTally } from '../lib/threadTokenTally'
-import { ComposerPlanPopoverButton } from './ComposerPlanPopoverButton'
 import { TranscriptViewPicker } from './TranscriptViewPicker'
 import { MultiviewLayoutPicker } from './MultiviewLayoutPicker'
 import { CanvasComposerTrigger } from './CanvasComposerTrigger'
@@ -311,16 +308,7 @@ const PREVIEW_GIT_SNAPSHOT: GitRepositorySnapshot = {
   lineStats: { additions: 42, deletions: 8 }
 }
 const PREVIEW_DIFF_FILES_CHANGED = 2
-/** Minimal saved chat so the chat-scoped telemetry controls (Plan, View,
- *  Canvas) mount their real triggers instead of returning null. */
-const PREVIEW_CHAT = {
-  appChatId: 'composer-shell-preview',
-  title: 'Composer preview',
-  createdAt: 1,
-  updatedAt: 1,
-  archived: false,
-  messages: []
-} as unknown as ChatRecord
+const PREVIEW_CHAT_ID = 'composer-shell-preview'
 const PREVIEW_TOKEN_TALLY: ChatTokenTally = {
   inputTokens: 1_200_000,
   outputTokens: 5_000,
@@ -682,26 +670,15 @@ export function ComposerShellPreview({
                 >
                   <AppleTerminalIcon />
                 </button>
-                <span className="composer-goal-control-wrap">
-                  <button
-                    type="button"
-                    className="composer-goal-button composer-hint-pill is-idle"
-                    data-hint-label="Goal"
-                    aria-label="Set active goal"
-                  >
-                    <GoalSymbolIcon />
-                  </button>
-                </span>
-                <ComposerPlanPopoverButton chat={PREVIEW_CHAT} composerStyle={composerStyle} />
                 <CopyTranscriptButton
-                  resetKey="composer-shell-preview"
+                  resetKey={PREVIEW_CHAT_ID}
                   composerStyle={composerStyle}
                   onCopy={copyPreviewTranscript}
                   onCopyMessages={copyPreviewMessages}
                   onDownload={copyPreviewMessages}
                 />
                 <TranscriptViewPicker
-                  chatId={PREVIEW_CHAT.appChatId}
+                  chatId={PREVIEW_CHAT_ID}
                   provider={previewProviderId}
                   composerStyle={composerStyle}
                 />

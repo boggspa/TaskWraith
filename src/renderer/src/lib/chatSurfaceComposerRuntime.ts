@@ -119,7 +119,6 @@ export function buildDetachedChatSurfaceBase<T extends Record<string, unknown>>(
     trustResult: null,
     trustSelectValue: 'untrusted',
     updateCurrentEnsembleFanoutPolicy: NOOP_DETACHED_SURFACE_ACTION,
-    updateCurrentEnsembleFanoutIsolation: NOOP_DETACHED_SURFACE_ACTION,
     updateCurrentEnsembleMaxContinuationHops: NOOP_DETACHED_SURFACE_ACTION,
     updateSelectedParticipant: NOOP_DETACHED_SURFACE_ACTION,
     visibleScheduledTasks: [],

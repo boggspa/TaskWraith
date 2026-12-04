@@ -16,18 +16,15 @@ import { trustedSessionRuntimeProfileForRequest } from '../../../shared/trustedS
 import { planTrustedSessionElevation } from '../lib/trustedSessionElevation'
 import { createWindowDragSession } from '../lib/windowDragSession'
 import type { EnsembleUserRosterMutation } from '../../../main/EnsembleUserRosterMutation'
-import { MAX_ACTIVE_GOAL_OBJECTIVE_CHARS } from '../../../main/GoalState'
 import type {
   AgenticWorkspaceGrant,
   ChatRecord,
   ChatWorkflowMode,
-  EnsembleFanoutIsolationPolicy,
   EnsembleFanoutPolicy,
   EnsembleParticipant,
   PermissionPresetId,
   ProviderId
 } from '../../../main/store/types'
-import { resolveEnsembleFanoutIsolationPolicy } from '../../../shared/ensembleFanoutIsolation'
 import type { CodexModelOption } from '../lib/providerModelDefaults'
 import { resolveWorkspaceDisplayName } from '../../../shared/workspaceDisplayName'
 import { collectTranscriptExportRounds } from '../../../shared/transcriptExportScope'
@@ -43,7 +40,6 @@ import {
   FileMenuSelectionIcon,
   FolderSymbolIcon,
   GitCommitSymbolIcon,
-  GoalSymbolIcon,
   PermissionSymbolIcon,
   PlusSymbolIcon,
   RunSymbolIcon,
@@ -92,12 +88,10 @@ import { ComposerThreadTimecodeBar } from '../components/ComposerTimecodes'
 import { ComposerWorkspaceSwitcher } from '../components/ComposerWorkspaceSwitcher'
 import { CopyTranscriptButton } from '../components/CopyTranscriptButton'
 import { downloadChatMarkdownTranscript } from '../lib/transcriptDownload'
-import { EnsembleOrchestrationRow } from '../components/EnsembleOrchestrationRow'
 import type {
   ContinuousHopsGoalStatus,
   ContinuousHopsRoundStatus
 } from '../components/ContinuousHopsLimitChip'
-import { TeamRoster } from './TeamRoster'
 import { EnsembleParticipantsAboveRow } from '../components/EnsembleParticipantsAboveRow'
 import { EnsembleRosterPresetPicker } from '../components/EnsembleRosterPresetPicker'
 import { EnsembleSeatNavigatorRail } from '../components/EnsembleSeatNavigatorRail'
@@ -118,7 +112,6 @@ import { MultiviewLayoutPicker } from '../components/MultiviewLayoutPicker'
 import { TranscriptViewPicker } from '../components/TranscriptViewPicker'
 import { CanvasComposerButton } from '../components/CanvasComposerButton'
 import { ComposerAboveRowsToggleButton } from '../components/ComposerAboveRowsToggleButton'
-import { GoalPopoverMarkdown } from './GoalPopoverMarkdown'
 import { PillButton } from './PillButton'
 import { QueuedMessagesAboveRow } from '../components/QueuedMessagesAboveRow'
 import type { ExecutionGraphProjection } from '../lib/executionGraphProjection'
@@ -159,7 +152,6 @@ import { retryEnsembleParticipant } from '../lib/ensembleRetryPrompt'
 import { resolveComposerModelReasoningDefault } from '../lib/composerProviderReasoningSelection'
 import { AgentApprovalPreview } from '../lib/agentApprovalPreview'
 import { ApprovalTimeoutCountdown } from './ApprovalTimeoutCountdown'
-import { GoalRuntimeLabel } from './GoalRuntimeLabel'
 import { ScheduledTaskCountdown } from './ScheduledTaskCountdown'
 import { agentApprovalCancelPresentation } from '../lib/agentApprovalLifecycle'
 import { approvalActionPresentation } from '../lib/approvalActionPresentation'
@@ -195,7 +187,6 @@ import { ComposerAttachmentTray } from './ComposerAttachmentTray'
 import { ComposerBlackboardButton } from './ComposerBlackboardButton'
 import { ComposerEnsembleToggleButton } from './ComposerEnsembleToggleButton'
 import { ComposerPlanImportCard } from './ComposerPlanImportCard'
-import { ComposerPlanPopoverButton } from './ComposerPlanPopoverButton'
 import {
   ComposerVoiceInputButton,
   ComposerVoiceWaveform,
@@ -312,7 +303,6 @@ export interface ComposerProps {
   claudeFastMode: any
   claudeReasoningEffort: any
   claudeReasoningOptions: any
-  clearCurrentGoal: any
   clearExternalPathGrantPrompt: any
   clearImagePermissions: any
   clearPlanImportIfDraftChanged: any
@@ -359,7 +349,6 @@ export interface ComposerProps {
   /** Live speaker participant id — its compaction icon is disabled. */
   speakingParticipantId?: string
   cumulativeRunBaseMs: any
-  currentActiveGoal: any
   currentChat: any
   currentChatIdRef: any
   currentComposerChatId: any
@@ -373,9 +362,6 @@ export interface ComposerProps {
   currentEnsembleMaxContinuationHops: any
   currentEnsembleRoundStatus?: ContinuousHopsRoundStatus
   currentEnsembleActiveGoalStatus?: ContinuousHopsGoalStatus | null
-  currentGoalButtonTitle: any
-  currentGoalModeLabel: any
-  currentGoalStatus: any
   currentProvider: any
   configuredProviderSnapshot: {
     ready: boolean
@@ -411,13 +397,6 @@ export interface ComposerProps {
   geminiWorkspaceTrustReady: any
   getCreatePrState: any
   getProviderModelOptions: any
-  goalButtonRef: any
-  goalControlDisabledReason?: string
-  goalDraft: any
-  goalEditing: any
-  goalPopoverOpen: any
-  goalPopoverPosition: any
-  goalPopoverRef: any
   grokProviderAvailable: any
   handleAddKnownWorkspaceAsSecondary: any
   handleAddWorkspaceFolder: any
@@ -489,7 +468,6 @@ export interface ComposerProps {
   kimiThinkingEnabled: any
   lastNonCustomModelType: any
   liveRunOutputTokens: any
-  markCurrentGoalBlocked: any
   markPersistentSessionRestartNeeded: any
   multiview: any
   onOllamaModelSelected?: (modelId: string, modelLabel?: string) => void
@@ -498,7 +476,6 @@ export interface ComposerProps {
   /** Opens the existing Workspace Stats picker for this composer. */
   onOpenWorkspaceStats?: () => void
   openDiscordContextPicker: any
-  openGoalPopover: any
   openInspectorTab: any
   openWorkspaceCommitsInInspector?: (workspacePath?: string) => void
   openWorkspaceDiffInInspector: (workspacePath?: string) => void
@@ -591,10 +568,6 @@ export interface ComposerProps {
   setCurrentChat: any
   setCustomModel: any
   setDiffActionMenuOpen: any
-  setGoalDraft: any
-  setGoalEditing: any
-  setGoalFromObjective: any
-  setGoalPopoverOpen: any
   setIntentNote: any
   setKimiFastMode: any
   setKimiReasoningEffort: any
@@ -625,9 +598,7 @@ export interface ComposerProps {
   trustedSessionMutationDisabledReason?: string
   workspaceTrustMutationDisabledReason?: string
   updateCurrentEnsembleFanoutPolicy: (policy: EnsembleFanoutPolicy) => void
-  updateCurrentEnsembleFanoutIsolation: (isolation: EnsembleFanoutIsolationPolicy) => void
   updateCurrentEnsembleMaxContinuationHops: any
-  updateCurrentGoalStatus: any
   updateSelectedParticipant: any
   visibleScheduledTasks: any
   welcomeCopy: any
@@ -738,7 +709,6 @@ function ComposerInner(props: ComposerProps): React.JSX.Element {
     claudeFastMode,
     claudeReasoningEffort,
     claudeReasoningOptions,
-    clearCurrentGoal,
     clearExternalPathGrantPrompt,
     clearImagePermissions,
     clearPlanImportIfDraftChanged,
@@ -771,16 +741,12 @@ function ComposerInner(props: ComposerProps): React.JSX.Element {
     contextModelId,
     contextUsedPercent,
     cumulativeRunBaseMs,
-    currentActiveGoal,
     currentChat,
     currentChatIdRef,
     currentComposerChatId,
     currentComposerMentionParticipants,
     currentDiscordContextSelection,
     discordContextUnavailableReason,
-    currentGoalButtonTitle,
-    currentGoalModeLabel,
-    currentGoalStatus,
     currentProvider,
     configuredProviderSnapshot,
     currentProviderCapabilityWarning,
@@ -810,13 +776,6 @@ function ComposerInner(props: ComposerProps): React.JSX.Element {
     geminiWorkspaceTrustReady,
     getCreatePrState,
     getProviderModelOptions,
-    goalButtonRef,
-    goalControlDisabledReason,
-    goalDraft,
-    goalEditing,
-    goalPopoverOpen,
-    goalPopoverPosition,
-    goalPopoverRef,
     grokProviderAvailable,
     handleAddKnownWorkspaceAsSecondary,
     handleAddWorkspaceFolder,
@@ -880,14 +839,12 @@ function ComposerInner(props: ComposerProps): React.JSX.Element {
     lastNonCustomModelType,
     liveRunOutputTokens,
     activeRunId,
-    markCurrentGoalBlocked,
     markPersistentSessionRestartNeeded,
     multiview,
     onOllamaModelSelected,
     onOpenCompactChat,
     onOpenWorkspaceStats,
     openDiscordContextPicker,
-    openGoalPopover,
     openInspectorTab,
     openWorkspaceCommitsInInspector,
     openWorkspaceDiffInInspector,
@@ -955,10 +912,6 @@ function ComposerInner(props: ComposerProps): React.JSX.Element {
     setCurrentChat,
     setCustomModel,
     setDiffActionMenuOpen,
-    setGoalDraft,
-    setGoalEditing,
-    setGoalFromObjective,
-    setGoalPopoverOpen,
     setIntentNote,
     setKimiFastMode,
     setKimiReasoningEffort,
@@ -987,8 +940,6 @@ function ComposerInner(props: ComposerProps): React.JSX.Element {
     trustSelectValue,
     trustedSessionMutationDisabledReason,
     workspaceTrustMutationDisabledReason,
-    updateCurrentEnsembleFanoutIsolation,
-    updateCurrentGoalStatus,
     updateSelectedParticipant,
     visibleScheduledTasks,
     welcomeCopy,
@@ -1419,36 +1370,11 @@ function ComposerInner(props: ComposerProps): React.JSX.Element {
     return baseOptions
   }
 
-  const goalControlDisabled = !currentChat || Boolean(goalControlDisabledReason)
-  const goalControlTitle = goalControlDisabledReason || currentGoalButtonTitle
-  // NO CLOCK IN THIS COMPONENT. The scheduled-task countdown and the goal
-  // runtime line own their own 1 Hz tick, in `ScheduledTaskCountdown` and
-  // `GoalRuntimeLabel`. Subscribing here reconciled the whole composer every
-  // second, and the old gate fired whenever ANY scheduled task was pending or
-  // due — so one queued task pinned the composer at 1 Hz indefinitely, whether
-  // or not the strip was even on screen. `styles/scheduledCountdownIsolation.test.ts`
-  // refuses a clock here; see `ApprovalTimeoutCountdown` for the precedent.
+  // ScheduledTaskCountdown owns its own tick to avoid reconciling the composer
+  // every second while a task is pending.
 
-  // Second row of the roster-presets above-row section — Fan-Out / Isolate /
-  // Turn Budget. These controls used to crowd the composer's bottom action
-  // row; they now get a full row of their own. Built once here because BOTH
-  // roster-preset picker call sites embed it via `secondRow` (the ensemble
-  // welcome hero and the compact in-thread above-row) and the two must never
-  // drift. The Turn/Continuous picker and the shared-history Chars slider
-  // are retired (Continuous-only; per-model ingest budgets — see
-  // shared/ensembleSeatIngest.ts).
   const isCurrentTeamChat = currentChat?.ensemble?.collaborationMode === 'team'
   const collaborationLabel = isCurrentTeamChat ? 'Team' : 'Panel'
-  const renderEnsembleOrchestrationRow = (): React.JSX.Element | null => {
-    if (!isCurrentEnsembleChat || !currentChat?.ensemble || isCurrentTeamChat) return null
-    return (
-      <EnsembleOrchestrationRow
-        composerStyle={appearance.composerStyle}
-        fanoutIsolation={resolveEnsembleFanoutIsolationPolicy(currentChat.ensemble.fanoutIsolation)}
-        onFanoutIsolationChange={updateCurrentEnsembleFanoutIsolation}
-      />
-    )
-  }
 
   // Seat-navigator rail — the bottomContent of BOTH per-seat composer pickers
   // (model/reasoning + permissions). Selecting a tab drives the SAME
@@ -2850,63 +2776,18 @@ function ComposerInner(props: ComposerProps): React.JSX.Element {
                   ref={composerAboveBarStackRef}
                   className={`composer-above-bar-stack ${composerAboveBarStackAuraClass}`}
                 >
-                  {!aboveRowsFloatAboveStack && primaryWorkspaceAboveBar}
-                  {/* Slice 3 of the external-path-redesign arc. One stacked
-                    row per external-path grant. Per-grant repo metadata
-                    decides whether the row shows branch+repo-name or a
-                    bare basename.
-
-                    1.0.6-EW66-1d — repo rows now also get a per-path
-                    commit/push/PR action menu matching the primary workspace
-                    row. PR state is keyed by `grant.path`, so an ensemble's
-                    several same-path grants share one repo's PR progress. */}
-                  {!aboveRowsFloatAboveStack && externalWorkspaceAboveRows}
-                  {/*
-                  Slice F (1.0.3) — ensemble participants live in the
-                  composer above-row stack now. Sits below the unified
-                  branch / files-changed / Create PR row and any
-                  external-path rows, but stays above the composer
-                  textarea so the diff/PR signals read first. Returns
-                  null for non-ensemble chats so single-provider chats
-                  don't see an empty cell.
-
-                  Renders on welcome state too (no `!isWelcomeChat`
-                  gate) so the user can configure participants BEFORE
-                  the first prompt — configure-before-send is the
-                  entire point of the strip.
-                */}
-                  {/* Keep roster presets in the shared composer stack for every
-                  ensemble state. Workflow welcome already used this hierarchy;
-                  normal ensemble welcome used to render a standalone hero copy,
-                  which left the controls visually detached from the chip row. */}
-                  {currentChat?.chatKind === 'ensemble' && !isCurrentTeamChat && (
-                    <EnsembleRosterPresetPicker
-                      ensemble={currentChat.ensemble}
-                      disabled={isCurrentEnsembleRoundRunning}
-                      onApplyPreset={applyEnsembleRosterPreset}
-                      onActivePresetChange={setActiveEnsembleRosterPresetId}
-                      variant="compact"
-                      composerStyle={appearance.composerStyle}
-                      secondRow={renderEnsembleOrchestrationRow()}
-                    />
-                  )}
-                  {currentChat?.ensemble?.collaborationMode === 'team' && (
-                    <TeamRoster
-                      config={currentChat.ensemble}
-                      selected={effectiveSelectedParticipantId}
-                      onSelect={handleSelectParticipant}
-                      busy={isCurrentEnsembleRoundRunning}
-                      onChange={(participants) =>
-                        commitEnsembleRosterChange({
-                          ...currentChat,
-                          ensemble: { ...currentChat.ensemble!, participants }
-                        })
-                      }
-                    />
-                  )}
-                  {currentChat?.chatKind === 'ensemble' && !isCurrentTeamChat && (
+                  {currentChat?.chatKind === 'ensemble' && (
                     <EnsembleParticipantsAboveRow
                       chat={currentChat}
+                      rosterPresets={
+                        <EnsembleRosterPresetPicker
+                          ensemble={currentChat.ensemble}
+                          disabled={isCurrentEnsembleRoundRunning}
+                          onApplyPreset={applyEnsembleRosterPreset}
+                          onActivePresetChange={setActiveEnsembleRosterPresetId}
+                          composerStyle={appearance.composerStyle}
+                        />
+                      }
                       participantProjection={currentComposerMentionParticipants}
                       animateEntrance={isWorkflowComposeChat}
                       selectedParticipantId={effectiveSelectedParticipantId}
@@ -2920,7 +2801,7 @@ function ComposerInner(props: ComposerProps): React.JSX.Element {
                         commitEnsembleLiveRosterMutation(currentChat.appChatId, mutation)
                       }}
                       onCollapseToSolo={handleCollapseEnsembleToSolo}
-                      onSkipActive={() => {
+                      onSkipActive={isCurrentTeamChat ? undefined : () => {
                         // Skip only the currently-speaking participant.
                         // The composer's existing Stop button (wired to
                         // `handleCancel` → `cancelEnsembleRound`) keeps
@@ -2928,11 +2809,11 @@ function ComposerInner(props: ComposerProps): React.JSX.Element {
                         if (!currentChat) return
                         void window.api.skipEnsembleParticipant(currentChat.appChatId)
                       }}
-                      onSkipReadFanout={() => {
+                      onSkipReadFanout={isCurrentTeamChat ? undefined : () => {
                         if (!currentChat) return
                         void window.api.skipEnsembleReadFanout(currentChat.appChatId)
                       }}
-                      onRetryParticipant={(participantId) => {
+                      onRetryParticipant={isCurrentTeamChat ? undefined : (participantId) => {
                         if (!currentChat) return
                         // A live round is JOINED, not replaced: the retry steers
                         // and MAIN opens an additive User Fan-Out lane for the
@@ -2966,6 +2847,8 @@ function ComposerInner(props: ComposerProps): React.JSX.Element {
                       providerGroups={buildUnifiedProviderModelGroups(false)}
                     />
                   )}
+                  {!aboveRowsFloatAboveStack && primaryWorkspaceAboveBar}
+                  {!aboveRowsFloatAboveStack && externalWorkspaceAboveRows}
                   {/*
                   Queued-messages above-row. Classic RunQueue + Steer for
                   follow-ups while a chat is busy. Execution Graph Stack /
@@ -3815,13 +3698,6 @@ function ComposerInner(props: ComposerProps): React.JSX.Element {
                         button (see further down). Removing it from this
                         action-row position avoids visually competing with
                         the model picker / send button. */}
-                    {/* Ensemble orchestration controls (mode picker /
-                          fan-out toggle / shared-history budget / hop meter)
-                          moved out of this action row — with Continuous
-                          enabled they crowded the footer. They now live as
-                          the labeled second row of the roster-presets
-                          above-row section; see EnsembleOrchestrationRow.tsx
-                          and `renderEnsembleOrchestrationRow` above. */}
                     {/* 1.0.5-AR12c — Workspace switcher previously
                          lived here in the top inline-pickers row but
                          crowded the approval / provider / model
@@ -5418,29 +5294,15 @@ function ComposerInner(props: ComposerProps): React.JSX.Element {
                     pane-centred regardless of the side widths. */}
             <div className="composer-telemetry-cluster">
               <ComposerEnsembleToggleButton
-                enabled={isCurrentEnsembleChat}
+                mode={isCurrentTeamChat ? 'team' : isCurrentEnsembleChat ? 'panel' : 'off'}
                 visible={Boolean(
                   currentChat &&
                   !isCurrentChatLinkedChild &&
                   (isEnsembleModeEnabled || isCurrentEnsembleChat)
                 )}
                 onToggle={handleToggleWelcomeEnsemble}
-                chat={currentChat}
-                selectedParticipantId={effectiveSelectedParticipantId}
-                onSelectParticipant={handleSelectParticipant}
-                onPatchParticipant={(participantId, patch) => {
-                  patchEnsembleParticipantById(participantId, patch)
-                }}
-                onLiveRosterMutation={(mutation) => {
-                  if (!currentChat) return
-                  commitEnsembleLiveRosterMutation(currentChat.appChatId, mutation)
-                }}
-                configuredProviderSnapshot={configuredProviderSnapshot}
-                grokAvailable={grokProviderAvailable}
-                cursorAvailable={cursorProviderAvailable}
                 composerStyle={appearance.composerStyle}
                 modeToggleDisabled={isCurrentChatRunning}
-                title={isCurrentEnsembleChat ? collaborationLabel : 'Collaboration off'}
               />
               {/* 1.0.4-AS3 — Screen Watch (Appwatch/Appshots) button.
                     Pre-AS3 the attached-window UX was an inline pill in the
@@ -5517,183 +5379,7 @@ function ComposerInner(props: ComposerProps): React.JSX.Element {
                   <AppleTerminalIcon />
                 </button>
               )}
-              <span className="composer-goal-control-wrap">
-                <button
-                  ref={goalButtonRef}
-                  type="button"
-                  className={`composer-goal-button composer-hint-pill is-${currentGoalStatus}${goalPopoverOpen ? ' is-open' : ''}`}
-                  data-hint-label="Goal"
-                  onClick={() => {
-                    if (goalControlDisabled) return
-                    if (goalPopoverOpen) {
-                      setGoalPopoverOpen(false)
-                      return
-                    }
-                    openGoalPopover(false)
-                  }}
-                  title={goalControlTitle}
-                  aria-haspopup="dialog"
-                  aria-expanded={goalPopoverOpen}
-                  aria-label={
-                    goalControlDisabledReason ||
-                    (currentActiveGoal
-                      ? `Manage active goal: ${currentActiveGoal.objective}`
-                      : 'Set active goal')
-                  }
-                  disabled={goalControlDisabled}
-                  style={isCurrentEnsembleChat && !currentActiveGoal && !goalPopoverOpen ? { display: 'none' } : undefined}
-                  data-goal-status={currentGoalStatus}
-                >
-                  <GoalSymbolIcon />
-                  {(currentActiveGoal?.status === 'active' ||
-                    currentActiveGoal?.status === 'paused' ||
-                    currentActiveGoal?.status === 'blocked') && (
-                    <span className="composer-goal-button-dot" aria-hidden="true" />
-                  )}
-                  {currentActiveGoal?.status === 'completed' && (
-                    <span className="composer-goal-button-check" aria-hidden="true">
-                      ✓
-                    </span>
-                  )}
-                </button>
-                {scheduleControls}
-                {goalPopoverOpen &&
-                  currentChat &&
-                  typeof document !== 'undefined' &&
-                  createPortal(
-                    <div
-                      ref={goalPopoverRef}
-                      className={`composer-goal-popover shell-${appearance.composerStyle}`}
-                      style={{
-                        left: goalPopoverPosition ? `${goalPopoverPosition.left}px` : '0px',
-                        top: goalPopoverPosition ? `${goalPopoverPosition.top}px` : '0px',
-                        width: goalPopoverPosition ? `${goalPopoverPosition.width}px` : undefined,
-                        visibility: goalPopoverPosition ? 'visible' : 'hidden'
-                      }}
-                      role="dialog"
-                      aria-label="Active goal"
-                    >
-                      <div className="composer-goal-popover-header">
-                        <span className="composer-goal-popover-title">
-                          {currentActiveGoal ? 'Active goal' : 'Set goal'}
-                        </span>
-                        <span className="composer-goal-mode-chip">{currentGoalModeLabel}</span>
-                      </div>
-                      {!currentActiveGoal || goalEditing ? (
-                        <>
-                          <textarea
-                            className="composer-goal-textarea"
-                            value={goalDraft}
-                            onChange={(event) => setGoalDraft(event.target.value)}
-                            placeholder="Describe the objective and stopping condition (Markdown supported)"
-                            aria-label="Goal objective"
-                            rows={6}
-                            maxLength={MAX_ACTIVE_GOAL_OBJECTIVE_CHARS}
-                          />
-                          <div className="composer-goal-popover-actions">
-                            <PillButton
-                              size="compact"
-                              variant="primary"
-                              onClick={() => setGoalFromObjective(goalDraft)}
-                            >
-                              {currentActiveGoal ? 'Save' : 'Set goal'}
-                            </PillButton>
-                            <PillButton
-                              size="compact"
-                              variant="secondary"
-                              onClick={() => {
-                                setGoalEditing(false)
-                                setGoalDraft(currentActiveGoal?.objective || '')
-                                if (!currentActiveGoal) setGoalPopoverOpen(false)
-                              }}
-                            >
-                              Cancel
-                            </PillButton>
-                          </div>
-                        </>
-                      ) : (
-                        <>
-                          <div className={`composer-goal-status is-${currentActiveGoal.status}`}>
-                            {currentActiveGoal.status}
-                          </div>
-                          <GoalPopoverMarkdown
-                            className="composer-goal-objective"
-                            content={currentActiveGoal.objective}
-                          />
-                          {currentActiveGoal.blockedReason && (
-                            <GoalPopoverMarkdown
-                              className="composer-goal-reason"
-                              content={currentActiveGoal.blockedReason}
-                            />
-                          )}
-                          <GoalRuntimeLabel
-                            goal={currentActiveGoal}
-                            lastActivityAt={currentChat?.updatedAt}
-                          />
-                          <div className="composer-goal-popover-actions">
-                            <PillButton
-                              size="compact"
-                              variant="secondary"
-                              onClick={() => {
-                                setGoalDraft(currentActiveGoal.objective)
-                                setGoalEditing(true)
-                              }}
-                            >
-                              Edit
-                            </PillButton>
-                            {currentActiveGoal.status === 'paused' ||
-                            currentActiveGoal.status === 'blocked' ? (
-                              <PillButton
-                                size="compact"
-                                variant="secondary"
-                                onClick={() => updateCurrentGoalStatus('active')}
-                              >
-                                Resume
-                              </PillButton>
-                            ) : currentActiveGoal.status !== 'completed' ? (
-                              <PillButton
-                                size="compact"
-                                variant="secondary"
-                                onClick={() => updateCurrentGoalStatus('paused')}
-                              >
-                                Pause
-                              </PillButton>
-                            ) : null}
-                            {currentActiveGoal.status !== 'blocked' &&
-                              currentActiveGoal.status !== 'completed' && (
-                                <PillButton
-                                  size="compact"
-                                  variant="secondary"
-                                  onClick={markCurrentGoalBlocked}
-                                >
-                                  Mark blocked
-                                </PillButton>
-                              )}
-                            {currentActiveGoal.status !== 'completed' && (
-                              <PillButton
-                                size="compact"
-                                variant="primary"
-                                onClick={() => updateCurrentGoalStatus('completed')}
-                              >
-                                Mark complete
-                              </PillButton>
-                            )}
-                            <PillButton size="compact" variant="danger" onClick={clearCurrentGoal}>
-                              Clear
-                            </PillButton>
-                          </div>
-                        </>
-                      )}
-                    </div>,
-                    document.body
-                  )}
-              </span>
-              <ComposerPlanPopoverButton
-                key={currentChat?.appChatId || 'composer-plan'}
-                chat={currentChat}
-                composerStyle={appearance.composerStyle}
-                openSignal={composerSurfaceOpenSignal(composerSurfaceRequest, 'plan')}
-              />
+              {scheduleControls}
               {/* Blackboard quick-access — post a user note, review entries,
 	                    or delete stale ones without opening the right dock. Seen-by
 	                    stays in Notes. Ensemble-only: solo chats have no blackboard. */}

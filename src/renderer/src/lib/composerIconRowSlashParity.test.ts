@@ -8,7 +8,7 @@ import { COMPOSER_SURFACE_IDS } from './composerSurfaceRequest'
  * The composer's icon row (`.composer-telemetry-cluster`) and the slash picker
  * are two doors onto the same set of actions. A control that grows there and
  * never gets a command leaves keyboard users without it, which is how /canvas,
- * /terminal, /plan, /schedule, /blackboard, /multiview and /ensemble all came
+ * /terminal, /schedule, /blackboard, /multiview and /ensemble all came
  * to be missing at once.
  *
  * `buildScopedComposerSlashExtraCommands` lives inside the App component and
@@ -97,9 +97,7 @@ describe('composer icon row ↔ slash command parity', () => {
       '/ensemble', // ComposerEnsembleToggleButton
       '/screen', // Screen Watch
       '/terminal', // workspace terminal
-      '/goal', // goal popover
       '/schedule', // ComposerScheduleButton
-      '/plan', // ComposerPlanPopoverButton
       '/blackboard', // ComposerBlackboardButton (ensemble-only)
       '/copy-transcript', // CopyTranscriptButton
       '/multiview', // MultiviewLayoutPicker
@@ -127,11 +125,10 @@ describe('composer icon row ↔ slash command parity', () => {
     expect(all).not.toContain('/meta')
   })
 
-  it('keeps /plan and /import-plan distinct', () => {
-    // /plan shows the live todo lanes; /import-plan reviews a pasted plan.
-    // Collapsing them would silently change what the icon's command does.
-    expect(all).toContain('/plan')
+  it('keeps plan import and direct goal commands without the viewer command', () => {
+    expect(all).not.toContain('/plan')
     expect(all).toContain('/import-plan')
+    expect(all).toContain('/goal')
   })
 
   it('names every command token exactly once', () => {
