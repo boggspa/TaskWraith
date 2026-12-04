@@ -47,12 +47,16 @@ export function createPiXiaomiModelCatalog(request = fetch) {
           return payload.data.slice(0, 256).some((model) => model?.id === ULTRASPEED_ID)
         })
         if (!available) return null
+        const id = `${upstream}/${ULTRASPEED_ID}`
+        const reasoning = resolvePiReasoningSupport(id)
         return {
-          id: `${upstream}/${ULTRASPEED_ID}`,
+          id,
           label: `MiMo V2.6 Pro UltraSpeed (${upstream.split('-').at(-1)!.toUpperCase()})`,
           contextWindow: PI_XIAOMI_ULTRASPEED_SPEC.contextWindow,
-          supportedReasoningEfforts: [{ reasoningEffort: 'off' }, { reasoningEffort: 'high' }],
-          defaultReasoningEffort: 'high'
+          supportedReasoningEfforts: reasoning.efforts.map((reasoningEffort) => ({
+            reasoningEffort
+          })),
+          defaultReasoningEffort: reasoning.defaultEffort
         }
       })
     )

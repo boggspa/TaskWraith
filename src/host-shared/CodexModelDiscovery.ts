@@ -1,4 +1,5 @@
 import { activeCodexModelRows } from '../shared/codexModelLifecycle'
+import { HOST_SETUP_MAX_MODELS } from '../shared/hostSetupProtocol'
 import {
   codexReserveGrantActive,
   filterCodexDiscoverableModelRows
@@ -84,7 +85,7 @@ export async function discoverCodexRuntimeModels(
           reserveGrantActive: codexReserveGrantActive(await rateLimits)
         })
       )
-      return models.length ? models : undefined
+      return models.length ? models.slice(0, HOST_SETUP_MAX_MODELS) : undefined
     }
     if (
       typeof response.nextCursor !== 'string' ||
