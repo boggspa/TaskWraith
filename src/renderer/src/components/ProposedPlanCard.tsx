@@ -11,7 +11,7 @@ export type ProposedPlanCardProps = {
    *  collapses to a read-only outcome. */
   status: 'pending' | 'approved' | 'dismissed'
   chat?: ChatRecord
-  /** Approve → re-dispatch the thread (write-capable) to implement `planBody`
+  /** Submit the approved `planBody` under the selected thread permissions.
    *  (the possibly-edited plan). */
   onApprove: (planBody: string) => void
   /** Dismiss the plan without implementing (stays in plan mode). */
@@ -26,7 +26,7 @@ type CardMode = 'view' | 'edit' | 'custom'
 /**
  * The Codex-style proposed-plan card: a collapsible "Plan" panel rendered
  * inline in the transcript when an agent presents a plan in plan mode. The
- * action row gates the read-only→implement transition — Approve re-runs the
+ * action row carries the approved plan into the next request and re-runs the
  * thread with edit permissions; Dismiss / Respond keep it read-only.
  */
 export function ProposedPlanCard({
@@ -46,7 +46,7 @@ export function ProposedPlanCard({
   const [mode, setMode] = useState<CardMode>('view')
   const [draftBody, setDraftBody] = useState(body)
   const [customText, setCustomText] = useState('')
-  // Latch: a decision dispatches a run (Approve elevates to write), and the card
+  // Latch: a decision dispatches a run, and the card
   // stays mounted until the parent clears state, so a fast double-click could
   // dispatch twice. Fire once.
   const [submitted, setSubmitted] = useState(false)
@@ -228,9 +228,9 @@ export function ProposedPlanCard({
             className="proposed-plan-btn proposed-plan-primary"
             disabled={submitted}
             onClick={() => fire(() => onApprove(draftBody.trim()))}
-            title="Approve this plan and implement it with edit permissions"
+            title="Send this plan under the current thread permissions"
           >
-            Approve &amp; implement
+            Implement this plan
           </button>
           {canOpenPlanFile && (
             <button

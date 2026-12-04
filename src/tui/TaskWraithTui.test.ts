@@ -5202,7 +5202,7 @@ describe('seat lens (/seats)', () => {
     await waitFor(() => output.lastFrame.includes('Hello TaskWraith'), 'solo thread selected')
     feed(input, '/seats\r')
     await waitFor(
-      () => output.lastFrame.includes('seats exist on ensemble threads'),
+      () => output.lastFrame.includes('seats exist on Panel threads'),
       'calm solo-thread state'
     )
     expect(output.lastFrame).not.toContain('failed')

@@ -4,6 +4,7 @@
 import './devAppName'
 import { createCatalogueControlProjection } from './startup/ThreadCatalogueControl'
 import { catalogueIntrospectionEvidence } from './startup/ThreadCatalogueIntrospection'
+import { executeTeamTaskCommand } from './team/TeamTasks'
 import {
   catalogueExecutionOwnerStatus,
   startCatalogueExecutionRecovery
@@ -3800,6 +3801,28 @@ function getTrustedSession(scope: TrustedSessionScope): TrustedSessionSetResult 
 }
 
 function setTrustedSession(scope: TrustedSessionScope, enabled: boolean): TrustedSessionSetResult {
+  if (Array.isArray(scope.confirmedRoster)) {
+    const chat = AppStore.getChat(scope.chatId)
+    const seats = chat?.ensemble?.participants.filter((seat) => seat.enabled) || []
+    if (seats.length === 0 || seats.length !== scope.confirmedRoster.length || seats.some((seat) =>
+      !scope.confirmedRoster!.some((confirmed) => confirmed?.id === seat.id &&
+        confirmed.provider === seat.provider && confirmed.runtimeProfileId === seat.runtimeProfileId)
+    )) return { enabled: false, error: 'The enabled roster changed. Review it and confirm again.' }
+    const resolved = seats.map((seat) => resolveTrustedSessionScope({
+      chatId: scope.chatId,
+      provider: seat.provider,
+      ensembleParticipantId: seat.id,
+      runtimeProfileId: seat.runtimeProfileId
+    }, { requireProviderAdmission: enabled }))
+    const rejected = resolved.find((entry) => !entry.ok)
+    if (rejected && !rejected.ok) return { enabled: false, error: rejected.error }
+    for (const entry of resolved) {
+      if (!entry.ok) continue
+      if (enabled) trustedSessionGrants.grant(entry.scope)
+      else trustedSessionGrants.revoke(entry.scope)
+    }
+    return { enabled }
+  }
   const resolved = resolveTrustedSessionScope(scope, {
     requireProviderAdmission: enabled
   })
@@ -43203,6 +43226,9 @@ async function executeUnscopedGeminiMcpTool(
         due: optionalString(args.due) as any,
         assignmentStatus: optionalString(args.assignmentStatus || args.assignment_status) as any,
         assignmentId: optionalString(args.assignmentId || args.assignment_id),
+        assignmentRole: args.assignmentRole === 'any' || args.assignmentRole === 'recon' ||
+          args.assignmentRole === 'worker' || args.assignmentRole === 'reviewer' || args.assignmentRole === 'background'
+          ? args.assignmentRole : undefined,
         gateId: optionalString(args.gateId || args.gate_id),
         pollId: optionalString(args.pollId || args.poll_id),
         budgetId: optionalString(args.budgetId || args.budget_id),
@@ -43620,7 +43646,24 @@ async function executeUnscopedGeminiMcpTool(
         scope: args.scope,
         activeRoundId: activeRound?.roundId
       })
-      if (!chat?.ensemble) {
+      if (chat?.ensemble?.collaborationMode === 'team' && args.key === '__team_tasks__') {
+        const result = await executeTeamTaskCommand({
+          value: args.value,
+          runId: context.appRunId || '',
+          participantId,
+          getChat: () => AppStore.getChat(chatId),
+          saveChat: (updated) => saveAndBroadcastChat(updated)
+        })
+        toolIsError = !result.ok
+        text = mcpEnsembleJson({ ...result, tool: 'blackboard_post' })
+      } else if (chat?.ensemble && args.key === '__panel_task_result__') {
+        const result = ensembleOrchestratorRef?.recordPanelTaskResult(context.appRunId, args.value) || {
+          ok: false,
+          error: 'Panel orchestrator unavailable.'
+        }
+        toolIsError = !result.ok
+        text = mcpEnsembleJson({ ...result, tool: 'blackboard_post' })
+      } else if (!chat?.ensemble) {
         toolIsError = true
         text = mcpEnsembleJson({
           ok: false,
@@ -50445,6 +50488,8 @@ if (isGeminiMcpBridgeProcess) {
             const updated = chatService.setChatKind({
               chatId: action.threadId,
               targetKind: action.targetKind,
+              collaborationMode: action.collaborationMode,
+              threadPermissionPresetId: action.threadPermissionPresetId,
               seedParticipant: action.seedParticipant as EnsembleParticipant | undefined,
               canonicalProvider:
                 action.canonicalProvider === undefined
@@ -50460,6 +50505,7 @@ if (isGeminiMcpBridgeProcess) {
             return {
               ok: true,
               threadId: updated.appChatId,
+              collaborationMode: updated.ensemble?.collaborationMode,
               chatKind: updated.chatKind === 'ensemble' ? 'ensemble' : 'single'
             }
           } catch (err) {

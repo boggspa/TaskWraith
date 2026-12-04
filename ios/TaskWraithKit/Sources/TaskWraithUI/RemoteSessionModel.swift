@@ -6303,7 +6303,7 @@ public final class RemoteSessionModel: ObservableObject {
                 fanoutPolicy: fanout,
                 ensembleContextChars: chars,
                 bossmanAutoApprovals: bossmanAutoApprovals),
-            successLabel: "Ensemble settings updated.")
+            successLabel: "Panel settings updated.")
         scheduleThreadRefreshAfterUserAction(threadId)
     }
 
@@ -6332,6 +6332,8 @@ public final class RemoteSessionModel: ObservableObject {
     public func setChatKind(
         _ card: RemoteTaskCard,
         targetKind: String,
+        collaborationMode: String? = nil,
+        threadPermissionPresetId: String? = nil,
         seedParticipant: [String: Any]? = nil,
         canonicalProvider: String? = nil
     ) {
@@ -6345,10 +6347,13 @@ public final class RemoteSessionModel: ObservableObject {
             return
         }
         let ws = card.isGlobalScope ? "global" : (card.workspaceId ?? "global")
-        let label = targetKind == "ensemble" ? "Ensemble enabled." : "Ensemble disabled."
+        let label = threadPermissionPresetId != nil ? "Thread permissions updated." :
+            (targetKind == "ensemble" ? "\(collaborationMode == "team" ? "Team" : "Panel") enabled." : "Collaboration off.")
         send(
             BridgeAction.setChatKind(
                 workspaceId: ws, threadId: thread, targetKind: targetKind,
+                collaborationMode: collaborationMode,
+                threadPermissionPresetId: threadPermissionPresetId,
                 seedParticipant: seedParticipant, canonicalProvider: canonicalProvider),
             successLabel: label,
             onAck: { [weak self] accepted in
@@ -6358,13 +6363,14 @@ public final class RemoteSessionModel: ObservableObject {
 
     public func toggleChatKind(
         _ card: RemoteTaskCard, enabled: Bool,
-        composerProvider: String?, composerModel: String? = nil
+        composerProvider: String?, composerModel: String? = nil,
+        collaborationMode: String? = nil
     ) {
         if enabled {
             let provider = (composerProvider ?? card.provider ?? "claude").lowercased()
             let seed = ChatKindBridge.buildSeedParticipant(
                 from: card, provider: provider, model: composerModel)
-            setChatKind(card, targetKind: "ensemble", seedParticipant: seed)
+            setChatKind(card, targetKind: "ensemble", collaborationMode: collaborationMode, seedParticipant: seed)
         } else {
             setChatKind(card, targetKind: "single", canonicalProvider: composerProvider)
         }
@@ -8334,7 +8340,7 @@ public final class RemoteSessionModel: ObservableObject {
                 BridgeAction.setChatKind(
                     workspaceId: workspaceId, threadId: threadId, targetKind: "ensemble",
                     seedParticipant: seed),
-                successLabel: "Ensemble enabled.",
+                successLabel: "Panel enabled.",
                 navigateOnAck: false,
                 onAck: { [weak self] accepted in
                     guard let self, accepted else { return }

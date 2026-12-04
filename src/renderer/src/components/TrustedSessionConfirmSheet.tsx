@@ -3,12 +3,14 @@ import { createPortal } from 'react-dom'
 
 interface TrustedSessionConfirmSheetProps {
   subjectLabel?: string
+  rosterLabels?: string[]
   onCancel: () => void
   onConfirm: () => void
 }
 
 export function TrustedSessionConfirmSheet({
   subjectLabel = 'this lane',
+  rosterLabels,
   onCancel,
   onConfirm
 }: TrustedSessionConfirmSheetProps): ReactElement {
@@ -45,13 +47,12 @@ export function TrustedSessionConfirmSheet({
         </header>
 
         <p className="creative-approval-modal-description">
-          Full Access lets this chat or participant lane use available native tools, run commands
+          Full Access lets {rosterLabels ? `these enabled members (${rosterLabels.join(', ')})` : 'this chat or participant lane'} use available native tools, run commands
           outside the workspace sandbox, and change files without TaskWraith approval cards.
         </p>
         <p className="creative-approval-modal-description approval-elevation-caution">
-          Destructive actions, external publishing and media recording are included. Other chats and
-          participants are unchanged. Provider sign-in and operating-system permission prompts still
-          apply.
+          Destructive actions, external publishing and media recording are included. Provider sign-in
+          and operating-system permission prompts still apply.
         </p>
 
         <label className="approval-elevation-ack" htmlFor="trusted-session-ack">
@@ -62,8 +63,8 @@ export function TrustedSessionConfirmSheet({
             onChange={(event) => setAcknowledged(event.target.checked)}
           />
           <span>
-            I understand this applies only to {subjectLabel} and stays active until I lower that
-            lane&apos;s permission or restart TaskWraith.
+            I understand this applies to {subjectLabel} and stays active until I lower its
+            permissions or restart TaskWraith.
           </span>
         </label>
 

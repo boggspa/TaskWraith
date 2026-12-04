@@ -548,7 +548,7 @@ function RawTab(props: InspectorProps) {
             flex: '0 0 auto'
           }}
         >
-          <h4>Ensemble raw event stream</h4>
+          <h4>Panel raw event stream</h4>
           <p
             style={{
               fontSize: 'var(--font-size-sm)',

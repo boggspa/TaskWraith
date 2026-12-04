@@ -1,5 +1,8 @@
 # How to: Mention & Yield Routing
 
+> This guide describes legacy Ensemble routing and retained tool identifiers.
+> For new dispatches, [Panel and Team behavior](README.md) governs how work starts.
+
 **Platform:** Both
 
 ## What it is

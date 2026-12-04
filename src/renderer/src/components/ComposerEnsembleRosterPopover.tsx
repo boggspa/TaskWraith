@@ -224,7 +224,7 @@ export function ComposerEnsembleRosterPopover({
   }
 
   return (
-    <section className="composer-ensemble-roster-workspace" aria-label="Current Ensemble roster">
+    <section className="composer-ensemble-roster-workspace" aria-label="Current Panel roster">
       <div className="composer-ensemble-roster-summary">
         <div>
           <span className="composer-ensemble-roster-eyebrow">Current roster</span>
@@ -234,7 +234,7 @@ export function ComposerEnsembleRosterPopover({
         </span>
       </div>
 
-      <div className="composer-ensemble-roster-list" role="region" aria-label="Ensemble seats">
+      <div className="composer-ensemble-roster-list" role="region" aria-label="Panel seats">
         <div className="composer-ensemble-roster-list-inner">
           <ol>
             {participants.map((participant, index) => {

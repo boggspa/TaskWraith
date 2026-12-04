@@ -373,7 +373,7 @@ struct FirstLaunchSheetView: View {
 
     private var ensembleSection: some View {
         FirstLaunchSection(
-            title: "Ensemble Basics", usesEnsembleGlyph: true
+            title: "Panel Basics", usesEnsembleGlyph: true
         ) {
             VStack(alignment: .leading, spacing: 12) {
                 HStack(spacing: 8) {

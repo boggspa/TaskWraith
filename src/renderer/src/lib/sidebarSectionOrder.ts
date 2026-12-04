@@ -49,7 +49,7 @@ export const SIDEBAR_HIERARCHY_SECTION_LABELS: Record<SidebarHierarchySectionId,
   pinned: 'Pinned',
   recents: 'Recents',
   git: 'Git',
-  ensembles: 'Ensembles',
+  ensembles: 'Teams & Panels',
   workspaces: 'Workspaces',
   chats: 'Chats',
   shared: 'People'

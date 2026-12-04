@@ -316,7 +316,7 @@ public enum TWTheme {
         case "pi": return "Pi"
         case "muse": return "Muse"
         case "devin": return "Devin"
-        case "ensemble": return "Ensemble"
+        case "ensemble": return "Panel"
         case "alibaba": return "Alibaba"
         case "deep-reinforce": return "Deep Reinforce"
         case "google": return "Google"

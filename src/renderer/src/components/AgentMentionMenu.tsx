@@ -461,8 +461,8 @@ export function AgentMentionMenu({
               ? 'No workspace files or external paths available'
               : chat?.chatKind === 'ensemble'
                 ? ensembleParticipants && ensembleParticipants.length > 0
-                  ? 'All ensemble participants are disabled — enable one to mention it'
-                  : 'No ensemble participants to mention'
+                  ? 'All Panel participants are disabled — enable one to mention it'
+                  : 'No Panel participants to mention'
                 : 'No active sub-agents — type `-@` to mention files'
             : `No matches for "${query}"`}
         </div>

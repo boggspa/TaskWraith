@@ -448,7 +448,8 @@ async function assertChatKindPersisted(
     | 'chatKindPersistVerifyWindowMs'
   >,
   chatId: string,
-  targetKind: ChatKind
+  targetKind: ChatKind,
+  targetMode?: 'panel' | 'team'
 ): Promise<void> {
   const barrier = deps.awaitChatRecordPersisted?.(chatId)
   if (barrier) {
@@ -481,13 +482,15 @@ async function assertChatKindPersisted(
   // profile that ever had history enabled fails deterministically. There is no
   // durable write to verify, so do not invent one.
   if (deps.getSettings?.().storeLocalChatHistory === false) return
-  const readDurableKind = (): ChatKind | null => {
+  const matchesDurableMode = (): boolean | null => {
     try {
       const durable = deps.readDurableChatRecord?.(chatId)
       // No durable record at all: the chat was never persisted, so there is
       // nothing to verify against and the in-memory mutation stands on its own.
-      if (!durable) return targetKind
-      return durable.chatKind === 'ensemble' ? 'ensemble' : 'single'
+      if (!durable) return true
+      const kind = durable.chatKind === 'ensemble' ? 'ensemble' : 'single'
+      return kind === targetKind &&
+        (!targetMode || targetKind === 'single' || (durable.ensemble?.collaborationMode || 'panel') === targetMode)
     } catch (error) {
       // A torn or unreadable record is not evidence the switch failed, and
       // letting a raw SyntaxError out of here surfaces as the mode-change error.
@@ -495,26 +498,19 @@ async function assertChatKindPersisted(
       return null
     }
   }
-  let durableKind = readDurableKind()
-  if (durableKind !== targetKind) {
+  let matches = matchesDurableMode()
+  if (matches === false) {
     const deadline =
       Date.now() + (deps.chatKindPersistVerifyWindowMs ?? CHAT_KIND_PERSIST_VERIFY_WINDOW_MS)
-    while (durableKind !== null && durableKind !== targetKind && Date.now() < deadline) {
+    while (matches === false && Date.now() < deadline) {
       await new Promise<void>((resolve) => {
         const timer = setTimeout(resolve, CHAT_KIND_PERSIST_VERIFY_POLL_MS)
         timer.unref?.()
       })
-      durableKind = readDurableKind()
+      matches = matchesDurableMode()
     }
   }
-  if (durableKind === null) return
-  if (durableKind !== targetKind) {
-    throw new Error(
-      `The chat mode change could not be persisted — the durable record is still ` +
-        `${durableKind === 'ensemble' ? 'an Ensemble' : 'a single-provider chat'}. ` +
-        'The thread is unchanged; try the switch again.'
-    )
-  }
+  if (matches === false) throw new Error('The chat mode change could not be persisted. Try the switch again.')
 }
 
 export function registerChatHandlers(deps: ChatHandlerDeps): void {
@@ -697,6 +693,7 @@ export function registerChatHandlers(deps: ChatHandlerDeps): void {
       args: {
         chatId: string
         targetKind: ChatKind
+        collaborationMode?: 'panel' | 'team'
         seedParticipant?: EnsembleParticipant
         canonicalProvider?: ProviderId
         canonicalProviderMetadata?: Record<string, unknown>
@@ -713,7 +710,8 @@ export function registerChatHandlers(deps: ChatHandlerDeps): void {
       await assertChatKindPersisted(
         deps,
         args.chatId,
-        args?.targetKind === 'ensemble' ? 'ensemble' : 'single'
+        args?.targetKind === 'ensemble' ? 'ensemble' : 'single',
+        args.collaborationMode
       )
       deps.broadcastThreadUpdate(chat?.appChatId)
       return chat

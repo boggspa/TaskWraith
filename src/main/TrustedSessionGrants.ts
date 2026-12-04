@@ -7,6 +7,8 @@ export interface TrustedSessionScope {
   ensembleParticipantId?: string | null
   ensembleLaneId?: string | null
   runtimeProfileId?: string | null
+  /** Explicit desktop confirmation for this exact enabled collaboration roster. */
+  confirmedRoster?: { id: string; provider: ProviderId; runtimeProfileId?: string }[]
 }
 
 export interface TrustedSessionGrant extends TrustedSessionScope {

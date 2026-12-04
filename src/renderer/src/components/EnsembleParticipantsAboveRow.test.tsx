@@ -727,7 +727,7 @@ describe('EnsembleParticipantsAboveRow', () => {
       )
       const removeButton = html.slice(html.indexOf('ensemble-above-remove-participant'))
       expect(removeButton.slice(0, removeButton.indexOf('>'))).not.toContain('disabled')
-      expect(html).toContain('the thread switches Ensemble off')
+      expect(html).toContain('the thread switches Panel off')
     })
 
     it('disables remove at the floor when the mode change is not wired', () => {
@@ -1980,7 +1980,7 @@ describe('EnsembleParticipantsAboveRow', () => {
     )
 
     expect(html).toContain('ensemble-above-add-participant')
-    expect(html).toContain('Add Ensemble participant')
+    expect(html).toContain('Add Panel participant')
   })
 
   it('keeps the unified add trigger disabled at the roster cap', () => {
@@ -2005,7 +2005,7 @@ describe('EnsembleParticipantsAboveRow', () => {
 
     expect(html).toMatch(/class="ensemble-above-add-participant"[^>]*disabled=""/)
     expect(html).toContain(
-      `Ensembles support up to ${MAX_ENSEMBLE_PARTICIPANTS} participants.`
+      `Panels support up to ${MAX_ENSEMBLE_PARTICIPANTS} participants.`
     )
   })
 

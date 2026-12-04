@@ -1538,7 +1538,8 @@ describe('Sidebar ensembles section', () => {
 
     expect(html).toContain('sidebar-ensembles-section')
     expect(html).toContain('sidebar-ensemble-create')
-    expect(html).toContain('aria-label="New Ensemble"')
+    expect(html).toContain('aria-label="New Panel"')
+    expect(html).toContain('Teams &amp; Panels')
   })
 
   it('uses the canonical Ensemble glyph in the empty state without SF Symbol paint rules', () => {

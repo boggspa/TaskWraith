@@ -137,6 +137,8 @@ export interface CreateForkChatInput {
 export interface SetChatKindInput {
   chatId: string
   targetKind: ChatKind
+  collaborationMode?: 'panel' | 'team'
+  threadPermissionPresetId?: 'read_only' | 'default' | 'workspace_write'
   /** Solo→Ensemble: the single seed participant built by the renderer. */
   seedParticipant?: EnsembleParticipant
   /** Ensemble→Solo: the canonical provider the user picked in the modal. */
@@ -243,6 +245,8 @@ export interface ChatServiceStore {
     targetKind: ChatKind,
     opts?: {
       seedParticipant?: EnsembleParticipant
+      collaborationMode?: 'panel' | 'team'
+      threadPermissionPresetId?: 'read_only' | 'default' | 'workspace_write'
       canonicalProvider?: ProviderId
       canonicalProviderMetadata?: Record<string, unknown>
     }
@@ -697,6 +701,8 @@ export class ChatService {
         : undefined
     const result = this.deps.appStore.setChatKind(chatId, targetKind, {
       seedParticipant,
+      collaborationMode: args?.collaborationMode,
+      threadPermissionPresetId: args?.threadPermissionPresetId,
       canonicalProvider:
         args?.canonicalProvider === undefined
           ? undefined

@@ -58,7 +58,7 @@ struct GlanceWidgetAdapterTests {
     func ensembleRowUsesEnsembleLabelAndAccent() throws {
         let row = RemoteSessionModel.glanceWidgetRow(
             for: try card(status: "running", provider: "pi", chatKind: "ensemble"))
-        #expect(row.providerLabel == "Ensemble")
+        #expect(row.providerLabel == "Panel")
         #expect(row.tintHex == TWTheme.providerAccentHex("ensemble"))
     }
 

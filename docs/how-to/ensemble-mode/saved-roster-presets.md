@@ -8,12 +8,12 @@ A roster preset is a saved ensemble line-up — provider, model, reasoning, perm
 On a fresh preset store, TaskWraith adds six editable starter panels with 3, 4, 5, 6, 8, and 10 seats. It builds them only after configured-provider discovery is ready, uses only providers available to that user, and repeats those providers with their own default models when a panel needs more seats. Every starter seat begins at **Accept Edits**; none starts with Full WS Access, Full Access, or custom permission overrides.
 
 ## Where to find it
-Settings → **AI & Providers → Ensemble roster** for the full editor (create, duplicate, rename, delete, and edit every participant). A compact picker for applying a saved preset is also available from the composer's ensemble controls when starting or editing a chat.
+Settings → **AI & Providers → Panel roster** for the full editor (create, duplicate, rename, delete, and edit every participant). A compact picker for applying a saved preset is also available from the composer's Panel controls when starting or editing a chat.
 
 ![Ensemble roster settings panel with saved presets](../images/ensemble-mode__saved-roster-presets.png)
 
 ## How to use it
-1. Open **Settings → AI & Providers → Ensemble roster**. The left pane lists your saved presets, including the six starter panels on a fresh store; click **+ New** to create another. A new custom preset starts as a three-seat Boss + Captain + Specialist panel, with room for a second specialist and an optional outsider, or you can select an existing preset to edit it.
+1. Open **Settings → AI & Providers → Panel roster**. The left pane lists your saved presets, including the six starter panels on a fresh store; click **+ New** to create another. A new custom preset starts as a three-seat Boss + Captain + Specialist panel, with room for a second specialist and an optional outsider, or you can select an existing preset to edit it.
 2. In the right-hand editor, set **Max participants**, then add, remove, or reorder participants with the row controls.
 3. For each participant, pick a provider/model and permissions, write a **Role / nickname** and **Brief / goal**, toggle **Enabled**, and optionally assign one **Boss** plus one **Captain** as second-in-command.
 4. Use **☆ Save to pool** on a row to turn that participant into a reusable Agent, or **+ Add from pool** to drop a saved Agent into the roster; pooled Agents stay linked, so editing the Agent later updates every preset that uses it.

@@ -7,6 +7,11 @@ export function normalizeTeamConfig(config: EnsembleConfig): EnsembleConfig {
   return {
     ...config,
     collaborationMode: 'team',
+    panelLeadership: config.panelLeadership || {
+      bossmanParticipantId: config.bossmanParticipantId,
+      captainParticipantIds: config.captainParticipantIds ?? (config.secondInCommandParticipantId ? [config.secondInCommandParticipantId] : undefined),
+      synthesizerParticipantId: config.synthesizerParticipantId
+    },
     orchestrationMode: undefined,
     maxContinuationHops: 0,
     roundMode: undefined,

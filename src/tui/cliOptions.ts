@@ -51,7 +51,7 @@ Usage:
 
 Commands (non-interactive, for scripts and coding agents):
   threads                List threads in this working tree (--all: everywhere)
-  send                   Send one prompt into a thread; a live Ensemble round
+  send                   Send one prompt into a thread; a live Panel round
                          absorbs it as a steer. With no text, reads stdin.
                          The host labels the row with the sending process —
                          set --from or TW_CLIENT_LABEL to name your tool.

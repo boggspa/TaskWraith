@@ -812,6 +812,7 @@ export interface EnsembleBossmanControlInput {
   due?: EnsembleBossmanAssignmentDue
   assignmentStatus?: EnsembleBossmanAssignmentStatus
   assignmentId?: string
+  assignmentRole?: 'any' | 'recon' | 'worker' | 'reviewer' | 'background'
   gateId?: string
   /** C2 P3 — reviewer-only verdict for action 'submit_review_verdict'. Disjoint
    * from set_review_gate's authority-only reviewStatus (the Boss override path). */

@@ -323,7 +323,7 @@ const HOST_FULL_REFRESH_MS = 5_000
 function describeSeatToggleRefusal(receipt: HostCommandReceipt): string {
   const code = receipt.authority.reason ?? receipt.errorCode ?? ''
   if (code.includes('last_seat_required')) {
-    return 'Host refused · an ensemble thread keeps at least one enabled seat'
+    return 'Host refused · a Panel thread keeps at least one enabled seat'
   }
   if (code.includes('round_active')) {
     return 'Host refused · seats cannot change while a round is running'
@@ -332,7 +332,7 @@ function describeSeatToggleRefusal(receipt: HostCommandReceipt): string {
     return 'Host refused · that participant is no longer on this thread'
   }
   if (code.includes('thread_required') || code.includes('thread_not_found')) {
-    return 'Host refused · the Host no longer treats this as an ensemble thread'
+    return 'Host refused · the Host no longer treats this as a Panel thread'
   }
   if (code.includes('revision_conflict')) {
     return 'Host conflict · the roster changed mid-toggle — refresh and try again'

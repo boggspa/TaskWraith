@@ -1,3 +1,4 @@
+import { collaborationPermissionPreset } from '../shared/collaborationPermissions'
 import type {
   ActiveGoal,
   AppSettings,
@@ -633,6 +634,8 @@ export interface RemoteEnsemblePreset {
 
 export interface RemoteEnsembleState {
   threadId: string
+  collaborationMode?: 'team'
+  threadPermissionPresetId?: ReturnType<typeof collaborationPermissionPreset>
   roundId?: string
   status: 'idle' | 'running' | 'completed' | 'cancelled' | 'failed'
   orchestrationMode?: string
@@ -1660,6 +1663,7 @@ export function buildRemoteEnsembleState(
 ): RemoteEnsembleState | undefined {
   const ensemble = chat.ensemble
   if (!ensemble) return undefined
+  const threadPermissionPresetId = collaborationPermissionPreset(chat)
   const activeRound = ensemble.activeRound
   const authority = normalizeEnsembleAuthority({
     participants: ensemble.participants,
@@ -1676,6 +1680,8 @@ export function buildRemoteEnsembleState(
   const participants = activeRound?.participants ?? []
   return {
     threadId: chat.appChatId,
+    ...(ensemble.collaborationMode === 'team' ? { collaborationMode: 'team' as const } : {}),
+    ...(threadPermissionPresetId ? { threadPermissionPresetId } : {}),
     roundId: activeRound?.roundId,
     status: projectedRoundStatus,
     // Continuous-only: legacy records may still say 'turn_bound'; the phone

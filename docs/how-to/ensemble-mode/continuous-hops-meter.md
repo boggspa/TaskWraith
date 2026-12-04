@@ -1,5 +1,9 @@
 # How to: Continuous Hops Meter
 
+> Historical guide: the Turns control is no longer offered for new dispatches.
+> Use [Panel orchestration](../composer/ensemble-orchestration-row.md) for the
+> current Off, Panel, and Team choices. The details below describe the former UI.
+
 **Platform:** Electron
 
 ## What it is

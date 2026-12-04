@@ -1961,7 +1961,7 @@ function renderSeatsOverlay(
     body.push(borderedLine(ansi.dim(seats.unavailable), width, ansi, glyphs))
     body.push(
       borderedLine(
-        ansi.dim('the connected Host does not advertise the ensemble capability'),
+        ansi.dim('the connected Host does not advertise the Panel seat capability'),
         width,
         ansi,
         glyphs
@@ -1983,7 +1983,7 @@ function renderSeatsOverlay(
   } else if (thread.chatKind !== 'ensemble') {
     body.push(
       borderedLine(
-        ansi.dim(`this thread is solo${sep}seats exist on ensemble threads`),
+        ansi.dim(`this thread is solo${sep}seats exist on Panel threads`),
         width,
         ansi,
         glyphs

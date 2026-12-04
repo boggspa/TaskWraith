@@ -861,11 +861,11 @@ export function MainAppLayout(props: MainAppLayoutProps): ReactNode {
       .updateLiveEnsembleRoundConfig(change)
       .then((result) => {
         if (!result.ok) {
-          window.alert(result.message || result.error || 'Ensemble turn-limit update failed.')
+          window.alert(result.message || result.error || 'Panel turn-limit update failed.')
         }
       })
       .catch((error) => {
-        window.alert(error instanceof Error ? error.message : 'Ensemble turn-limit update failed.')
+        window.alert(error instanceof Error ? error.message : 'Panel turn-limit update failed.')
       })
   }
   const patchSideParticipant = (participantId: string, patch: Record<string, unknown>): void => {
@@ -1021,7 +1021,7 @@ export function MainAppLayout(props: MainAppLayoutProps): ReactNode {
         composerAriaLabel: 'Linked chat prompt',
         composerPlaceholder:
           sideChat.chatKind === 'ensemble'
-            ? 'Ask the side ensemble. @ to direct a participant.'
+            ? 'Ask the side Panel. @ to direct a participant.'
             : `Ask ${sidePanelKindLabel.toLowerCase()}`,
         composerAboveBarStackAuraClass: '',
         composerAgentAuraClass: '',

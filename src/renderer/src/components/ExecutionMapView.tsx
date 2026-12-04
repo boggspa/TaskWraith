@@ -35,7 +35,7 @@ function executionStepKindLabel(kind: ExecutionStepDefinition['kind']): string {
     case 'join':
       return 'Join'
     case 'ensemble_round':
-      return 'Ensemble round'
+      return 'Panel round'
     case 'output':
       return 'Output'
   }

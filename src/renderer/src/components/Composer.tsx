@@ -1,3 +1,4 @@
+import { collaborationPermissionPreset } from '../../../shared/collaborationPermissions'
 import React, {
   memo,
   useCallback,
@@ -725,11 +726,9 @@ function ComposerInner(props: ComposerProps): React.JSX.Element {
     prompt: promptFromProps,
     PLAN_IMPORT_RISK_LABELS,
     acknowledgedElevationDefaults,
-    activeEnsembleFanoutPolicy,
     addImageAttachmentsToChat,
     agentModelsByProvider,
     appearance,
-    applyEnsemblePermissionsToAllParticipants,
     applyEnsembleRosterPreset,
     setActiveEnsembleRosterPresetId,
     approvalMode,
@@ -779,11 +778,6 @@ function ComposerInner(props: ComposerProps): React.JSX.Element {
     currentComposerMentionParticipants,
     currentDiscordContextSelection,
     discordContextUnavailableReason,
-    currentEnsembleFanoutPolicy,
-    currentEnsembleContinuationHops,
-    currentEnsembleMaxContinuationHops,
-    currentEnsembleRoundStatus,
-    currentEnsembleActiveGoalStatus,
     currentGoalButtonTitle,
     currentGoalModeLabel,
     currentGoalStatus,
@@ -800,8 +794,6 @@ function ComposerInner(props: ComposerProps): React.JSX.Element {
     dualComposerTelemetry,
     effectiveSelectedParticipantId,
     ensembleBlendStyle,
-    ensembleConcurrentLanesAvailable,
-    ensembleConcurrentWriteLanesAvailable,
     ensembleEnabledParticipantsForCurrent,
     externalGitSnapshots,
     onExternalGitSnapshotRefresh,
@@ -995,9 +987,7 @@ function ComposerInner(props: ComposerProps): React.JSX.Element {
     trustSelectValue,
     trustedSessionMutationDisabledReason,
     workspaceTrustMutationDisabledReason,
-    updateCurrentEnsembleFanoutPolicy,
     updateCurrentEnsembleFanoutIsolation,
-    updateCurrentEnsembleMaxContinuationHops,
     updateCurrentGoalStatus,
     updateSelectedParticipant,
     visibleScheduledTasks,
@@ -1448,26 +1438,14 @@ function ComposerInner(props: ComposerProps): React.JSX.Element {
   // are retired (Continuous-only; per-model ingest budgets — see
   // shared/ensembleSeatIngest.ts).
   const isCurrentTeamChat = currentChat?.ensemble?.collaborationMode === 'team'
-  const collaborationLabel = isCurrentTeamChat ? 'Team' : 'Ensemble'
+  const collaborationLabel = isCurrentTeamChat ? 'Team' : 'Panel'
   const renderEnsembleOrchestrationRow = (): React.JSX.Element | null => {
     if (!isCurrentEnsembleChat || !currentChat?.ensemble || isCurrentTeamChat) return null
     return (
       <EnsembleOrchestrationRow
-        activeFanoutPolicy={activeEnsembleFanoutPolicy}
-        isRoundRunning={isCurrentEnsembleRoundRunning}
         composerStyle={appearance.composerStyle}
-        fanoutPolicy={currentEnsembleFanoutPolicy}
-        onFanoutPolicyChange={updateCurrentEnsembleFanoutPolicy}
         fanoutIsolation={resolveEnsembleFanoutIsolationPolicy(currentChat.ensemble.fanoutIsolation)}
         onFanoutIsolationChange={updateCurrentEnsembleFanoutIsolation}
-        concurrentLanesAvailable={ensembleConcurrentLanesAvailable}
-        concurrentWriteLanesAvailable={ensembleConcurrentWriteLanesAvailable}
-        bossmanAssigned={Boolean(currentChat.ensemble.bossmanParticipantId)}
-        continuationHops={currentEnsembleContinuationHops}
-        maxContinuationHops={currentEnsembleMaxContinuationHops}
-        roundStatus={currentEnsembleRoundStatus}
-        activeGoalStatus={currentEnsembleActiveGoalStatus}
-        onMaxContinuationHopsChange={updateCurrentEnsembleMaxContinuationHops}
       />
     )
   }
@@ -1573,8 +1551,48 @@ function ComposerInner(props: ComposerProps): React.JSX.Element {
   )
   const exactCommandRuleOffer = exactCommandRuleOfferForApproval(pendingAgentApproval)
 
+  const confirmedRoster = currentChat?.ensemble?.participants.filter((seat) => seat.enabled)
+    .map(({ id, provider, runtimeProfileId }) => ({ id, provider, runtimeProfileId })) || []
+  const threadPermission = currentChat ? collaborationPermissionPreset(currentChat) : undefined
+  const rosterGrantKey = JSON.stringify(confirmedRoster)
+  const [validatedThreadGrant, setValidatedThreadGrant] = useState<string | null>(null)
+  const threadGrantKey = `${currentChat?.appChatId || ''}:${rosterGrantKey}`
+  useEffect(() => {
+    const chatId = currentChat?.appChatId
+    if (!chatId || threadPermission !== 'full_access') return
+    let current = true
+    const seats = JSON.parse(rosterGrantKey) as typeof confirmedRoster
+    void Promise.all(seats.map((seat) => window.api.trustedSessionGet({
+      chatId,
+      provider: seat.provider,
+      workspacePath: currentChat.workspacePath,
+      ensembleParticipantId: seat.id,
+      runtimeProfileId: seat.runtimeProfileId
+    }))).then((results) => {
+      if (current) setValidatedThreadGrant(results.length && results.every((result) => result.enabled)
+        ? threadGrantKey : null)
+    }).catch(() => {
+      if (current) setValidatedThreadGrant(null)
+    })
+    return () => { current = false }
+  }, [currentChat?.appChatId, currentChat?.workspacePath, rosterGrantKey, threadGrantKey, threadPermission])
   const confirmTrustedSessionForLane = async (): Promise<void> => {
     const approvalId = trustedSessionApprovalId
+    if (currentChat?.ensemble && confirmedRoster.length) {
+      const result = await window.api.trustedSessionSet({
+        chatId: currentChat.appChatId, provider: currentProvider, confirmedRoster
+      }, true)
+      if (!result.enabled) {
+        window.alert(result.error || 'Full Access could not be started for the enabled roster.')
+        return
+      }
+      rememberCurrentChatComposerSelection({ threadPermissionPresetId: 'full_access' })
+      setValidatedThreadGrant(threadGrantKey)
+      setTrustedSessionConfirmOpen(false)
+      setTrustedSessionApprovalId(null)
+      if (approvalId) await handleAgentApprovalAction(approvalId, 'accept')
+      return
+    }
     // Decided by a pure planner so it is actually covered: the renderer has no
     // jsdom, and this sequence — grant, elevate the seat, accept the prompt
     // that opened the sheet — is precisely the seam that used to grant without
@@ -4846,14 +4864,14 @@ function ComposerInner(props: ComposerProps): React.JSX.Element {
                       const presetForSelection = (
                         preset: string | undefined
                       ): PermissionPresetId => {
-                        if (preset === 'plan') return 'plan'
+                        if (preset === 'plan') return 'read_only'
                         if (preset === 'read_only') return 'read_only'
                         if (preset === 'workspace_write') return 'workspace_write'
                         if (preset === 'full_access') return 'full_access'
                         return 'default'
                       }
                       const selectionToPreset = (value: string): PermissionPresetId => {
-                        if (value === 'plan') return 'plan'
+                        if (value === 'plan') return 'read_only'
                         if (value === 'read_only') return 'read_only'
                         if (value === 'workspace_write') return 'workspace_write'
                         if (value === 'full_access') return 'full_access'
@@ -4872,8 +4890,9 @@ function ComposerInner(props: ComposerProps): React.JSX.Element {
                         ) ||
                         normalizeComposerWorkflowMode(currentChat?.workflowMode) ||
                         'normal'
-                      const effectiveSelectedPermission = ensembleBinding
-                        ? presetForSelection(ensembleBinding.permissionPresetId)
+                      const effectiveSelectedPermission = currentChat?.ensemble
+                        ? presetForSelection(threadPermission === 'full_access' && validatedThreadGrant !== threadGrantKey
+                            ? 'workspace_write' : threadPermission || ensembleBinding?.permissionPresetId)
                         : presetForSelection(
                             typeof currentChat?.providerMetadata?.permissionPresetId === 'string'
                               ? currentChat.providerMetadata.permissionPresetId
@@ -4922,37 +4941,37 @@ function ComposerInner(props: ComposerProps): React.JSX.Element {
                           setTrustedSessionConfirmOpen(true)
                           return
                         }
-                        if (ensembleBinding) {
-                          // Participant raises pass through the same two-tier
-                          // elevation failsafe as solo chats. `from` derives
-                          // from the participant's own preset (not the
-                          // chat-level approvalMode); full_access never
-                          // reaches here — it's intercepted above into the
-                          // TrustedSessionConfirmSheet.
-                          const applyParticipantSelection = (): void => {
-                            updateSelectedParticipant({
-                              permissionPresetId: nextPermissionPreset
-                            })
+                        if (currentChat?.ensemble) {
+                          const applyThreadSelection = (): void => {
+                            rememberCurrentChatComposerSelection({ threadPermissionPresetId: nextPermissionPreset })
+                            if (threadPermission === 'full_access') {
+                              void window.api.trustedSessionSet({
+                                chatId: currentChat.appChatId, provider: currentProvider, confirmedRoster
+                              }, false)
+                            }
                           }
-                          const participantElevation = decideApprovalElevation({
-                            from: presetToApprovalMode(effectiveSelectedPermission),
+                          const from = threadPermission
+                            ? presetToApprovalMode(threadPermission)
+                            : 'plan'
+                          const elevation = decideApprovalElevation({
+                            from,
                             to: presetToApprovalMode(nextPermissionPreset),
                             workspacePath: currentWorkspacePath,
                             acknowledgedDefault: acknowledgedElevationDefaults
                           })
-                          if (!participantElevation) {
-                            applyParticipantSelection()
+                          if (!elevation) {
+                            applyThreadSelection()
                             return
                           }
                           setPendingElevation({
-                            tier: participantElevation.tier,
+                            tier: elevation.tier,
                             provider: effectiveProvider,
                             workspaceLabel: currentWorkspace?.displayName ?? null,
-                            ackKey: participantElevation.ackKey,
-                            persistAck: participantElevation.persistAckOnConfirm,
+                            ackKey: elevation.ackKey,
+                            persistAck: elevation.persistAckOnConfirm,
                             toMode: presetToApprovalMode(nextPermissionPreset),
                             permissionPresetId: nextPermissionPreset,
-                            apply: applyParticipantSelection
+                            apply: applyThreadSelection
                           })
                           return
                         }
@@ -4995,13 +5014,14 @@ function ComposerInner(props: ComposerProps): React.JSX.Element {
                           apply: applyMainSelection
                         })
                       }
-                      const applyAllParticipants =
-                        ensembleBinding &&
-                        effectiveSelectedPermission !== 'full_access' &&
-                        (currentChat?.ensemble?.participants.length || 0) > 1
-                          ? applyEnsemblePermissionsToAllParticipants
-                          : undefined
                       const stopTrustedSessionForPicker = (): void => {
+                        if (currentChat?.ensemble) {
+                          void window.api.trustedSessionSet({
+                            chatId: currentChat.appChatId, provider: currentProvider, confirmedRoster
+                          }, false)
+                          rememberCurrentChatComposerSelection({ threadPermissionPresetId: 'workspace_write' })
+                          return
+                        }
                         if (currentChat?.appChatId) {
                           void window.api.trustedSessionSet(
                             {
@@ -5046,7 +5066,6 @@ function ComposerInner(props: ComposerProps): React.JSX.Element {
                           permissionOptions={permissionPickerOptions}
                           selectedPermission={effectiveSelectedPermission}
                           onSelectPermission={handlePermissionSelection}
-                          onApplyToAllParticipants={applyAllParticipants}
                           onStartTrustedSession={() => {
                             if (trustedSessionMutationDisabledReason) return
                             setTrustedSessionApprovalId(null)
@@ -5057,7 +5076,11 @@ function ComposerInner(props: ComposerProps): React.JSX.Element {
                           disabledReason={
                             providerRunUnavailableReason(effectiveProvider) || undefined
                           }
-                          bottomContent={renderEnsembleSeatNavigatorRail()}
+                          bottomContent={currentChat?.ensemble ? (
+                            <small className="composer-combined-picker-description">
+                              {threadPermission ? "Applies to this thread’s enabled members." : "This thread has member-specific permissions. Choose a tier to apply it to everyone."}
+                            </small>
+                          ) : undefined}
                         />
                       )
                     })()}
@@ -5398,7 +5421,6 @@ function ComposerInner(props: ComposerProps): React.JSX.Element {
                 enabled={isCurrentEnsembleChat}
                 visible={Boolean(
                   currentChat &&
-                  !isCurrentTeamChat &&
                   !isCurrentChatLinkedChild &&
                   (isEnsembleModeEnabled || isCurrentEnsembleChat)
                 )}
@@ -5418,7 +5440,7 @@ function ComposerInner(props: ComposerProps): React.JSX.Element {
                 cursorAvailable={cursorProviderAvailable}
                 composerStyle={appearance.composerStyle}
                 modeToggleDisabled={isCurrentChatRunning}
-                title={isCurrentEnsembleChat ? 'Ensemble on' : 'Ensemble off'}
+                title={isCurrentEnsembleChat ? collaborationLabel : 'Collaboration off'}
               />
               {/* 1.0.4-AS3 — Screen Watch (Appwatch/Appshots) button.
                     Pre-AS3 the attached-window UX was an inline pill in the
@@ -5519,6 +5541,7 @@ function ComposerInner(props: ComposerProps): React.JSX.Element {
                       : 'Set active goal')
                   }
                   disabled={goalControlDisabled}
+                  style={isCurrentEnsembleChat && !currentActiveGoal && !goalPopoverOpen ? { display: 'none' } : undefined}
                   data-goal-status={currentGoalStatus}
                 >
                   <GoalSymbolIcon />
@@ -6351,7 +6374,12 @@ function ComposerInner(props: ComposerProps): React.JSX.Element {
       )}
       {trustedSessionConfirmOpen && !trustedSessionMutationDisabledReason && (
         <TrustedSessionConfirmSheet
+          key={JSON.stringify(confirmedRoster)}
+          rosterLabels={currentChat?.ensemble ? confirmedRoster.map((seat) =>
+            currentChat.ensemble?.participants.find((candidate) => candidate.id === seat.id)?.role || getProviderLabel(seat.provider)
+          ) : undefined}
           subjectLabel={
+            currentChat?.ensemble ? `this ${collaborationLabel} thread` :
             trustedSessionApprovalId &&
             pendingAgentApproval?.id === trustedSessionApprovalId &&
             pendingAgentApproval.preview?.ensembleParticipant?.role

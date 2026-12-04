@@ -58,11 +58,17 @@ describe('applyBlackboardPostToChat', () => {
     const removed = entry({ id: 'removed', key: 'old note' })
     const pending = entry({ id: 'pending', key: 'note with an image' })
     const newer = entry({ id: 'newer', key: 'posted after the clear' })
-    const ensemble = { blackboard: [removed] }
+    const ensemble = { enabled: true, maxParticipants: 2, participants: [], blackboard: [removed] }
     const beforeClear = {
       appChatId: pending.chatId,
+      title: 'Blackboard test',
+      createdAt: 0,
+      updatedAt: 0,
+      archived: false,
+      messages: [],
+      runs: [],
       ensemble
-    } as ChatRecord
+    } satisfies ChatRecord
     const current = { ...beforeClear, ensemble: { ...ensemble, blackboard: [] } }
     const afterNewerPost = applyBlackboardPostToChat(current, newer)
     if (!afterNewerPost.ok) throw new Error(afterNewerPost.error)

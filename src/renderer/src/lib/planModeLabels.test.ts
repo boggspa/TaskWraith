@@ -7,9 +7,8 @@ import {
 } from './planModeLabels'
 
 describe('composerPermissionOptions', () => {
-  it('offers all five presets in order, including separate write and Full Access', () => {
+  it('offers four permission tiers without a planning mode', () => {
     expect(composerPermissionOptions().map((o) => o.value)).toEqual([
-      'plan',
       'read_only',
       'default',
       'workspace_write',

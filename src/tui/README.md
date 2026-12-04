@@ -140,9 +140,9 @@ remain inside `tw --ascii --width 80`.
 
 `--ascii`, `TASKWRAITH_TUI_ASCII=1`, `NO_COLOR=1`, `--no-color`,
 `--no-animation`, and `--theme` change presentation only. Threads use compact
-HUD plus composer. There is no ensemble baton or mission-cast
+HUD plus composer. There is no Panel baton or mission-cast
 chrome.
-Opening a Host-projected ensemble thread is view-compatible, not
+Opening a Host-projected Panel thread is view-compatible, not
 controllable: HUD uses that thread's primary provider. Provider identity
 carries colour, while transcript prose stays neutral and detail remains in
 transient lenses.
@@ -163,7 +163,7 @@ cold-start: provider picker → auth → offers → model/reasoning → solo thr
 A unique `/new claude` or `/provider kimi` skips the picker. Esc cancels a
 mid-flow `/new` and restores the previous thread. Hosts without `setup` +
 `provider-catalog` keep the old immediate-create fallback (`/new` with no
-id). `/seats` opens a live seat lens on an ensemble thread (see Ensemble seat
+id). `/seats` opens a live seat lens on a Panel thread (see Panel seat
 control below); it is no longer rejected.
 
 | Command                                         | Action                                                                                                                                     |
@@ -178,7 +178,7 @@ control below); it is no longer rejected.
 | `/context`                                      | Open the context lens for the current thread.                                                                                              |
 | `/goal`                                         | Show the current thread objective.                                                                                                         |
 | `/git [status\|diff\|log] [path]`               | Open the read-only workspace Git lens.                                                                                                     |
-| `/seats`                                        | Open the Ensemble seat lens.                                                                                                               |
+| `/seats`                                        | Open the Panel seat lens.                                                                                                                  |
 | `/threads`                                      | Open the thread picker.                                                                                                                    |
 | `/workspace [path]`, `/ws`                      | Choose where new threads land or register a workspace path.                                                                                |
 | `/missions`                                     | Open active mission control.                                                                                                               |
@@ -279,9 +279,9 @@ Known limit: ahead/behind counts are not carried on the wire, so the header
 shows the branch, a short head, and the staged/unstaged/untracked counts rather
 than a divergence figure.
 
-### Ensemble seat control (`/seats`)
+### Panel seat control (`/seats`)
 
-`/seats` opens a seat lens over an ensemble thread's persisted roster: each
+`/seats` opens a seat lens over a Panel thread's persisted roster: each
 participant's id, provider, model, role, stage, order and enabled state, read
 from the Host snapshot rather than any local guess. ↑/↓ select, Enter/Space
 toggles the selected seat, `r` re-reads, Esc closes. A toggle is a real
@@ -291,8 +291,8 @@ stored.
 
 **Round execution is desktop-only, and that is deliberate.** Toggling seats does
 not make the standalone Host able to run a round. `composer.send` into an
-ensemble thread is refused outright with `standalone_ensemble_round_unavailable`
-so a single-provider run can never masquerade as an ensemble round. Sub-threads,
+Panel thread is refused outright with `standalone_ensemble_round_unavailable`
+so a single-provider run can never masquerade as a Panel round. Sub-threads,
 goals, the blackboard and workflows remain absent from the standalone Host. If
 you need a round to actually run, use the desktop app.
 
@@ -304,7 +304,7 @@ language. The client does not second-guess those rules locally, so the Host
 stays the single authority on what is allowed.
 
 **A Host without seat control is a normal configuration, not an error.** The
-`ensemble` capability is advertised only when the Host can actually serve seat
+`ensemble` capability (the compatibility identifier for Panel) is advertised only when the Host can actually serve seat
 control, so a Host that cannot reports unavailable calmly — the same distinction
 `/git` draws between "not offered here" and "the read failed".
 
@@ -347,9 +347,9 @@ any other id. The operator-facing matrix lives in
 [`HostStandaloneProviderMatrix.ts`](../host-shared/HostStandaloneProviderMatrix.ts).
 
 The TUI is a **solo**, multi-provider client (Pi/OMP-shaped): `/new` and cold
-start create single-provider threads. It is not an ensemble authoring surface —
-it cannot create an ensemble or run a round. Existing desktop ensemble threads
-open for inspection **and for seat control** (see Ensemble seat control). The TUI
+start create single-provider threads. It is not a Panel authoring surface —
+it cannot create a Panel or run a round. Existing desktop Panel threads
+open for inspection **and for seat control** (see Panel seat control). The TUI
 supports cold workspace registration, thread creation/configuration/archive,
 provider offers/auth metadata, bounded history, and receipt replay through that
 Host. It deliberately omits arbitrary AppStore writes, permission bodies,
@@ -422,8 +422,8 @@ working tree by default (the cwd resolves to its registered workspace), so the
 same command in two checkouts talks to two different sets of threads. `--all`
 searches every workspace.
 
-What happens on arrival depends on the thread: a live Ensemble round absorbs
-the prompt as a steer, an idle Ensemble starts a round with it, and a busy solo
+What happens on arrival depends on the thread: a live Panel round absorbs
+the prompt as a steer, an idle Panel starts a round with it, and a busy solo
 chat queues it behind the active run and flushes it at the boundary.
 
 `read` is the other half of a send: an agent that steers a thread can collect
@@ -469,7 +469,7 @@ the client keeps its session and can retry once the app is back.
 
 The Electron app still serves the v1 local-control socket the first TUI used.
 It is the door for a shell client or another coding agent on the same Mac to
-send a prompt into a chat — including a steer into a live Ensemble round —
+send a prompt into a chat — including a steer into a live Panel round —
 until Host-owned execution retires it. The contract, all newline-delimited
 JSON over the owner-only socket:
 
@@ -484,8 +484,8 @@ JSON over the owner-only socket:
 - Find the thread with `thread.find` (`query`, `workspacePath` = your cwd,
   `status`, `limit`). It answers slim rows and never the snapshot, which the
   transport cannot carry once a profile is large.
-- Send with `composer.send { threadId, text }`. A live Ensemble round absorbs
-  it as a steer; an idle Ensemble starts a round; a busy solo chat queues it
+- Send with `composer.send { threadId, text }`. A live Panel round absorbs
+  it as a steer; an idle Panel starts a round; a busy solo chat queues it
   behind the active run.
 - The host stamps what it observed at hello onto the row, so the transcript
   reads "Sent from PID 84536 / Claude Code" instead of "You". Nothing in the

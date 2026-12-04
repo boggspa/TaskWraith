@@ -25223,7 +25223,7 @@ describe('slim resumed-turn prompts', () => {
       // Claude (stamped + resumable) gets the slim shell.
       expect(harness.dispatched[0].provider).toBe('claude')
       expect(harness.dispatched[0].ensembleRun?.promptMode).toBe('slim')
-      expect(harness.dispatched[0].prompt).toContain('TaskWraith Ensemble Mode — resumed turn')
+      expect(harness.dispatched[0].prompt).toContain('TaskWraith Panel — resumed turn')
       expect(harness.dispatched[0].prompt).not.toContain('Participant roster:')
       expect(harness.dispatched[0].prompt).toContain('Current user request:')
       // Complete Claude's run → the next (unstamped) seat gets the FULL shell.
@@ -25340,12 +25340,12 @@ describe('slim resumed-turn prompts', () => {
         expect(payload.provider).toBe('kimi')
         expect(payload.providerSessionId).toBe('session_native-kimi-1')
         expect(payload.ensembleRun?.promptMode).toBe(promptMode)
-        expect(payload.prompt.includes('TaskWraith Ensemble Mode — resumed turn')).toBe(
+        expect(payload.prompt.includes('TaskWraith Panel — resumed turn')).toBe(
           promptMode === 'slim'
         )
         expect(payload.prompt.includes('Participant roster:')).toBe(promptMode === 'full')
         expect(payload.resumeFallbackPrompt).toContain('Participant roster:')
-        expect(payload.resumeFallbackPrompt).not.toContain('TaskWraith Ensemble Mode — resumed turn')
+        expect(payload.resumeFallbackPrompt).not.toContain('TaskWraith Panel — resumed turn')
         expect(signRunPermissionPosture).toHaveBeenCalledWith(
           'plan',
           expect.objectContaining({ presetId: 'read_only', readOnly: true }),
@@ -25396,7 +25396,7 @@ describe('slim resumed-turn prompts', () => {
         expect(harness.dispatched[0].ensembleRun?.promptMode).toBe('full')
         expect(harness.dispatched[0].prompt).toContain('Participant roster:')
         expect(harness.dispatched[0].prompt).not.toContain(
-          'TaskWraith Ensemble Mode — resumed turn'
+          'TaskWraith Panel — resumed turn'
         )
       } finally {
         if (previous === undefined) delete process.env.TASKWRAITH_ENSEMBLE_SLIM_RESUME
@@ -25428,7 +25428,7 @@ describe('slim resumed-turn prompts', () => {
       })
       await vi.waitFor(() => expect(harness.dispatched).toHaveLength(1))
       expect(harness.dispatched[0].ensembleRun?.promptMode).toBe('slim')
-      expect(harness.dispatched[0].prompt).toContain('TaskWraith Ensemble Mode — resumed turn')
+      expect(harness.dispatched[0].prompt).toContain('TaskWraith Panel — resumed turn')
       expect(harness.dispatched[0].prompt).toContain('TaskWraith file-routing (effective grant)')
       expect(harness.dispatched[0].prompt).toContain('TaskWraith__apply_patch')
       expect(harness.dispatched[0].prompt).not.toContain('Participant roster:')
@@ -25438,7 +25438,7 @@ describe('slim resumed-turn prompts', () => {
       )
       expect(harness.dispatched[0].resumeFallbackPrompt).toContain('TaskWraith__apply_patch')
       expect(harness.dispatched[0].resumeFallbackPrompt).not.toContain(
-        'TaskWraith Ensemble Mode — resumed turn'
+        'TaskWraith Panel — resumed turn'
       )
     } finally {
       if (previous === undefined) delete process.env.TASKWRAITH_ENSEMBLE_SLIM_RESUME

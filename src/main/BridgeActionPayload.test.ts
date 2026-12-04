@@ -2638,11 +2638,42 @@ describe('decodeBridgeActionPayload', () => {
           targetKind: 'ensemble',
           seedParticipant: { provider: 'claude' }
         },
-        { kind: 'setChatKind', workspaceId: 'ws-1', targetKind: 'single' }
+        { kind: 'setChatKind', workspaceId: 'ws-1', targetKind: 'single' },
+        { kind: 'setChatKind', workspaceId: 'ws-1', threadId: 't-1', targetKind: 'ensemble', collaborationMode: 'other' }
       ]) {
         const { payload } = decodeBridgeActionPayload(encode(variant))
         expect(payload.kind).toBe('unknown')
         if (payload.kind === 'unknown') expect(payload.rawKind).toBe('setChatKind')
+      }
+    })
+
+    it('preserves collaboration mode when decoding setChatKind', () => {
+      for (const collaborationMode of ['panel', 'team']) {
+        const { payload } = decodeBridgeActionPayload(encode({
+          kind: 'setChatKind', workspaceId: 'ws-1', threadId: 't-1',
+          targetKind: 'ensemble', collaborationMode
+        }))
+        expect(payload.kind).toBe('setChatKind')
+        if (payload.kind === 'setChatKind') expect(payload.collaborationMode).toBe(collaborationMode)
+      }
+    })
+
+    it('accepts only supported thread permission changes on ensemble chats', () => {
+      for (const threadPermissionPresetId of ['read_only', 'default', 'workspace_write']) {
+        const { payload } = decodeBridgeActionPayload(encode({
+          kind: 'setChatKind', workspaceId: 'ws-1', threadId: 't-1',
+          targetKind: 'ensemble', threadPermissionPresetId
+        }))
+        expect(payload.kind).toBe('setChatKind')
+        if (payload.kind === 'setChatKind') expect(payload.threadPermissionPresetId).toBe(threadPermissionPresetId)
+      }
+      for (const [targetKind, threadPermissionPresetId] of [
+        ['ensemble', 'full_access'], ['ensemble', 'plan'], ['single', 'default']
+      ]) {
+        expect(decodeBridgeActionPayload(encode({
+          kind: 'setChatKind', workspaceId: 'ws-1', threadId: 't-1',
+          targetKind, threadPermissionPresetId
+        })).payload.kind).toBe('unknown')
       }
     })
 

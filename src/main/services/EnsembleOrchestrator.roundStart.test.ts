@@ -71,6 +71,7 @@ function harness(
     spans?: EnsembleOrchestratorDeps['spans']
     persistChatBarrier?: EnsembleOrchestratorDeps['persistChatBarrier']
     onDispatch?: () => void
+    scheduleWakeupTimer?: EnsembleOrchestratorDeps['scheduleWakeupTimer']
   } = {}
 ): {
   orchestrator: EnsembleOrchestrator
@@ -92,6 +93,7 @@ function harness(
     getSettings: settings,
     ...(options.spans ? { spans: options.spans } : {}),
     ...(options.persistChatBarrier ? { persistChatBarrier: options.persistChatBarrier } : {}),
+    ...(options.scheduleWakeupTimer ? { scheduleWakeupTimer: options.scheduleWakeupTimer } : {}),
     dispatch: (payload, _event, observer) => {
       options.onDispatch?.()
       dispatched.push(payload)
@@ -136,6 +138,116 @@ function harness(
 }
 
 describe('EnsembleOrchestrator round_start spans', () => {
+  it('lets the Panel coordinator answer a discussion request without dispatching idle members', async () => {
+    const initial = chat('panel', [participant('peer', 'claude', 1), participant('lead', 'codex', 2)])
+    initial.ensemble!.bossmanParticipantId = 'lead'
+    initial.ensemble!.threadPermissionPresetId = 'read_only'
+    const h = harness([initial])
+    h.orchestrator.startRound({
+      chatId: 'panel',
+      prompt: 'Before making changes, explain the options.',
+      event: { sender: {} as Electron.WebContents }
+    })
+    await vi.waitFor(() => expect(h.dispatched).toHaveLength(1))
+    const runId = h.dispatched[0].appRunId!
+    expect(h.dispatched[0].provider).toBe('codex')
+    h.orchestrator.handleProviderOutput(
+      'codex',
+      { appRunId: runId, appChatId: 'panel' },
+      { type: 'content', text: 'Here are the options and their tradeoffs.' }
+    )
+    h.orchestrator.markRunExited(runId, 0)
+    h.settle(runId)
+    await vi.waitFor(() => expect(h.getChat('panel')?.ensemble?.activeRound?.status).toBe('completed'))
+    expect(h.dispatched).toHaveLength(1)
+  })
+
+  it('dispatches the Captain after a quota-blocked Panel coordinator', async () => {
+    const initial = chat('panel', [participant('lead', 'codex', 1), participant('captain', 'claude', 2)])
+    initial.ensemble!.bossmanParticipantId = 'lead'
+    initial.ensemble!.captainParticipantIds = ['captain']
+    initial.ensemble!.threadPermissionPresetId = 'read_only'
+    const h = harness([initial])
+    h.orchestrator.startRound({ chatId: 'panel', prompt: 'Check this plan.', event: { sender: {} as Electron.WebContents } })
+    await vi.waitFor(() => expect(h.dispatched).toHaveLength(1))
+    const runId = h.dispatched[0].appRunId!
+    h.orchestrator.handleProviderOutput('codex', { appRunId: runId, appChatId: 'panel' }, {
+      type: 'content', text: "You've hit your usage limit."
+    })
+    h.orchestrator.markRunExited(runId, 0)
+    h.settle(runId)
+    await vi.waitFor(() => expect(h.dispatched).toHaveLength(2))
+    expect(h.dispatched[1].provider).toBe('claude')
+    h.settle(h.dispatched[1].appRunId!)
+    await h.orchestrator.cancelRound('panel', 'cleanup')
+  })
+
+  it('reports a quota-blocked review once and leaves the durable gate pending', async () => {
+    const initial = chat('panel', [participant('lead', 'codex', 1), participant('reviewer', 'claude', 2)])
+    initial.ensemble!.bossmanParticipantId = 'lead'
+    initial.ensemble!.threadPermissionPresetId = 'read_only'
+    const h = harness([initial])
+    const settleAnswer = async (index: number, text: string) => {
+      await vi.waitFor(() => expect(h.dispatched).toHaveLength(index + 1))
+      const { provider, appRunId: runId } = h.dispatched[index]!
+      h.orchestrator.handleProviderOutput(provider, { appRunId: runId, appChatId: 'panel' }, { type: 'content', text })
+      h.orchestrator.markRunExited(runId!, 0)
+      h.settle(runId!)
+    }
+    h.orchestrator.startRound({ chatId: 'panel', prompt: 'Implement and have the named reviewer check the fix.', event: { sender: {} as Electron.WebContents } })
+    await vi.waitFor(() => expect(h.dispatched).toHaveLength(1))
+    expect(await h.orchestrator.bossmanControlForRun(h.dispatched[0]!.appRunId, {
+      action: 'set_review_gate', targetParticipantId: 'reviewer', scope: 'Export fix', gateId: 'review-fix'
+    })).toMatchObject({ ok: true })
+    await settleAnswer(0, 'Implemented the fix.')
+    expect(h.dispatched[0]!.approvalMode).toBe('plan')
+    await settleAnswer(1, 'Claude usage limit reached')
+    await settleAnswer(2, 'Implementation finished. The required reviewer cannot run yet.')
+    await vi.waitFor(() => expect(h.getChat('panel')?.ensemble?.activeRound?.status).toBe('failed'))
+    const closed = h.getChat('panel')!
+    expect(closed.ensemble?.bossmanControlState?.reviewGates?.[0]).toMatchObject({ id: 'review-fix', status: 'required' })
+    expect(closed.messages.filter((message) => message.content.includes('Panel blocked. Pending work: Review: Export fix'))).toHaveLength(1)
+  })
+
+  it('parks a required review with a known quota reset and resumes only that reviewer', async () => {
+    const initial = chat('panel', [participant('lead', 'claude', 1), participant('reviewer', 'codex', 2)])
+    initial.ensemble!.bossmanParticipantId = 'lead'
+    initial.ensemble!.threadPermissionPresetId = 'workspace_write'
+    const scheduleWakeupTimer = vi.fn<NonNullable<EnsembleOrchestratorDeps['scheduleWakeupTimer']>>()
+    const h = harness([initial], { scheduleWakeupTimer })
+    const answer = async (index: number, text: string) => {
+      await vi.waitFor(() => expect(h.dispatched).toHaveLength(index + 1))
+      const { provider, appRunId: runId } = h.dispatched[index]!
+      h.orchestrator.handleProviderOutput(provider, { appRunId: runId, appChatId: 'panel' }, { type: 'content', text })
+      h.orchestrator.markRunExited(runId!, 0)
+      h.settle(runId!)
+    }
+    h.orchestrator.startRound({ chatId: 'panel', prompt: 'Verify the export fix.', event: { sender: {} as Electron.WebContents } })
+    await vi.waitFor(() => expect(h.dispatched).toHaveLength(1))
+    expect(await h.orchestrator.bossmanControlForRun(h.dispatched[0]!.appRunId, {
+      action: 'set_review_gate', targetParticipantId: 'reviewer', scope: 'Export fix', gateId: 'review-fix'
+    })).toMatchObject({ ok: true })
+    await answer(0, 'The implementation is ready.')
+    await answer(1, "You've hit your usage limit. Please try again in 120s.")
+    await answer(2, 'Required review is waiting for quota.')
+    await vi.waitFor(() => expect(scheduleWakeupTimer).toHaveBeenCalledTimes(1))
+    expect(h.dispatched).toHaveLength(3)
+    const [wakeup] = scheduleWakeupTimer.mock.calls[0]!
+    expect(wakeup).toMatchObject({ participantId: 'reviewer', panelReviewRetry: true })
+    expect(h.orchestrator.handleWakeupFired(wakeup.wakeupId)).toBe(true)
+    await vi.waitFor(() => expect(h.dispatched).toHaveLength(4))
+    const retry = h.dispatched[3]!
+    expect(retry.provider).toBe('codex')
+    expect(retry.approvalMode).toBe('plan')
+    expect(await h.orchestrator.bossmanControlForRun(retry.appRunId, {
+      action: 'submit_review_verdict', gateId: 'review-fix', verdict: 'passed'
+    })).toMatchObject({ ok: true })
+    await answer(3, 'Independent review passed.')
+    await answer(4, 'Round summary: Fixed.\nDecisions: Ship.\nCorrections: None.\nOpen risks: None.\nNext action: None.')
+    await vi.waitFor(() => expect(h.getChat('panel')?.ensemble?.activeRound?.status).toBe('completed'))
+    expect(scheduleWakeupTimer).toHaveBeenCalledTimes(1)
+  })
+
   it('captures a pre-ledger terminal round before the next round replaces it', async () => {
     const initial = chat('ensemble-chat', [participant('codex', 'codex', 1)])
     initial.ensemble!.activeRound = {

@@ -1,4 +1,4 @@
-# How to: iOS Ensemble UI
+# How to: iOS Panel UI
 
 **Platform:** iOS
 
@@ -15,9 +15,9 @@ Open any Ensemble chat on the companion — the strip appears above the message 
 2. Tap **+** at the end of the strip to add a participant, or tap a chip to open the Roster page on it.
 3. On the Roster page, drag a row to change the speaking order, or swipe it to remove. Tap **Edit** to get the list's edit and delete controls.
 4. Tap a participant row to set its model, reasoning effort, permissions, role, and brief — and to enable or disable it. Mark one participant **Boss** here.
-5. In **Orchestration**, set **Fan-Out** to **Off** or **On**, and use the **Hops** stepper to set the handoff limit. It shows used out of the limit, and accepts 1 to 500.
-6. Use **Presets** at the top to save the current line-up or apply a saved one.
-7. Tap **Done** to close the Roster page.
+5. Use **Presets** at the top to save the current line-up or apply a saved one.
+6. Tap **Done** to close the Roster page. The former Fan-Out and Hops controls
+   are no longer offered; stored values remain compatible.
 
 ## Tips & related
 - **Edit** is the list's edit mode, not an on/off switch — enabling and disabling a participant lives in its editor.

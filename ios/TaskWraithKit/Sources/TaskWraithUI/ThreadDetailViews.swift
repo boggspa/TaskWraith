@@ -778,15 +778,20 @@ struct ThreadDetailView: View {
     }
     private var ensembleToggleTitle: String {
         if isRunning { return "Finish the current turn first to change chat mode." }
-        return card?.isEnsemble == true ? "Ensemble on" : "Ensemble off"
+        return collaborationMode.capitalized
+    }
+    private var collaborationMode: String {
+        guard card?.isEnsemble == true else { return "off" }
+        return ensembleState?.collaborationMode == "team" ? "team" : "panel"
     }
 
     private func handleComposerEnsembleToggle(
-        for card: RemoteTaskCard, enabled: Bool, composerProvider: String?, composerModel: String? = nil
+        for card: RemoteTaskCard, mode: String, composerProvider: String?, composerModel: String? = nil
     ) {
-        if enabled {
+        if mode != "off" {
             model.toggleChatKind(
-                card, enabled: true, composerProvider: composerProvider, composerModel: composerModel)
+                card, enabled: true, composerProvider: composerProvider, composerModel: composerModel,
+                collaborationMode: mode)
             return
         }
         let providers = model.ensembleToSoloProviders(for: card)
@@ -2590,12 +2595,13 @@ struct ThreadDetailView: View {
                                 ensembleToggleVisible: showsComposerEnsembleToggle,
                                 ensembleToggleDisabled: isRunning,
                                 ensembleToggleTitle: ensembleToggleTitle,
+                                collaborationMode: collaborationMode,
                                 activeGoal: card.activeGoal,
                                 planLanes: card.todoLanes ?? [],
                                 blackboardEntries: snapshot?.blackboardEntries ?? [],
-                                onEnsembleToggle: { enabled in
+                                onEnsembleToggle: { mode in
                                     handleComposerEnsembleToggle(
-                                        for: card, enabled: enabled,
+                                        for: card, mode: mode,
                                         composerProvider: card.provider)
                                 },
                                 onGoalUpdate: { op, objective, reason in
@@ -2811,9 +2817,10 @@ struct ThreadDetailView: View {
                                         ensembleToggleVisible: showsComposerEnsembleToggle,
                                         ensembleToggleDisabled: isRunning,
                                         ensembleToggleTitle: ensembleToggleTitle,
-                                        onEnsembleToggle: { enabled in
+                                        collaborationMode: collaborationMode,
+                                        onEnsembleToggle: { mode in
                                             handleComposerEnsembleToggle(
-                                                for: card, enabled: enabled,
+                                                for: card, mode: mode,
                                                 composerProvider: card.provider)
                                         },
                                         activeGoal: card.activeGoal,
@@ -3257,7 +3264,7 @@ struct ThreadDetailView: View {
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("Open Roster")
-                    .accessibilityHint("Opens the ensemble participant roster.")
+                    .accessibilityHint("Opens the Panel participant roster.")
                     // Anchored HERE, on the button, not on the outer view.
                     // A popover attached further up the chain anchors to that
                     // container's bounds — it rendered mid-screen over the
@@ -3393,7 +3400,7 @@ struct ThreadDetailView: View {
                 ensembleSoloProviderChoices = []
             }
         } message: {
-            Text("Ensemble will turn off and this chat will continue as a solo thread.")
+            Text("Panel will turn off and this chat will continue as a solo thread.")
         }
 
     }
@@ -3451,15 +3458,20 @@ struct ThreadEmptyWelcomeCanvas: View {
     private var welcomeIsRunning: Bool { card.status == "running" }
     private var ensembleToggleTitle: String {
         if welcomeIsRunning { return "Finish the current turn first to change chat mode." }
-        return card.isEnsemble ? "Ensemble on" : "Ensemble off"
+        return collaborationMode.capitalized
+    }
+    private var collaborationMode: String {
+        guard card.isEnsemble else { return "off" }
+        return model.ensembleStates[card.threadId ?? card.id]?.collaborationMode == "team" ? "team" : "panel"
     }
 
-    private func handleComposerEnsembleToggle(enabled: Bool) {
-        if enabled {
+    private func handleComposerEnsembleToggle(mode: String) {
+        if mode != "off" {
             model.toggleChatKind(
                 card, enabled: true,
                 composerProvider: currentDraftProvider,
-                composerModel: card.customModel ?? card.selectedModelType)
+                composerModel: card.customModel ?? card.selectedModelType,
+                collaborationMode: mode)
             return
         }
         let providers = model.ensembleToSoloProviders(for: card)
@@ -3512,7 +3524,7 @@ struct ThreadEmptyWelcomeCanvas: View {
                 ensembleSoloProviderChoices = []
             }
         } message: {
-            Text("Ensemble will turn off and this chat will continue as a solo thread.")
+            Text("Panel will turn off and this chat will continue as a solo thread.")
         }
     }
 
@@ -3575,7 +3587,7 @@ struct ThreadEmptyWelcomeCanvas: View {
             return .plain(workflow.name ?? "Workflow")
         }
         if card.isEnsemble {
-            return .scoped(prefix: "New ensemble for ", name: workspaceName)
+            return .scoped(prefix: "New Panel for ", name: workspaceName)
         }
         if isGlobal {
             // The WHOLE greeting glows (provider accent): "<greeting>, What's on
@@ -3657,6 +3669,7 @@ struct ThreadEmptyWelcomeCanvas: View {
                 ensembleToggleVisible: showsComposerEnsembleToggle,
                 ensembleToggleDisabled: welcomeIsRunning,
                 ensembleToggleTitle: ensembleToggleTitle,
+                collaborationMode: collaborationMode,
                 onEnsembleToggle: handleComposerEnsembleToggle,
                 activeGoal: card.activeGoal,
                 onGoalUpdate: { op, objective, reason in
@@ -6943,7 +6956,7 @@ struct ThinkingRow: View {
                 hidden: false)
             VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 6) {
-                    Text(statusLabel != nil ? "Ensemble" : (agentIdentity?.name ?? headerLabel))
+                    Text(statusLabel != nil ? "Panel" : (agentIdentity?.name ?? headerLabel))
                     .font(.caption2.weight(.semibold))
                     .lineLimit(1)
                     .foregroundStyle(accent)

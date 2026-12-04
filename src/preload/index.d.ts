@@ -1568,6 +1568,7 @@ declare global {
         scope: {
           chatId: string
           provider: ProviderId
+          confirmedRoster?: { id: string; provider: ProviderId; runtimeProfileId?: string }[]
           workspacePath?: string | null
           ensembleParticipantId?: string | null
           ensembleLaneId?: string | null
@@ -2725,6 +2726,7 @@ declare global {
       setChatKind: (args: {
         chatId: string
         targetKind: ChatKind
+        collaborationMode?: 'panel' | 'team'
         seedParticipant?: EnsembleParticipant
         canonicalProvider?: ProviderId
         canonicalProviderMetadata?: Record<string, unknown>

@@ -1310,6 +1310,10 @@ public struct RemoteEnsembleState: Codable, Sendable, Equatable {
         public var id: String { participantId }
     }
     public let threadId: String?
+    /// Team is explicit; an absent value is the legacy Panel mode.
+    public let collaborationMode: String?
+    /// Absent on older hosts and legacy mixed-tier Panels.
+    public let threadPermissionPresetId: String?
     public let taskId: String?
     public let roundId: String?
     public let status: String?
@@ -3005,6 +3009,8 @@ public enum BridgeAction {
     /// In-place mid-thread ensemble toggle — mirrors desktop `setChatKind` IPC.
     public static func setChatKind(
         workspaceId: String, threadId: String, targetKind: String,
+        collaborationMode: String? = nil,
+        threadPermissionPresetId: String? = nil,
         seedParticipant: [String: Any]? = nil,
         canonicalProvider: String? = nil,
         canonicalProviderMetadata: [String: Any]? = nil,
@@ -3015,6 +3021,8 @@ public enum BridgeAction {
             "workspaceId": workspaceId, "threadId": threadId,
             "targetKind": targetKind,
         ]
+        if let collaborationMode { payload["collaborationMode"] = collaborationMode }
+        if let threadPermissionPresetId { payload["threadPermissionPresetId"] = threadPermissionPresetId }
         if let seedParticipant { payload["seedParticipant"] = seedParticipant }
         if let canonicalProvider { payload["canonicalProvider"] = canonicalProvider }
         if let canonicalProviderMetadata {

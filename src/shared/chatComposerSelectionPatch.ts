@@ -94,6 +94,7 @@ function isValidMetadataValue(
   if (BOOLEAN_KEYS.has(key)) return typeof value === 'boolean'
   if (typeof value !== 'string' || value.length > MAX_METADATA_STRING_LENGTH) return false
   if (key === 'permissionPresetId') return PERMISSION_PRESETS.has(value)
+  if (key === 'threadPermissionPresetId') return value !== 'plan' && PERMISSION_PRESETS.has(value)
   if (key === 'approvalMode') return APPROVAL_MODES.has(value)
   if (key === 'workflowMode') return WORKFLOW_MODES.has(value as ChatWorkflowMode)
   return true

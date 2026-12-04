@@ -1423,6 +1423,7 @@ const api = {
     scope: {
       chatId: string
       provider: ProviderId
+      confirmedRoster?: { id: string; provider: ProviderId; runtimeProfileId?: string }[]
       workspacePath?: string | null
       ensembleParticipantId?: string | null
       ensembleLaneId?: string | null
@@ -2574,6 +2575,7 @@ const api = {
   setChatKind: (args: {
     chatId: string
     targetKind: 'single' | 'ensemble'
+    collaborationMode?: 'panel' | 'team'
     seedParticipant?: unknown
     canonicalProvider?: string
     canonicalProviderMetadata?: Record<string, unknown>

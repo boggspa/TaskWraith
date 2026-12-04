@@ -194,10 +194,10 @@ export const SETTINGS_TABS: SettingsTabDefinition[] = [
   },
   {
     id: 'roster',
-    label: 'Ensemble roster',
+    label: 'Panel roster',
     group: 'ai-providers',
     description:
-      'Saved Ensemble participant presets, roles, provider chains, and orchestration defaults.',
+      'Saved Panel participant presets, roles, provider chains, and orchestration defaults.',
     aliases: ['roster', 'ensemble', 'participants', 'roles', 'multi-provider', 'panel'],
     scope: 'provider'
   },
@@ -206,7 +206,7 @@ export const SETTINGS_TABS: SettingsTabDefinition[] = [
     label: 'Agent pool',
     group: 'ai-providers',
     description:
-      'Reusable Agents — provider, model, role, icon and hue — you can add to any Ensemble preset.',
+      'Reusable Agents — provider, model, role, icon and hue — you can add to any Panel preset.',
     aliases: ['agent pool', 'agents', 'pool', 'reusable agents', 'icon', 'hue', 'nickname'],
     scope: 'provider'
   },

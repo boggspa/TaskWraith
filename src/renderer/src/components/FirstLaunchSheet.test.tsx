@@ -217,7 +217,7 @@ describe('FirstLaunchSheet', () => {
     expect(html).toContain('5. Choose your starting look')
     expect(html).toContain('6. You stay in control')
     expect(html).toContain('7. Track your usage')
-    expect(html).toContain('8. Try Ensemble chats')
+    expect(html).toContain('8. Try Panel chats')
     expect(html).toContain('9. Power-user shortcuts')
     expect(html).toContain('Ask')
     expect(html).toContain('Full WS Access')
@@ -227,7 +227,7 @@ describe('FirstLaunchSheet', () => {
     expect(html).toContain('Delegate a focused worker')
     expect(html).toContain('live token + projected-cost tally')
     expect(html).toContain('BG seats skip ordinary rotation')
-    expect(html).toContain('return control instead of burning hops')
+    expect(html).toContain('Off sends to one model')
     expect(html).toContain('choose individual saved panels')
     expect(html).toContain('namespaced workspace tools')
     expect(html).toContain('repository-local hooks, filters')
@@ -297,7 +297,7 @@ describe('FirstLaunchSheet', () => {
         claudeAuthStatus={null}
         kimiAuthStatus={null}      />
     )
-    expect(html).toContain('Toggle Ensemble on an idle top-level chat')
+    expect(html).toContain('Choose Panel on an idle top-level chat')
     expect(html).toContain('data-provider="codex"')
     expect(html).toContain('data-provider="claude"')
     expect(html).toContain('data-provider="kimi"')
@@ -307,8 +307,8 @@ describe('FirstLaunchSheet', () => {
     expect(html).toContain('<em>Grok</em>')
     expect(html).toContain('<em>Ollama</em>')
     expect(html).not.toContain('<em>Gemini</em>')
-    expect(html).toContain('Toggle Ensemble while the thread is idle')
-    expect(html).toContain('Fan-Out, Isolate and Turns in the composer')
+    expect(html).toContain('Toggle Panel while the thread is idle')
+    expect(html).toContain('Choose Off, Panel, or Team in the composer')
     expect(html).toContain('detached read-only work')
   })
 

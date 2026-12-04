@@ -388,7 +388,7 @@ struct TWSeatRosterStack: View {
                     .font(.system(size: 10, weight: .semibold))
                     .foregroundStyle(TWTheme.textMuted)
                     .accessibilityHidden(true)
-                Text(roster.label ?? "Ensemble roster applied")
+                Text(roster.label ?? "Panel roster applied")
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(TWTheme.textSecondary)
                     .lineLimit(2)
@@ -411,7 +411,7 @@ struct TWSeatRosterStack: View {
     }
 
     private var rosterSpokenLabel: String {
-        let head = roster.label ?? "Ensemble roster applied"
+        let head = roster.label ?? "Panel roster applied"
         let spokenSeats = seats.map { twSeatStripSpokenLabel($0.side) }
         return ([head] + spokenSeats).joined(separator: ". ")
     }

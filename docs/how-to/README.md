@@ -16,7 +16,7 @@ Some pages are still waiting on a fresh screenshot; a `screenshot-pending` comme
 5. [Composer](composer/)
 
 ### Orchestration and permissions (6–8)
-6. [Ensemble Mode](ensemble-mode/)
+6. [Panels and Teams](ensemble-mode/)
 7. [Workflows & Workspace Boards](workflows-and-boards/)
 8. [Approvals & Permissions](approvals-and-permissions/)
 

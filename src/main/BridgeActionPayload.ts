@@ -927,6 +927,8 @@ export interface BridgeSetChatKindAction extends BridgeActionMetadata {
   workspaceId: string
   threadId: string
   targetKind: 'single' | 'ensemble'
+  collaborationMode?: 'panel' | 'team'
+  threadPermissionPresetId?: 'read_only' | 'default' | 'workspace_write'
   /** Solo→Ensemble: single seed participant (required unless roster restore applies). */
   seedParticipant?: BridgeSetChatKindSeedParticipant
   /** Ensemble→Solo: canonical provider chosen by the user. */
@@ -2755,6 +2757,9 @@ function isSetChatKind(v: Record<string, unknown>): boolean {
   ) {
     return false
   }
+  if (v.collaborationMode !== undefined && v.collaborationMode !== 'panel' && v.collaborationMode !== 'team') return false
+  if (v.threadPermissionPresetId !== undefined &&
+      (targetKind !== 'ensemble' || !['read_only', 'default', 'workspace_write'].includes(v.threadPermissionPresetId as string))) return false
   if (v.seedParticipant !== undefined && !isSetChatKindSeedParticipant(v.seedParticipant)) {
     return false
   }

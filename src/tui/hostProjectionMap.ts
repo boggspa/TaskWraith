@@ -265,7 +265,7 @@ function mapEnsemble(
     .map((participant) => mapParticipant(participant, snapshot.providers, activeId, nextId))
 
   return {
-    preset: 'Ensemble',
+    preset: 'Panel',
     mode: routing?.mode ?? 'continuous',
     fanout: routing?.fanout ?? 'off',
     continuationHops: routing?.continuationHops ?? 0,

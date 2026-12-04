@@ -79,7 +79,7 @@ export function FirstRunEnsembleTaskCard({
         </button>
         <span className="first-run-ensemble-task-hint" role="status" aria-live="polite">
           {copyState === 'copied'
-            ? 'Create an Ensemble chat, paste the task, and send it when you are ready.'
+            ? 'Create a Panel chat, paste the task, and send it when you are ready.'
             : copyState === 'failed'
               ? 'Clipboard access failed; open the sample above and copy it manually.'
               : 'Nothing runs or changes until you paste and send it yourself.'}

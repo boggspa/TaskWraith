@@ -1573,13 +1573,13 @@ describe('TaskWraith TUI renderer', () => {
       unavailable: 'seat control is unavailable on this Host'
     }).join('\n')
     expect(unavailable).toContain('seat control is unavailable on this Host')
-    expect(unavailable).toContain('does not advertise the ensemble capability')
+    expect(unavailable).toContain('does not advertise the Panel seat capability')
     expect(unavailable).not.toContain('failed')
 
     const solo = renderedSeatsLens(80, 24, { threadId: 'ens-thread' }, { chatKind: 'single' }).join(
       '\n'
     )
-    expect(solo).toContain('seats exist on ensemble threads')
+    expect(solo).toContain('seats exist on Panel threads')
     expect(solo).not.toContain('failed')
     expect(solo).not.toContain('rounds run in the desktop app')
   })

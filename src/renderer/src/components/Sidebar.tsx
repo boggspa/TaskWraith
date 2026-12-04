@@ -389,10 +389,10 @@ const SIDE_CHAT_SELECTED_PARTICIPANT_ROLE_METADATA_KEY = 'sideChatSelectedPartic
 
 const getSideChatChildKindLabel = (chat: ChatRecord): string => {
   if (chat.sideChatContext?.mode === 'fanOut') return 'Fan-out side chat'
-  if (chat.sideChatContext?.mode === 'ensembleClone') return 'Side ensemble'
+  if (chat.sideChatContext?.mode === 'ensembleClone') return 'Side Panel'
   if (chat.sideChatContext?.mode === 'guestParticipant') return 'Guest side chat'
   if (chat.sideChatContext?.mode === 'singleProvider') return 'Isolated side chat'
-  return chat.chatKind === 'ensemble' ? 'Side ensemble' : 'Isolated side chat'
+  return chat.chatKind === 'ensemble' ? 'Side Panel' : 'Isolated side chat'
 }
 
 const getSideChatChildParticipantLabel = (chat: ChatRecord): string => {
@@ -405,13 +405,13 @@ const getSideChatChildParticipantLabel = (chat: ChatRecord): string => {
 
 const getSideChatChildModeLabel = (chat: ChatRecord): string => {
   if (chat.sideChatContext?.mode === 'fanOut') return 'Parallel fan-out'
-  if (chat.sideChatContext?.mode === 'ensembleClone') return 'Ensemble clone'
+  if (chat.sideChatContext?.mode === 'ensembleClone') return 'Panel clone'
   if (chat.sideChatContext?.mode === 'guestParticipant') return 'Historical guest chat'
   if (chat.sideChatContext?.mode === 'singleProvider') {
     const participantLabel = getSideChatChildParticipantLabel(chat)
     return participantLabel ? `Participant: ${participantLabel}` : 'Isolated sidecar'
   }
-  return chat.chatKind === 'ensemble' ? 'Ensemble clone' : 'Isolated sidecar'
+  return chat.chatKind === 'ensemble' ? 'Panel clone' : 'Isolated sidecar'
 }
 
 const getSideChatChildContextLabel = (chat: ChatRecord): string => {
@@ -452,7 +452,7 @@ const getLinkedChildRouteLabel = (chat: ChatRecord, parentChat: ChatRecord | nul
   if (isSubThreadChat(chat)) return `${parentLabel} delegated to ${childLabel}`
   if (!isSideChatRecord(chat)) return ''
   if (chat.sideChatContext?.mode === 'fanOut') return `${parentLabel} parallel fan-out`
-  if (chat.sideChatContext?.mode === 'ensembleClone') return `${parentLabel} ensemble side branch`
+  if (chat.sideChatContext?.mode === 'ensembleClone') return `${parentLabel} Panel side branch`
   if (chat.sideChatContext?.mode === 'guestParticipant') {
     return `${parentLabel} historical guest transcript`
   }
@@ -5877,11 +5877,11 @@ export function Sidebar({
                   onClick={() => toggleSidebarSection('ensembles')}
                   aria-expanded={!isSectionCollapsed('ensembles')}
                   title={
-                    isSectionCollapsed('ensembles') ? 'Expand Ensembles' : 'Collapse Ensembles'
+                    isSectionCollapsed('ensembles') ? 'Expand Teams & Panels' : 'Collapse Teams & Panels'
                   }
                 >
                   <ChevronSymbolIcon isExpanded={!isSectionCollapsed('ensembles')} />
-                  <h4 className="sidebar-section-title">Ensembles</h4>
+                  <h4 className="sidebar-section-title">Teams &amp; Panels</h4>
                   {visibleEnsembleChats.length > 0 && (
                     <span className="sidebar-section-count">{visibleEnsembleChats.length}</span>
                   )}
@@ -5902,8 +5902,8 @@ export function Sidebar({
                   type="button"
                   className="sidebar-section-header-action sidebar-ensemble-create"
                   onClick={handleNewEnsemble}
-                  title="New Ensemble"
-                  aria-label="New Ensemble"
+                  title="New Panel"
+                  aria-label="New Panel"
                 >
                   <PlusSymbolIcon />
                 </button>
@@ -5923,7 +5923,7 @@ export function Sidebar({
                       <EnsembleSymbolIcon />
                     </span>
                     <span className="sidebar-ensembles-empty-copy">
-                      No ensembles yet. Use the <strong>Ensembles +</strong> button to put two or
+                      No Panels yet. Use the <strong>Teams &amp; Panels +</strong> button to put two or
                       more providers in the same thread.
                     </span>
                   </div>
@@ -5949,8 +5949,8 @@ export function Sidebar({
                           ? `${getProviderName(activeParticipant.provider)} / ${activeRole}`
                           : getProviderName(activeParticipant.provider)
                         : chat.scope === 'global'
-                          ? 'General ensemble'
-                          : 'Workspace ensemble'
+                          ? 'General Panel'
+                          : 'Workspace Panel'
                       const subThreads = subThreadsByParentId.get(chat.appChatId) ?? []
                       const subThreadsExpanded = isSidebarSearchActive
                         ? true
@@ -5963,7 +5963,7 @@ export function Sidebar({
                       const ensembleRowA11y = buildSidebarChatRowA11y({
                         chatId: chat.appChatId,
                         title: chat.title,
-                        providerLabel: 'Ensemble',
+                        providerLabel: 'Panel',
                         selected: selectedChatId === chat.appChatId,
                         isRunning,
                         needsInput: ensembleNeedsInput,
@@ -6021,7 +6021,7 @@ export function Sidebar({
                             <span className="sidebar-chat-copy" title={chat.title}>
                               <span className="sidebar-chat-title-line">
                                 <span className="sidebar-provider-label provider-ensemble">
-                                  <span>Ensemble</span>
+                                  <span>Panel</span>
                                 </span>
                                 <SidebarChatTitleEditable
                                   chat={chat}
@@ -6061,7 +6061,7 @@ export function Sidebar({
                               <ChatAgeLabel timestamp={chat.updatedAt || chat.createdAt} />
                             )}
                             <SidebarOverflowMenu
-                              triggerLabel="Ensemble actions"
+                              triggerLabel="Panel actions"
                               items={buildChatMenuItems(chat, renameSurfaceId)}
                             />
                           </div>

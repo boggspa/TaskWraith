@@ -1607,7 +1607,7 @@ export function ProjectReferencesDockPanel({
         <p className="project-references-dock-context-note">
           {contextSelectionEnabled
             ? 'Open a chat in this Project to use references in a turn.'
-            : 'Reference context for Ensemble turns is not available in this version.'}
+            : 'Reference context for Panel turns is not available in this version.'}
         </p>
       )}
 

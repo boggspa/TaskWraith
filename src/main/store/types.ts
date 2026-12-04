@@ -1449,6 +1449,8 @@ export type EnsembleRoundSynthesisStatus = 'pending' | 'completed' | 'unresolved
 
 export interface EnsembleRoundState {
   roundId: string
+  /** Shared, round-scoped Team work; claims are owned by exact participant id. */
+  teamTasks?: import('../team/TeamTasks').TeamTask[]
   status: 'running' | 'completed' | 'cancelled' | 'failed'
   prompt: string
   startedAt: string
@@ -1613,6 +1615,7 @@ export interface EnsembleWakeupRecord {
   chatId: string
   roundId: string
   participantId: string
+  panelReviewRetry?: true
   provider: ProviderId
   role?: string
   /** Frozen participant stage at wakeup schedule time. `null` means explicitly
@@ -1824,6 +1827,9 @@ export type EnsembleBossmanAssignmentStatus =
 
 export interface EnsembleBossmanWorkAssignment {
   id: string
+  roundId?: string
+  /** Temporary role for this assignment. A user's configured stage takes precedence. */
+  stageRole?: EnsembleStageRole
   /** Root Goal this step advances. Legacy assignments omit it and are treated
    * as belonging to the currently active Goal until explicitly superseded. */
   goalId?: string
@@ -1864,6 +1870,7 @@ export type EnsembleBossmanReviewGateStatus = 'required' | 'passed' | 'failed' |
 
 export interface EnsembleBossmanReviewGate {
   id: string
+  roundId?: string
   reviewerParticipantId: string
   scope: string
   criteria?: string
@@ -1988,6 +1995,13 @@ export interface EnsembleBossmanStatusRequest {
 export interface EnsembleConfig {
   /** Absent on existing ordered Ensembles. Team seats start each request as peers. */
   collaborationMode?: 'team'
+  panelLeadership?: {
+    bossmanParticipantId?: string
+    captainParticipantIds?: string[]
+    synthesizerParticipantId?: string
+  }
+  /** Thread-level permission selection for the current Panel experience. */
+  threadPermissionPresetId?: PermissionPresetId
   enabled: boolean
   maxParticipants: number
   /**

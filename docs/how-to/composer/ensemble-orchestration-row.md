@@ -1,10 +1,13 @@
-# Ensemble Orchestration Row
+# Panel orchestration row
 
-Ensemble orchestration has transitioned to a continuous-only mode. The historical Turn/Continuous picker has been retired.
-You can manage the roster and fan-out behavior directly from the Ensemble Orchestration Row in the Composer.
+Choose **Off**, **Panel**, or **Team** in the composer. Off sends to one model.
+Panel sends first to a Boss/coordinator, who assigns work and dispatches peers
+as appropriate, including parallel work where available. Team starts enabled
+peers concurrently and they self-claim shared work. The roster controls remain
+available for configuring participants.
 
-- **Continuous Orchestration**: Ensembles run continuously. You no longer need to explicitly select Turn mode.
-- **Fan-Out**: Fan-out is a simple `Off` / `All` toggle. The previous character and turn budgeting controls have been retired.
-- **Synthesis Turn**: When two or more participants speak without convergence, a bounded, single-pass synthesis turn executes before round termination to prevent stalled loops.
+The old Fan-Out and Turns controls are no longer offered for new dispatches.
+Existing `ensemble` storage, tool and wire identifiers remain unchanged. Legacy
+mixed-tier Panels keep their existing runtime until a thread tier is chosen.
 
-_(This guide replaces the deprecated ensemble-mode-picker.md)_
+This existing guide path retains its historical name for compatibility.

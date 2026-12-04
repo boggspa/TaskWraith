@@ -1,4 +1,5 @@
 import { RendererChatPendingDrafts } from './lib/RendererChatPendingDrafts'
+import { collaborationPermissionPreset } from '../../shared/collaborationPermissions'
 import { RendererChatConflictNotice } from './components/RendererChatConflictNotice'
 import { ThreadCatalogueStatus } from './components/ThreadCatalogueStatus'
 import {
@@ -14553,6 +14554,14 @@ function App(): React.JSX.Element {
         : { ...baseRequest, appRunId: createAppRunId() }
       requestForClaimCleanup = request
       let runChat = request.chatRecord || currentChat
+      if (runChat?.chatKind === 'ensemble') {
+        await composerSelectionPatchQueueRef.current?.flush(runChat.appChatId)
+        const canonical = await window.api.getChat(runChat.appChatId)
+        if (!canonical || canonical.chatKind !== 'ensemble' ||
+            collaborationPermissionPreset(canonical) !== collaborationPermissionPreset(runChat)) {
+          throw new Error('The thread permissions changed before dispatch. Review the permission picker and send again.')
+        }
+      }
       if (runChat && needsDispatchHistoryHydration(runChat, request.workflowMode)) {
         const hydrated = await refreshSingleChat(runChat.appChatId)
         if (hydrated) {
@@ -15687,7 +15696,7 @@ function App(): React.JSX.Element {
               const providerModelMetadata = providerModelMetadataForAssistantDelta(updated)
               const lastRun = updated.runs?.[updated.runs.length - 1]
               const lastWorkflowMode = lastRun?.workflowMode || updated.workflowMode
-              const isPlanMode = lastRun?.approvalMode === 'plan' && lastWorkflowMode === 'plan'
+              const isPlanMode = lastWorkflowMode === 'plan'
               const parsedChoice = parsePlanModeChoice(event.content)
               // The complete event carries the FULL turn, so treat it as a
               // cumulative restatement: it may reach back across a trailing
@@ -15800,7 +15809,7 @@ function App(): React.JSX.Element {
                   }
                 })
               }
-              if (isVisibleRunChat()) {
+              {
                 // Plan mode surfaces ONE card per turn: a choice (question +
                 // options) takes precedence; otherwise a proposed plan (an
                 // explicit <proposed_plan> block in any mode, or a substantive
@@ -15813,15 +15822,17 @@ function App(): React.JSX.Element {
                   parsedChoice || updated.chatKind === 'ensemble'
                     ? null
                     : parseProposedPlan(event.content, isPlanMode)
-                setPendingPlanChoice(
-                  isPlanMode && parsedChoice
-                    ? {
-                        messageId: assistantMessageId,
-                        question: parsedChoice.question,
-                        options: parsedChoice.options
-                      }
-                    : null
-                )
+                if (isVisibleRunChat()) {
+                  setPendingPlanChoice(
+                    isPlanMode && parsedChoice
+                      ? {
+                          messageId: assistantMessageId,
+                          question: parsedChoice.question,
+                          options: parsedChoice.options
+                        }
+                      : null
+                  )
+                }
                 if (parsedPlan) {
                   // Persist the plan on its message so the card survives reload +
                   // the decision, and strip the raw <proposed_plan> block so it
@@ -15850,7 +15861,7 @@ function App(): React.JSX.Element {
                         }
                       : m
                   )
-                  if (planTargetId) {
+                  if (planTargetId && isVisibleRunChat()) {
                     setPendingProposedPlan({
                       messageId: planTargetId,
                       title: parsedPlan.title,
@@ -15859,7 +15870,7 @@ function App(): React.JSX.Element {
                         ?.metadata?.proposedPlan?.artifactPath
                     })
                   }
-                } else if (updated.chatKind === 'ensemble') {
+                } else if (updated.chatKind === 'ensemble' && isVisibleRunChat()) {
                   const pendingEnsembleProposedPlan = [...updated.messages]
                     .reverse()
                     .find((message) => {
@@ -16802,12 +16813,7 @@ function App(): React.JSX.Element {
      * because each dispatch is an independent decision.
      */
     dmTargetParticipantId?: string,
-    /**
-     * Plan-mode approval elevates the run off read-only: Approve re-dispatches
-     * with `approvalMode: 'default'` so ComposerService re-derives write
-     * permissions (the HMAC posture clamp re-signs). Undefined inherits the
-     * chat's composer selection.
-     */
+    /** Optional dispatch overrides; undefined inherits the chat selection. */
     approvalModeOverride?: string,
     workflowModeOverride?: ChatWorkflowMode,
     /**
@@ -16858,7 +16864,9 @@ function App(): React.JSX.Element {
         baseRequest.chatRecord?.chatKind === 'ensemble'
           ? (baseRequest.chatRecord.ensemble?.participants ?? [])
               .filter((participant) => participant.enabled)
-              .map((participant) => permissionPresetToApprovalMode(participant.permissionPresetId))
+              .map((participant) => permissionPresetToApprovalMode(
+                collaborationPermissionPreset(baseRequest.chatRecord!) || participant.permissionPresetId
+              ))
           : [baseRequest.approvalMode]
       const consentWorkspace = baseRequest.chatRecord
         ? getWorkspaceForChat(baseRequest.chatRecord)
@@ -18596,12 +18604,16 @@ function App(): React.JSX.Element {
   const handleToggleEnsembleForChat = async (
     targetChat: ChatRecord,
     enabled: boolean,
-    targetIsRunning: boolean
+    targetIsRunning: boolean,
+    collaborationMode?: 'panel' | 'team'
   ): Promise<void> => {
+    const changingCollaboration = enabled && targetChat.chatKind === 'ensemble' &&
+      collaborationMode !== undefined &&
+      (targetChat.ensemble?.collaborationMode || 'panel') !== collaborationMode
     const admission = admitChatKindSwitch({
       chatId: targetChat.appChatId,
       parentChatId: targetChat.parentChatId,
-      currentKind: targetChat.chatKind,
+      currentKind: changingCollaboration ? 'single' : targetChat.chatKind,
       enabled,
       ensembleModeEnabled: settings?.ensembleModeEnabled !== false,
       chatIsRunning: targetIsRunning
@@ -18647,6 +18659,7 @@ function App(): React.JSX.Element {
             window.api.setChatKind({
               chatId: baseChat.appChatId,
               targetKind: 'ensemble',
+              collaborationMode,
               seedParticipant: buildEnsembleSeedParticipantFromChat(baseChat)
             })
         )
@@ -18676,9 +18689,9 @@ function App(): React.JSX.Element {
       setChatKindMutationBusy(false)
     }
   }
-  const handleToggleWelcomeEnsemble = async (enabled: boolean) => {
+  const handleToggleWelcomeEnsemble = async (enabled: boolean, mode?: 'panel' | 'team') => {
     if (!currentChat) return
-    await handleToggleEnsembleForChat(currentChat, enabled, isCurrentChatRunning)
+    await handleToggleEnsembleForChat(currentChat, enabled, isCurrentChatRunning, mode)
   }
 
   const handleConfirmEnsembleToSolo = async (provider: ProviderId): Promise<void> => {
@@ -20596,7 +20609,7 @@ function App(): React.JSX.Element {
   }
 
   // Plan-mode proposed-plan decisions (the ProposedPlanCard action row).
-  // Approve leaves read-only and implements; Respond/Dismiss stay in plan mode.
+  // Plan decisions are persisted on the original message across reloads.
   // The decision is persisted on the plan's message so the card shows the
   // outcome (collapsed) and survives reload.
   const markProposedPlan = (
@@ -20622,31 +20635,9 @@ function App(): React.JSX.Element {
     const prompt = isEdited
       ? `The plan above is approved with edits — implement this version now:\n\n${trimmed}`
       : 'The plan above is approved — implement it now.'
-    // Approving LEAVES plan mode. Persist 'default' on the chat FIRST: the
-    // main-side posture cap is downgrade-only, so a sticky 'plan' pill would
-    // otherwise outrank the per-dispatch 'default' override and silently keep
-    // the implement run read-only. This makes the trusted posture 'default'.
-    rememberCurrentChatComposerSelection({
-      approvalMode: 'default',
-      workflowMode: 'normal',
-      permissionPresetId: 'default'
-    })
-    setApprovalMode('default')
+    rememberCurrentChatComposerSelection({ workflowMode: 'normal' })
     setCurrentChat((prev) => {
       if (!prev) return prev
-      const chatWithDefaultRoster =
-        prev.ensemble && prev.ensemble.participants.length
-          ? withSessionActivityLedger(prev, {
-              ...prev,
-              ensemble: {
-                ...prev.ensemble,
-                participants: prev.ensemble.participants.map((participant) => ({
-                  ...participant,
-                  permissionPresetId: 'default'
-                }))
-              }
-            })
-          : prev
       const nextMessage: ChatMessage = {
         id: createMessageId(),
         role: 'user',
@@ -20654,10 +20645,10 @@ function App(): React.JSX.Element {
         timestamp: new Date().toISOString()
       }
       const updated = {
-        ...chatWithDefaultRoster,
+        ...prev,
         workflowMode: 'normal' as const,
         messages: [
-          ...markProposedPlan(chatWithDefaultRoster.messages, messageId, 'approved'),
+          ...markProposedPlan(prev.messages, messageId, 'approved'),
           nextMessage
         ]
       }
@@ -20668,8 +20659,8 @@ function App(): React.JSX.Element {
       window.api.saveChat(updated)
       return updated
     })
-    // Elevate off plan/read-only so the implementation run can write files.
-    handleRun(undefined, prompt, undefined, 'default', 'normal')
+    // Approval changes workflow, not the selected permission tier.
+    handleRun(undefined, prompt, undefined, undefined, 'normal')
   }
 
   const handleProposedPlanDismiss = (messageId: string) => {
@@ -23308,7 +23299,6 @@ function App(): React.JSX.Element {
               : sideComposerSelectedModel === 'composer-2.5-fast'
             : false
   const sidePermissionOptions: PermissionOption[] = [
-    { value: 'plan', label: PLAN_LABEL },
     { value: 'read_only', label: READ_ONLY_RECON_LABEL },
     { value: 'default', label: 'Accept Edits' },
     {
@@ -31928,8 +31918,8 @@ function App(): React.JSX.Element {
           projectMultiviewPaneToHost(viewerPaneIndex, viewerChatId)
           await paneCtxHelpers.handleReviewDiffForChat(viewerChat, viewerProvider, viewerWorkspace)
         },
-        handleToggleWelcomeEnsemble: (enabled: boolean) =>
-          paneCtxHelpers.handleToggleEnsembleForChat(viewerChat, enabled, viewerIsRunning),
+        handleToggleWelcomeEnsemble: (enabled: boolean, mode?: 'panel' | 'team') =>
+          paneCtxHelpers.handleToggleEnsembleForChat(viewerChat, enabled, viewerIsRunning, mode),
         handleCollapseEnsembleToSolo: (
           survivingParticipant: EnsembleParticipant,
           chatWithSeatRemoved: ChatRecord | null

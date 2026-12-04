@@ -433,7 +433,7 @@ describe('Ensemble prompt composition', () => {
       roundId: 'round-1',
       chatContextTurns: 4
     })
-    expect(prompt).toContain('TaskWraith Ensemble Mode')
+    expect(prompt).toContain('TaskWraith Panel')
     expect(prompt).toContain('Codex / Worker')
     expect(prompt).toContain('Implement changes.')
     expect(prompt).toContain('[User]')
@@ -1820,12 +1820,8 @@ describe('Ensemble prompt composition', () => {
     // rename-stable handle `#p1` now sits between the role and the
     // position marker (Claude's id sorts first → `p1`).
     expect(prompt).toContain('Claude / Reviewer #p1 (you — first speaker)')
-    // Scoping rule present in the Rules section
-    expect(prompt).toContain('SPEAKING FIRST in a multi-participant round')
-    expect(prompt).toContain('Do not complete the whole task on the opening turn')
-    expect(prompt).toContain('route peer-owned work with a unique @Role/@Model mention')
-    expect(prompt).toContain('listed ensemble_yield(target)')
-    expect(prompt).toContain('A normal coding request is not enough by itself')
+    expect(prompt).toContain('Dispatch available members for useful independent work immediately.')
+    expect(prompt).toContain('Answer small requests directly.')
   })
 
   it('does NOT emit the first-speaker rule for non-first speakers', () => {
@@ -1986,7 +1982,7 @@ describe('Ensemble prompt composition', () => {
     expect(prompt).not.toContain('SPEAKING LAST')
     expect(prompt).not.toContain('last speaker')
     expect(prompt).toContain('Gemini / Researcher #p3 (you — position 3 of 3)')
-    expect(prompt).toContain('Round policy: Continuous.')
+    expect(prompt).toContain('The user prompt defines the job.')
     expect(prompt).not.toContain('Turn-bound round:')
     expect(prompt).toContain('Plain `@user`, `@human`, and `@you` mentions address the human')
   })
@@ -2032,73 +2028,17 @@ describe('Ensemble prompt composition', () => {
     expect(prompt).toContain('Gemini / Researcher #p3 (you — position 3 of 3)')
   })
 
-  it('emits the hops-near-cap rule when continuous round is near its limit', () => {
-    const continuousEnsemble: EnsembleConfig = {
-      ...ensemble,
-      orchestrationMode: 'continuous',
-      maxContinuationHops: 4,
-      activeRound: {
-        id: 'round-1',
-        startedAt: new Date().toISOString(),
-        participantStatuses: {},
-        continuationHops: 4 // exhausted → 0 remaining
-      } as any
-    }
+  it('keeps internal hop counts out of the Panel task instructions', () => {
+    const config: EnsembleConfig = { ...ensemble, maxContinuationHops: 4 }
     const prompt = buildEnsembleParticipantPrompt({
       chat: chat(),
-      config: continuousEnsemble,
-      participant: continuousEnsemble.participants[1],
-      currentPrompt: 'Mid-conversation handoff.',
-      roundId: 'round-1'
-    })
-    expect(prompt).toContain('Continuation-hop budget is nearly exhausted')
-    expect(prompt).toContain('0 extra handoffs remain')
-  })
-
-  it('emits the hops-near-cap rule with singular wording when exactly one hop remains', () => {
-    const continuousEnsemble: EnsembleConfig = {
-      ...ensemble,
-      orchestrationMode: 'continuous',
-      maxContinuationHops: 5,
-      activeRound: {
-        id: 'round-1',
-        startedAt: new Date().toISOString(),
-        participantStatuses: {},
-        continuationHops: 4 // 1 remaining
-      } as any
-    }
-    const prompt = buildEnsembleParticipantPrompt({
-      chat: chat(),
-      config: continuousEnsemble,
-      participant: continuousEnsemble.participants[0],
-      currentPrompt: 'Last-but-one in continuous mode.',
-      roundId: 'round-1'
-    })
-    expect(prompt).toContain('1 extra handoff remain')
-    // Sanity: not plural
-    expect(prompt).not.toContain('1 extra handoffs')
-  })
-
-  it('does NOT emit the hops-near-cap rule when budget has comfortable room', () => {
-    const continuousEnsemble: EnsembleConfig = {
-      ...ensemble,
-      orchestrationMode: 'continuous',
-      maxContinuationHops: 6,
-      activeRound: {
-        id: 'round-1',
-        startedAt: new Date().toISOString(),
-        participantStatuses: {},
-        continuationHops: 0 // 6 remaining, plenty
-      } as any
-    }
-    const prompt = buildEnsembleParticipantPrompt({
-      chat: chat(),
-      config: continuousEnsemble,
-      participant: continuousEnsemble.participants[0],
-      currentPrompt: 'Fresh continuous round.',
+      config,
+      participant: config.participants[1],
+      currentPrompt: 'Complete your review.',
       roundId: 'round-1'
     })
     expect(prompt).not.toContain('Continuation-hop budget is nearly exhausted')
+    expect(prompt).toContain('A separate Goal is optional.')
   })
 
   it('gives a later-pass authority an advisory keep/skip routing checkpoint', () => {
@@ -3051,7 +2991,7 @@ describe('advisory seat soft boundary', () => {
       slimTurn: true
     })
 
-    expect(prompt).toContain('TaskWraith Ensemble Mode — resumed turn')
+    expect(prompt).toContain('TaskWraith Panel — resumed turn')
     expect(prompt).toContain('Advisory turn boundary (Scout/Recon')
     expect(prompt).toContain('Fallback takeover is AVAILABLE')
   })
@@ -3846,9 +3786,9 @@ describe('Same-provider duplicate panels carry model labels (1.0.7)', () => {
  * Spike 5 — prompt-shell stamp + slim resumed-turn prompt shape.
  */
 describe('computeEnsemblePromptShellStamp', () => {
-  it('uses the worker-allocation prompt-shell generation', () => {
-    expect(ENSEMBLE_PROMPT_SHELL_VERSION).toBe('ensemble-shell-v8')
-    expect(computeEnsemblePromptShellStamp(ensemble)).toMatch(/^ensemble-shell-v8:/)
+  it('re-briefs existing seats with the Panel coordination policy', () => {
+    expect(ENSEMBLE_PROMPT_SHELL_VERSION).toBe('ensemble-shell-v9')
+    expect(computeEnsemblePromptShellStamp(ensemble)).toMatch(/^ensemble-shell-v9:/)
   })
 
   it('is stable, order-independent, and sensitive to shell-relevant changes', () => {
@@ -4116,7 +4056,7 @@ describe('slim resumed-turn prompt shape', () => {
       slimTurn: true
     })
     const prompt = projection.prompt
-    expect(prompt).toContain('TaskWraith Ensemble Mode — resumed turn')
+    expect(prompt).toContain('TaskWraith Panel — resumed turn')
     expect(prompt).toContain('New since your previous turn')
     expect(prompt).toContain('NEW-PEER-WORK')
     // The seat's own earlier turn is NOT re-sent — its session has it.
@@ -5119,7 +5059,7 @@ describe('effective lane posture', () => {
       }
     })
 
-    expect(prompt).toContain('TaskWraith Ensemble Mode — resumed turn')
+    expect(prompt).toContain('TaskWraith Panel — resumed turn')
     expect(prompt).toContain(LANE_INTENT_BOUNDARY_TIER_PRESERVED)
     expect(prompt.indexOf(LANE_INTENT_BOUNDARY_TIER_PRESERVED)).toBeLessThan(
       prompt.indexOf('LANE_ASSIGNMENT_MARKER')
@@ -5292,7 +5232,7 @@ describe('effective lane posture', () => {
       })
 
     const clamped = build(readClamped)
-    expect(clamped).toContain('TaskWraith Ensemble Mode — resumed turn')
+    expect(clamped).toContain('TaskWraith Panel — resumed turn')
     expect(clamped).not.toContain('Boss/Captain write allocation:')
     expect(clamped).toContain(LANE_INTENT_BOUNDARY_READ_CLAMPED)
 

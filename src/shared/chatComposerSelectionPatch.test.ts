@@ -8,6 +8,7 @@ import {
   shouldDeferProviderScopedComposerSelection
 } from './chatComposerSelectionPatch'
 import { readPendingProviderChange } from './providerChangeQueue'
+import { collaborationPermissionPreset } from './collaborationPermissions'
 
 function chat(overrides: Partial<ChatRecord> = {}): ChatRecord {
   return {
@@ -25,6 +26,23 @@ function chat(overrides: Partial<ChatRecord> = {}): ChatRecord {
 }
 
 describe('chat composer selection patch', () => {
+  it('applies one explicit thread tier and ignores it while the chat is solo', () => {
+    const source = chat({
+      chatKind: 'ensemble',
+      ensemble: { enabled: true, maxParticipants: 2, participants: [] }
+    })
+    expect(collaborationPermissionPreset(source)).toBeUndefined()
+    const request = parseChatComposerSelectionPatchRequest({
+      chatId: source.appChatId,
+      provider: 'claude',
+      patch: { threadPermissionPresetId: 'read_only' }
+    })!
+    const updated = applyChatComposerSelectionPatch(source, request)
+    expect(collaborationPermissionPreset(updated)).toBe('read_only')
+    expect(collaborationPermissionPreset({ ...updated, ensemble: undefined })).toBeUndefined()
+    expect(sanitizeChatComposerSelectionPatch({ threadPermissionPresetId: 'plan' })).toBeNull()
+  })
+
   it('accepts only bounded allowlisted primitive metadata', () => {
     expect(
       sanitizeChatComposerSelectionPatch({

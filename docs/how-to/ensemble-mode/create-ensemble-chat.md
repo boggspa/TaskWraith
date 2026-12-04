@@ -1,26 +1,29 @@
-# How to: Create an Ensemble Chat
+# How to: Create a Panel Chat
 
 **Platform:** Electron
 
 ## What it is
-An Ensemble chat is a single thread where multiple provider agents
-take part in the same conversation and respond in turn, instead of you running
-separate single-provider chats. Every seat
+A Panel chat is a single thread where multiple provider agents take part in
+the same conversation. A Boss/coordinator assigns work and dispatches peers as
+appropriate. Every seat
 still passes its runtime checks before it can speak. Cursor participates like any other admitted seat and
 can use `ensemble_yield` when its TaskWraith tool gateway is active.
 
 ## Where to find it
-Open a new draft and turn on the **Ensemble** button in the composer's bottom row before your first send, click the **+** button in the sidebar's **Ensembles** section header, or use the same **Ensemble** button in an existing top-level idle chat to convert that thread in place.
+Open a new draft and choose **Panel** in the composer before your first send,
+click the **+** button in the sidebar's **Teams & Panels** section, or switch an
+eligible idle top-level chat in place. **Team** instead starts enabled peers
+concurrently to self-claim shared work; **Off** sends to one model.
 
 ![New Ensemble draft with its roster controls, participant chips, and Ensemble composer active](../images/ensemble-mode__create-ensemble-chat.png)
 
 ## How to use it
-1. Create a new draft, then open the **Ensemble** button in the composer's bottom row and choose **On** before your first send (or click the **+** on the **Ensembles** section header). The draft switches to Ensemble — there's no setup modal.
-2. To convert an existing normal chat, wait until the thread is idle, then use the same **Ensemble** button. The chat flips in place on the same thread and keeps its history.
+1. Create a new draft and choose **Panel** in the composer, or use **+** in **Teams & Panels**.
+2. To convert an existing normal chat, wait until the thread is idle, then choose **Panel**. The chat keeps its history.
 3. The draft or converted chat opens with a default panel of participants already enabled, shown as a chip strip above the composer. Brand-new ensembles start with a compact panel of up to four providers: the active provider starts as Boss, followed by Captain, Specialist, and an independent Outsider when enough seats are available. A barely configured install falls back to the same four-seat recommended panel, and you can still add seats up to the participant ceiling. Converting an existing single-provider thread seeds exactly one participant from that thread.
 4. Click a chip to select that participant; the composer's model and permissions pickers below now read and write that participant's settings. Double-click a chip to open its seat-role picker, where you can toggle **Enabled** and set the seat's authority and stage.
-5. Drag a chip to reorder the speaking sequence, then type your prompt and send — each enabled participant responds in turn according to that order.
-6. To collapse an ensemble back to a single-provider chat, use the **Ensemble** button again while the thread is idle and choose the canonical provider for the solo thread.
+5. Arrange the roster, type your prompt and send. The coordinator assigns and dispatches work to peers as appropriate.
+6. To return to a single-provider chat, choose **Off** while the thread is idle and select its provider.
 
 ## Tips & related
 - [Participant Chip Strip](participant-chip-strip.md) — full detail on selecting, reordering, and editing participants.

@@ -92,10 +92,9 @@ describe('Claude composer shell glyphs', () => {
 
     // The real label set, single source of truth for solo + ensemble pickers.
     const realLabels = composerPermissionOptions().map((option) => option.label)
-    expect(realLabels).toEqual(['Plan', 'Ask', 'Accept Edits', 'Full WS Access', 'Full Access'])
+    expect(realLabels).toEqual(['Read Only', 'Accept Edits', 'Full WS Access', 'Full Access'])
     expect(realLabels.map(toClaudeSentenceCase)).toEqual([
-      'Plan',
-      'Ask',
+      'Read only',
       'Accept edits',
       'Full WS access',
       'Full access'

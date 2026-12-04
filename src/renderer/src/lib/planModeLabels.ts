@@ -1,4 +1,4 @@
-export const READ_ONLY_RECON_LABEL = 'Ask'
+export const READ_ONLY_RECON_LABEL = 'Read Only'
 export const PLAN_LABEL = 'Plan'
 export const DEFAULT_APPROVAL_LABEL = 'Accept Edits'
 export const WORKSPACE_WRITE_LABEL = 'Full WS Access'
@@ -17,7 +17,6 @@ export const TRUSTED_SESSION_LABEL = 'Full Access'
  */
 export function composerPermissionOptions(): Array<{ value: string; label: string }> {
   return [
-    { value: 'plan', label: PLAN_LABEL },
     { value: 'read_only', label: READ_ONLY_RECON_LABEL },
     { value: 'default', label: DEFAULT_APPROVAL_LABEL },
     { value: 'workspace_write', label: WORKSPACE_WRITE_LABEL },

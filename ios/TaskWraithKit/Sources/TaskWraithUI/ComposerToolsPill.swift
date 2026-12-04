@@ -23,10 +23,11 @@ public struct ComposerToolsPill: View {
     let ensembleToggleVisible: Bool
     let ensembleToggleDisabled: Bool
     let ensembleToggleTitle: String
+    let collaborationMode: String
     let activeGoal: RemoteActiveGoal?
     let planLanes: [RemoteTodoLane]
     let blackboardEntries: [RemoteThreadSnapshot.BlackboardEntry]
-    let onEnsembleToggle: ((Bool) -> Void)?
+    let onEnsembleToggle: ((String) -> Void)?
     let onGoalUpdate: ((String, String?, String?) -> Void)?
     let onBlackboardPost: ((String, String, String, [[String: Any]]) -> Void)?
     let onBlackboardPollVote: ((String, String) -> Void)?
@@ -45,11 +46,12 @@ public struct ComposerToolsPill: View {
         isEnsemble: Bool,
         ensembleToggleVisible: Bool,
         ensembleToggleDisabled: Bool = false,
-        ensembleToggleTitle: String = "Ensemble",
+        ensembleToggleTitle: String = "Panel",
+        collaborationMode: String = "off",
         activeGoal: RemoteActiveGoal?,
         planLanes: [RemoteTodoLane] = [],
         blackboardEntries: [RemoteThreadSnapshot.BlackboardEntry] = [],
-        onEnsembleToggle: ((Bool) -> Void)? = nil,
+        onEnsembleToggle: ((String) -> Void)? = nil,
         onGoalUpdate: ((String, String?, String?) -> Void)? = nil,
         onBlackboardPost: ((String, String, String, [[String: Any]]) -> Void)? = nil,
         onBlackboardPollVote: ((String, String) -> Void)? = nil,
@@ -60,6 +62,7 @@ public struct ComposerToolsPill: View {
         self.ensembleToggleVisible = ensembleToggleVisible
         self.ensembleToggleDisabled = ensembleToggleDisabled
         self.ensembleToggleTitle = ensembleToggleTitle
+        self.collaborationMode = collaborationMode
         self.activeGoal = activeGoal
         self.planLanes = planLanes
         self.blackboardEntries = blackboardEntries
@@ -72,7 +75,7 @@ public struct ComposerToolsPill: View {
     private var summaryLabel: String {
         var parts: [String] = []
         if ensembleToggleVisible {
-            parts.append(isEnsemble ? "Ensemble" : "Solo")
+            parts.append(collaborationMode.capitalized)
         }
         if let activeGoal {
             parts.append("Goal \(activeGoal.status)")
@@ -102,7 +105,7 @@ public struct ComposerToolsPill: View {
             if ensembleToggleVisible {
                 segment(
                     .ensemble, label: ensembleToggleTitle,
-                    value: isEnsemble ? "On" : "Off"
+                    value: collaborationMode.capitalized
                 ) {
                     // 1.2x the other glyphs' optical size (14 -> 16.8). The
                     // ensemble mark is a fine multi-arm spiral and read smaller
@@ -172,6 +175,7 @@ public struct ComposerToolsPill: View {
                 ensembleToggleVisible: ensembleToggleVisible,
                 ensembleToggleDisabled: ensembleToggleDisabled,
                 ensembleToggleTitle: ensembleToggleTitle,
+                collaborationMode: collaborationMode,
                 activeGoal: activeGoal,
                 planLanes: planLanes,
                 blackboardEntries: blackboardEntries,
@@ -311,10 +315,11 @@ private struct ComposerToolsPickerSheet: View {
     let ensembleToggleVisible: Bool
     let ensembleToggleDisabled: Bool
     let ensembleToggleTitle: String
+    let collaborationMode: String
     let activeGoal: RemoteActiveGoal?
     let planLanes: [RemoteTodoLane]
     let blackboardEntries: [RemoteThreadSnapshot.BlackboardEntry]
-    let onEnsembleToggle: ((Bool) -> Void)?
+    let onEnsembleToggle: ((String) -> Void)?
     let onGoalUpdate: ((String, String?, String?) -> Void)?
     let onBlackboardPost: ((String, String, String, [[String: Any]]) -> Void)?
     let onBlackboardPollVote: ((String, String) -> Void)?
@@ -333,8 +338,8 @@ private struct ComposerToolsPickerSheet: View {
                     if ensembleToggleVisible {
                         NavigationLink(value: ComposerToolsRoute.ensemble) {
                             rootRow(
-                                title: "Ensemble",
-                                subtitle: isEnsemble ? "On" : "Off",
+                                title: "Collaboration",
+                                subtitle: collaborationMode.capitalized,
                                 accent: isEnsemble ? TWTheme.chroma2 : TWTheme.textTertiary,
                                 usesEnsembleGlyph: true)
                         }
@@ -383,11 +388,11 @@ private struct ComposerToolsPickerSheet: View {
                 switch route {
                 case .ensemble:
                     EnsembleToolsPanel(
-                        enabled: isEnsemble,
+                        selected: collaborationMode,
                         disabled: ensembleToggleDisabled,
                         title: ensembleToggleTitle,
-                        onSelect: { enabled in
-                            onEnsembleToggle?(enabled)
+                        onSelect: { mode in
+                            onEnsembleToggle?(mode)
                             dismiss()
                         })
                 case .goal:
@@ -485,10 +490,10 @@ private struct ComposerToolsPickerSheet: View {
 // MARK: - Ensemble child
 
 private struct EnsembleToolsPanel: View {
-    let enabled: Bool
+    let selected: String
     let disabled: Bool
     let title: String
-    let onSelect: (Bool) -> Void
+    let onSelect: (String) -> Void
 
     var body: some View {
         List {
@@ -499,34 +504,17 @@ private struct EnsembleToolsPanel: View {
                         .foregroundStyle(TWTheme.textSecondary)
                 }
                 Section {
-                    Button {
-                        onSelect(true)
-                    } label: {
-                        Label {
-                            Text("Ensemble on")
-                        } icon: {
-                            Image(systemName: enabled ? "checkmark.circle.fill" : "circle")
-                                .foregroundStyle(enabled ? TWTheme.chroma2 : TWTheme.textTertiary)
+                    ForEach(["off", "panel", "team"], id: \.self) { mode in
+                        Button { onSelect(mode) } label: {
+                            Label(mode.capitalized, systemImage: selected == mode ? "checkmark.circle.fill" : "circle")
                         }
+                        .disabled(disabled || selected == mode)
                     }
-                    .disabled(disabled || enabled)
-
-                    Button {
-                        onSelect(false)
-                    } label: {
-                        Label {
-                            Text("Ensemble off")
-                        } icon: {
-                            Image(systemName: !enabled ? "checkmark.circle.fill" : "circle")
-                                .foregroundStyle(!enabled ? TWTheme.chroma1 : TWTheme.textTertiary)
-                        }
-                    }
-                    .disabled(disabled || !enabled)
                 } footer: {
                     if disabled {
                         Text("Finish the current turn first to change chat mode.")
                     } else {
-                        Text("Turning Ensemble on seeds a multi-provider roster. Turning it off returns to a single-provider chat.")
+                        Text("Panel coordinates peers; Team starts enabled peers together. Off uses one model.")
                     }
                 }
             }
@@ -534,7 +522,7 @@ private struct EnsembleToolsPanel: View {
         }
         .twGlassSheetListCanvas()
         .background(Color.clear)
-        .navigationTitle("Ensemble")
+        .navigationTitle("Collaboration")
         #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
         #endif

@@ -123,7 +123,7 @@ export const TUI_SLASH_COMMANDS: readonly TuiSlashCommandDefinition[] = [
     name: '/seats',
     aliases: [],
     usage: '/seats',
-    description: 'Open the Ensemble seat lens.',
+    description: 'Open the Panel seat lens.',
     destructive: false
   },
   {

@@ -1,4 +1,5 @@
 import { createTeamConfig } from '../team/TeamRound'
+import { collaborationPermissionPreset } from '../../shared/collaborationPermissions'
 import {
   assertPeopleDonorMutationAllowed,
   pendingPeopleDonorMutation
@@ -7924,7 +7925,10 @@ export class AppStore {
     const activeProvider = coerceProviderForPersistence(settings.activeProvider, settings)
     const scope: ChatRecord['scope'] =
       args.workspaceId && args.workspacePath ? 'workspace' : 'global'
-    const config = createDefaultEnsembleConfig(activeProvider, configuredProviders)
+    const config = {
+      ...createDefaultEnsembleConfig(activeProvider, configuredProviders),
+      threadPermissionPresetId: 'default' as const
+    }
     const isTeam = args.collaborationMode === 'team'
     const chat: ChatRecord = {
       appChatId: randomUUID(),
@@ -7979,6 +7983,8 @@ export class AppStore {
     opts: {
       /** Solo→Ensemble: the single seed participant (renderer-built). */
       seedParticipant?: EnsembleParticipant
+      collaborationMode?: 'panel' | 'team'
+      threadPermissionPresetId?: 'read_only' | 'default' | 'workspace_write'
       /** Ensemble→Solo: the canonical provider the user picked in the modal. */
       canonicalProvider?: ProviderId
       /** Ensemble→Solo: optional provider-scoped metadata for the canonical provider. */
@@ -7991,9 +7997,15 @@ export class AppStore {
     }
     const currentKind: ChatKind = chat.chatKind === 'ensemble' ? 'ensemble' : 'single'
     const nextKind: ChatKind = targetKind === 'ensemble' ? 'ensemble' : 'single'
-    if (currentKind === nextKind) {
-      return chat // no-op — already the requested kind
+    const mode = opts.collaborationMode === 'team' ? 'team' : undefined
+    const threadPermission = opts.threadPermissionPresetId
+    if (threadPermission !== undefined && (nextKind !== 'ensemble' ||
+        !['read_only', 'default', 'workspace_write'].includes(threadPermission))) {
+      throw new Error('A supported thread permission is required for this collaboration mode.')
     }
+    const changesCollaboration = nextKind === 'ensemble' && opts.collaborationMode !== undefined &&
+      mode !== chat.ensemble?.collaborationMode
+    if (currentKind === nextKind && !changesCollaboration && !threadPermission) return chat
     // Running-guard (idle-only, LOCKED): reject while a run streams or an
     // ensemble round is live. Record-derivable signals only.
     const hasRunningRun = (chat.runs ?? []).some((run) => run.status === 'running')
@@ -8004,6 +8016,23 @@ export class AppStore {
       )
     }
     const now = Date.now()
+    if (currentKind === 'ensemble' && nextKind === 'ensemble' && chat.ensemble) {
+      const updated: ChatRecord = {
+        ...chat, updatedAt: now,
+        ...(threadPermission ? { providerMetadata: { ...chat.providerMetadata, threadPermissionPresetId: threadPermission } } : {}),
+        ensemble: {
+          ...chat.ensemble,
+          ...(changesCollaboration ? { collaborationMode: mode } : {}),
+          ...(changesCollaboration && mode === undefined && chat.ensemble.panelLeadership
+            ? { ...chat.ensemble.panelLeadership, panelLeadership: undefined }
+            : {}),
+          ...(threadPermission ? { threadPermissionPresetId: threadPermission } : {}),
+          updatedAt: new Date(now).toISOString()
+        }
+      }
+      this.saveChat(updated)
+      return this.getChat(chatId) ?? updated
+    }
     if (nextKind === 'ensemble') {
       const nowIso = new Date(now).toISOString()
       // E3 preserve-roster: if this chat was previously collapsed from an
@@ -8051,6 +8080,13 @@ export class AppStore {
         const base = createDefaultEnsembleConfig(chat.provider)
         ensemble = {
           ...base,
+          threadPermissionPresetId: trustedSeed.permissionPresetId === 'plan'
+            ? 'read_only'
+            : trustedSeed.permissionPresetId === 'full_access'
+              ? 'workspace_write'
+              : trustedSeed.permissionPresetId === 'custom'
+                ? undefined
+                : trustedSeed.permissionPresetId || 'default',
           // Turning Ensemble ON means asking for a panel. Both callers (the
           // desktop composer toggle and the phone's) send ONE seat built from
           // the chat's current provider; the floor supplies the second so the
@@ -8064,7 +8100,7 @@ export class AppStore {
       const updated: ChatRecord = {
         ...chat,
         chatKind: 'ensemble',
-        ensemble,
+        ensemble: opts.collaborationMode === undefined ? ensemble : { ...ensemble, collaborationMode: mode },
         updatedAt: now
       }
       // Solo and ensemble native sessions have different ownership lanes. Do
@@ -8081,6 +8117,10 @@ export class AppStore {
         } else {
           delete updated.providerMetadata
         }
+      }
+      if (threadPermission) {
+        updated.providerMetadata = { ...updated.providerMetadata, threadPermissionPresetId: threadPermission }
+        updated.ensemble = { ...updated.ensemble!, threadPermissionPresetId: threadPermission }
       }
       this.saveChat(updated)
       return this.getChat(chatId) ?? updated
@@ -8147,6 +8187,7 @@ export class AppStore {
       chat.provider ||
       coerceProviderForPersistence(settings.activeProvider, settings)
     const nowIso = new Date(now).toISOString()
+    const sharedTier = collaborationPermissionPreset(chat)
     const {
       ensemble: priorEnsemble,
       linkedProviderSessionId: _dropProviderSession,
@@ -8168,6 +8209,14 @@ export class AppStore {
         providerMetadata = { ...(providerMetadata || {}), ...derived }
       }
     }
+    if (sharedTier && sharedTier !== 'custom') {
+      const soloPreset = sharedTier === 'full_access' ? 'workspace_write' : sharedTier
+      providerMetadata = {
+        ...providerMetadata,
+        permissionPresetId: soloPreset,
+        approvalMode: soloPreset === 'read_only' || soloPreset === 'plan' ? 'plan' : soloPreset === 'default' ? 'default' : 'auto_edit'
+      }
+    }
     // E3 preserve-roster: stash the outgoing roster so a later toggle back to
     // Ensemble can restore it. Stash under providerMetadata — NOT on
     // chat.ensemble, whose mere presence keys buildRemoteEnsembleState() and
@@ -8186,7 +8235,7 @@ export class AppStore {
       providerMetadata = {
         ...(providerMetadata || {}),
         stashedEnsemble: {
-          config: { ...stashableConfig, participants: stashableParticipants },
+          config: { ...stashableConfig, ...(sharedTier ? { threadPermissionPresetId: sharedTier } : {}), participants: stashableParticipants },
           provider: canonicalProvider,
           stashedAt: nowIso
         }

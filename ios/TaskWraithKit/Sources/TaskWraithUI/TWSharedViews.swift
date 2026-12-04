@@ -6011,7 +6011,7 @@ struct SubAgentsPanel: View {
         if card.isGuestSideChat { return "Guest" }
         if card.parentChatRelation == "sideChat" { return "Side chat" }
         if card.parentChatRelation == "subThread" { return "Sub-thread" }
-        return card.isEnsemble ? "Ensemble clone" : "Delegated"
+        return card.isEnsemble ? "Panel clone" : "Delegated"
     }
 
     private func relationIcon(_ card: RemoteTaskCard) -> String {
@@ -6126,23 +6126,20 @@ public struct ChangesAttachedRow: View {
 /// workspace name center, token/cost telemetry right.
 private struct ComposerEnsembleToggleControl: View {
     let enabled: Bool
+    let selected: String
     let disabled: Bool
     let title: String
-    let onSelect: (Bool) -> Void
+    let onSelect: (String) -> Void
 
     @State private var presented = false
 
     var body: some View {
         Menu {
-            Button {
-                onSelect(true)
-            } label: {
-                Label("Ensemble on", systemImage: enabled ? "checkmark" : "")
-            }
-            Button {
-                onSelect(false)
-            } label: {
-                Label("Ensemble off", systemImage: enabled ? "" : "checkmark")
+            ForEach(["off", "panel", "team"], id: \.self) { mode in
+                Button { onSelect(mode) } label: {
+                    Label(mode.capitalized, systemImage: selected == mode ? "checkmark" : "")
+                }
+                .disabled(selected == mode)
             }
         } label: {
             ProviderGlyphIcon(provider: "ensemble", isEnsemble: true, size: 14)
@@ -6176,8 +6173,9 @@ public struct TelemetryFooterRail: View {
     var ensembleToggleEnabled: Bool = false
     var ensembleToggleVisible: Bool = false
     var ensembleToggleDisabled: Bool = false
-    var ensembleToggleTitle: String = "Ensemble"
-    var onEnsembleToggle: ((Bool) -> Void)? = nil
+    var ensembleToggleTitle: String = "Panel"
+    var collaborationMode: String = "off"
+    var onEnsembleToggle: ((String) -> Void)? = nil
     @State private var compactTelemetryShowsCost = false
     @State private var railWidth: CGFloat = 0
 
@@ -6191,8 +6189,9 @@ public struct TelemetryFooterRail: View {
         ensembleToggleEnabled: Bool = false,
         ensembleToggleVisible: Bool = false,
         ensembleToggleDisabled: Bool = false,
-        ensembleToggleTitle: String = "Ensemble",
-        onEnsembleToggle: ((Bool) -> Void)? = nil,
+        ensembleToggleTitle: String = "Panel",
+        collaborationMode: String = "off",
+        onEnsembleToggle: ((String) -> Void)? = nil,
         activeGoal: RemoteActiveGoal? = nil,
         onGoalUpdate: ((String, String?, String?) -> Void)? = nil,
         planLanes: [RemoteTodoLane] = []
@@ -6211,6 +6210,7 @@ public struct TelemetryFooterRail: View {
         self.ensembleToggleVisible = ensembleToggleVisible
         self.ensembleToggleDisabled = ensembleToggleDisabled
         self.ensembleToggleTitle = ensembleToggleTitle
+        self.collaborationMode = collaborationMode
         self.onEnsembleToggle = onEnsembleToggle
     }
 
@@ -6414,6 +6414,7 @@ public struct TelemetryFooterRail: View {
                 if ensembleToggleVisible, let onEnsembleToggle {
                     ComposerEnsembleToggleControl(
                         enabled: ensembleToggleEnabled,
+                        selected: collaborationMode,
                         disabled: ensembleToggleDisabled,
                         title: ensembleToggleTitle,
                         onSelect: onEnsembleToggle)
@@ -7267,7 +7268,7 @@ public struct EditableRosterStrip: View {
         .accessibilityLabel("Add participant")
         .accessibilityHint(
             draft.count >= editableRosterMaxParticipants
-                ? "Ensembles support up to \(editableRosterMaxParticipants) participants."
+                ? "Panels support up to \(editableRosterMaxParticipants) participants."
                 : "Add another participant."
         )
     }
@@ -7584,7 +7585,7 @@ private enum MobileSettingsSection: String, CaseIterable, Identifiable, Hashable
         case .remote: return "Pairing, host reachability, and device identity."
         case .modelUsage: return "Quota windows, usage snapshots, and coverage."
         case .privacy: return "Version, transport, and data boundaries."
-        case .guide: return "Provider, usage, approvals, and Ensemble orientation."
+        case .guide: return "Provider, usage, approvals, and Panel orientation."
         }
     }
 
@@ -8424,7 +8425,7 @@ public struct AppSettingsSheet: View {
                 )
                 SettingsInfoRow(
                     icon: "ensemble",
-                    title: "Ensemble basics",
+                    title: "Panel basics",
                     detail: "Learn turn-bound and continuous multi-provider workflows from the remote view."
                 )
                 if let onOpenFirstLaunchGuide {

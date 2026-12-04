@@ -319,7 +319,7 @@ struct Composer: View {
             return providerUnavailableReason
         }
         if card.isEnsemble {
-            return "Ensemble scheduling is not available on iOS yet."
+            return "Panel scheduling is not available on iOS yet."
         }
         if !canScheduleFromThisComposer {
             return "Scheduling requires a workspace-backed chat."
@@ -667,9 +667,6 @@ struct Composer: View {
             .foregroundStyle(TWTheme.textSecondary)
         } else {
             Menu {
-                Button { selectPermissionPreset("plan") } label: {
-                    Label("Plan", systemImage: "list.bullet.clipboard")
-                }
                 Button { selectPermissionPreset("read_only") } label: {
                     Label("Ask", systemImage: "eye")
                 }
@@ -1669,7 +1666,7 @@ struct Composer: View {
 
     private var placeholder: String {
         if card.isEnsemble {
-            return "Ask the Ensemble"
+            return "Ask the Panel"
         }
         return "Ask \(providerName) anything…"
     }

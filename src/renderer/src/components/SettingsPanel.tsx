@@ -984,7 +984,7 @@ function SettingsProviderPauseControls({
                 >
                   <option value="">Use chat default</option>
                   <option value="default">Accept Edits</option>
-                  <option value="plan">Plan</option>
+                  <option value="plan">Read Only</option>
                   <option value="auto_edit">Auto Edit</option>
                   <option value="full_access">Full Access</option>
                 </select>

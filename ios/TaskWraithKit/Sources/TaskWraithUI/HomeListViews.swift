@@ -808,7 +808,7 @@ struct HomeView: View {
                 }
             } header: {
                 GlassPillHeader(
-                    title: "Ensembles", usesEnsembleGlyph: true,
+                    title: "Teams & Panels", usesEnsembleGlyph: true,
                     count: ensembleCards.count,
                     collapsed: collapsedSections.contains("ensembles")
                 ) { toggleSection("ensembles") }

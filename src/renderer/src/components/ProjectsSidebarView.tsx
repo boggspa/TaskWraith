@@ -188,7 +188,7 @@ function chatProviderId(chat: ChatRecord): ProviderId | 'ensemble' {
 }
 
 function providerLabel(chat: ChatRecord): string {
-  if (chat.chatKind === 'ensemble') return 'Ensemble'
+  if (chat.chatKind === 'ensemble') return 'Panel'
   return getProviderLabel(chat.provider || 'gemini')
 }
 

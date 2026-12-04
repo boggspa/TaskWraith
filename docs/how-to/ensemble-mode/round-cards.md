@@ -18,6 +18,5 @@ Round cards appear automatically in the transcript of any Ensemble chat. The fea
 
 ## Tips & related
 - [Create an Ensemble Chat](create-ensemble-chat.md) — start a multi-agent conversation that produces rounds.
-- [Fan-Out Toggle](fan-out.md) — controls how many participants respond per round.
-- [Continuous Hops Meter](continuous-hops-meter.md) — tracks ongoing exchanges across rounds.
+- [Parallel dispatch and legacy controls](fan-out.md) — how Panel and Team start work.
 - [Participant Chip Strip](participant-chip-strip.md) — shows who's in the round before it starts.

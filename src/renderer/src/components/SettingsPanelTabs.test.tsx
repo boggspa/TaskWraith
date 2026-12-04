@@ -144,7 +144,7 @@ describe('Settings tabs', () => {
         appVersion="1.1.0"
       />
     )
-    expect(html).toContain('Ensemble roster')
+    expect(html).toContain('Panel roster')
     expect(html).toContain('AI &amp; Providers')
   })
 

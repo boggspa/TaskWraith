@@ -29,7 +29,7 @@ import { ProviderGlyph } from './icons/ProviderGlyph'
 interface ComposerEnsembleToggleButtonProps {
   enabled: boolean
   visible: boolean
-  onToggle: (enabled: boolean) => void
+  onToggle: (enabled: boolean, mode?: 'panel' | 'team') => void
   chat?: ChatRecord | null
   selectedParticipantId?: string | null
   onSelectParticipant?: (participantId: string) => void
@@ -145,7 +145,7 @@ export function ComposerEnsembleToggleButton({
 
   if (!visible) return null
 
-  const title = overrideTitle || (enabled ? 'Ensemble on' : 'Ensemble off')
+  const title = overrideTitle || (enabled ? 'Panel on' : 'Panel off')
   const rosterWorkspace = enabled && Boolean(chat?.ensemble)
   const participants = [...(chat?.ensemble?.participants || [])].sort(
     (left, right) => left.order - right.order
@@ -183,7 +183,7 @@ export function ComposerEnsembleToggleButton({
     : selectedParticipant.id === bossmanParticipantId
       ? 'Assign another Boss before removing this participant.'
       : participants.length <= MIN_LIVE_ENSEMBLE_PARTICIPANTS
-        ? 'An Ensemble must retain two participants; switch Ensemble Off to collapse it.'
+        ? 'A Panel must retain two participants; switch Panel off to collapse it.'
         : `Remove ${selectedParticipant.role || selectedParticipant.provider}`
 
   const addParticipant = (configuration: EnsembleParticipantAddDraft): void => {
@@ -205,10 +205,11 @@ export function ComposerEnsembleToggleButton({
     if (result.nextSelection) onSelectParticipant?.(result.nextSelection)
   }
 
-  const selectMode = (nextEnabled: boolean): void => {
+  const mode = enabled ? chat?.ensemble?.collaborationMode || 'panel' : 'off'
+  const selectMode = (nextMode: 'off' | 'panel' | 'team'): void => {
     if (modeToggleDisabled) return
     setOpen(false)
-    if (nextEnabled !== enabled) onToggle(nextEnabled)
+    if (nextMode !== mode) onToggle(nextMode !== 'off', nextMode === 'off' ? undefined : nextMode)
   }
   const modeToggleTitle = modeToggleDisabled
     ? 'Finish the current turn first to change chat mode.'
@@ -217,30 +218,23 @@ export function ComposerEnsembleToggleButton({
     <div
       className="segmented-control segmented-control--compact composer-ensemble-toggle-segmented"
       role="radiogroup"
-      aria-label="Ensemble mode"
+      aria-label="Collaboration mode"
       aria-disabled={modeToggleDisabled}
       title={modeToggleTitle}
     >
-      <button
-        type="button"
-        className={`segmented-control-segment ${enabled ? 'is-active' : ''}`}
-        onClick={() => selectMode(true)}
-        role="radio"
-        aria-checked={enabled}
-        disabled={modeToggleDisabled}
-      >
-        On
-      </button>
-      <button
-        type="button"
-        className={`segmented-control-segment ${enabled ? '' : 'is-active'}`}
-        onClick={() => selectMode(false)}
-        role="radio"
-        aria-checked={!enabled}
-        disabled={modeToggleDisabled}
-      >
-        Off
-      </button>
+      {(['off', 'panel', 'team'] as const).map((choice) => (
+        <button
+          key={choice}
+          type="button"
+          className={`segmented-control-segment ${mode === choice ? 'is-active' : ''}`}
+          onClick={() => selectMode(choice)}
+          role="radio"
+          aria-checked={mode === choice}
+          disabled={modeToggleDisabled}
+        >
+          {choice === 'off' ? 'Off' : choice === 'panel' ? 'Panel' : 'Team'}
+        </button>
+      ))}
     </div>
   )
 
@@ -253,7 +247,7 @@ export function ComposerEnsembleToggleButton({
               rosterWorkspace ? ' has-roster' : ''
             }${position?.kind === 'toggle' && position.placement === 'below' ? ' is-below' : ''}`}
             role="dialog"
-            aria-label="Ensemble"
+            aria-label="Panel"
             style={
               position
                 ? position.kind === 'roster'
@@ -274,7 +268,7 @@ export function ComposerEnsembleToggleButton({
           >
             <div className="composer-ensemble-toggle-popover-header">
               <span className="composer-ensemble-toggle-popover-title">
-                {rosterWorkspace ? 'Ensemble roster' : 'Ensemble'}
+                {rosterWorkspace ? 'Panel roster' : 'Panel'}
               </span>
             </div>
             {rosterWorkspace ? (
@@ -282,7 +276,7 @@ export function ComposerEnsembleToggleButton({
                 <EnsembleAddParticipantButton
                   disabled={participantManagerDisabled}
                   addDisabled={participantAddDisabled}
-                  title="Add or remove Ensemble participants"
+                  title="Add or remove Panel participants"
                   composerStyle={composerStyle as ComposerStyle}
                   grokAvailable={Boolean(grokAvailable)}
                   cursorAvailable={Boolean(cursorAvailable)}
@@ -303,7 +297,7 @@ export function ComposerEnsembleToggleButton({
                     className: 'composer-ensemble-participant-manager-trigger',
                     content: 'Add / remove participant',
                     title: 'Add a participant or remove the selected participant',
-                    ariaLabel: 'Add or remove Ensemble participant'
+                    ariaLabel: 'Add or remove Panel participant'
                   }}
                   popoverClassName="is-ensemble-roster-nested-picker"
                   managementContent={
@@ -347,7 +341,7 @@ export function ComposerEnsembleToggleButton({
         ref={triggerRef}
         type="button"
         className={`composer-ensemble-toggle-button composer-hint-pill${enabled ? ' is-active' : ''}${open ? ' is-open' : ''}`}
-        data-hint-label="Ensemble"
+        data-hint-label="Panel"
         onClick={() => setOpen((value) => !value)}
         title={title}
         aria-label={title}

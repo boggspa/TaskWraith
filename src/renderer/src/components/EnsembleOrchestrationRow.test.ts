@@ -34,21 +34,10 @@ describe('orchestration row control text', () => {
     expect(active).toMatch(/color:\s*var\(--accent-color\)/)
   })
 
-  it('shows the admitted round fan-out policy while a round is running, collapsed to On/Off', () => {
+  it('keeps dispatch and turn counts out of the workspace controls', () => {
     const source = readFileSync(new URL('./EnsembleOrchestrationRow.tsx', import.meta.url), 'utf8')
-    expect(source).toContain(
-      'const displayedFanoutPolicy = isRoundRunning ? activeFanoutPolicy : fanoutPolicy'
-    )
-    const selectionStart = source.indexOf('const displayedFanoutPolicy =')
-    const selectionEnd = source.indexOf('const fanoutTitle =', selectionStart)
-    expect(selectionStart).toBeGreaterThan(-1)
-    expect(selectionEnd).toBeGreaterThan(selectionStart)
-    const selection = source.slice(selectionStart, selectionEnd)
-    // On/Off collapse: any legacy graded level a persisted round still
-    // carries must display as On, never resurrect a Read/Write pill.
-    expect(selection).toContain("displayedFanoutPolicy === 'off' ? 'off' : 'all'")
-    expect(source).not.toContain("'read_only'")
-    expect(source).not.toContain('locked_writers_with_boss')
+    expect(source).not.toContain('<FanoutPolicyPicker')
+    expect(source).not.toContain('<ContinuousHopsLimitChip')
   })
 
   it('opens the Isolate popover through the shared picker chrome with all three policies', () => {

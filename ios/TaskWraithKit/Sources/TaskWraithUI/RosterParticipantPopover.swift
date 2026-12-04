@@ -529,7 +529,7 @@ struct RosterPermissionSidecarPicker: View {
     // Tier labels, icons and tints come from the one shared table
     // (PermissionTierTable.swift) — the seat strip and the composer read the
     // same rows, so a rename can never land on one surface only.
-    private static let tiers: [TWPermissionTier] = TWPermissionTiers.all
+    private static let tiers: [TWPermissionTier] = TWPermissionTiers.all.filter { $0.id != "plan" }
 
     private var selectedId: String { permissionPresetId ?? "default" }
     private var hasTrustedSession: Bool { trustedSessionEnabled || locallyTrusted }

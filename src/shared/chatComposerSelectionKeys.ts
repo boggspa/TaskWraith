@@ -26,5 +26,6 @@ export const CHAT_COMPOSER_SELECTION_METADATA_KEYS = [
   ...CHAT_COMPOSER_SELECTION_PROVIDER_METADATA_KEYS,
   'approvalMode',
   'permissionPresetId',
+  'threadPermissionPresetId',
   'workflowMode'
 ] as const

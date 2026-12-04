@@ -46,4 +46,36 @@ struct SetChatKindActionTests {
         #expect(payload["canonicalProvider"] as? String == "codex")
         #expect(payload["seedParticipant"] == nil)
     }
+
+    @Test("setChatKind forwards the selected collaboration mode")
+    func encodesCollaborationMode() throws {
+        for mode in ["panel", "team"] {
+            let action = BridgeAction.setChatKind(
+                workspaceId: "ws-1", threadId: "t-1", targetKind: "ensemble",
+                collaborationMode: mode)
+            #expect(try payload(action)["collaborationMode"] as? String == mode)
+        }
+    }
+
+    @Test("ensemble state decodes Team and legacy Panel")
+    func decodesCollaborationMode() throws {
+        let decoder = JSONDecoder()
+        let team = try decoder.decode(RemoteEnsembleState.self, from: Data(#"{"collaborationMode":"team"}"#.utf8))
+        let legacy = try decoder.decode(RemoteEnsembleState.self, from: Data(#"{}"#.utf8))
+        #expect(team.collaborationMode == "team")
+        #expect(legacy.collaborationMode == nil)
+    }
+
+    @Test("thread permission is encoded and old values remain readable")
+    func threadPermission() throws {
+        let action = BridgeAction.setChatKind(
+            workspaceId: "ws-1", threadId: "t-1", targetKind: "ensemble",
+            threadPermissionPresetId: "workspace_write")
+        #expect(try payload(action)["threadPermissionPresetId"] as? String == "workspace_write")
+        let decoder = JSONDecoder()
+        let full = try decoder.decode(RemoteEnsembleState.self, from: Data(#"{"threadPermissionPresetId":"full_access"}"#.utf8))
+        let legacy = try decoder.decode(RemoteEnsembleState.self, from: Data(#"{}"#.utf8))
+        #expect(full.threadPermissionPresetId == "full_access")
+        #expect(legacy.threadPermissionPresetId == nil)
+    }
 }

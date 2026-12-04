@@ -39,7 +39,7 @@ function chatKindLabel(chat: ArchivedThreadSummary): string {
   }
   if (chat.parentChatRelation === 'sideChat') return 'Side chat'
   if (chat.parentChatRelation === 'subThread') return 'Sub-thread'
-  if (chat.chatKind === 'ensemble') return 'Ensemble'
+  if (chat.chatKind === 'ensemble') return 'Panel'
   return chat.scope === 'global' ? 'Global' : 'Workspace'
 }
 

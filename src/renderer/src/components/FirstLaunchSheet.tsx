@@ -579,7 +579,7 @@ export function FirstLaunchSheet({
             <div>
               <h2 id={SHEET_TITLE_ID}>Welcome to TaskWraith</h2>
               <p className="first-launch-sheet-subtitle">
-                First-launch checklist — providers, workspaces, goals, permissions, and Ensemble
+                First-launch checklist — providers, workspaces, goals, permissions, and Panel
                 basics.
               </p>
             </div>
@@ -606,7 +606,7 @@ export function FirstLaunchSheet({
             <strong>Pi</strong>
             {' '}
             inside one desktop UI so you can run solo chats, side chats, delegated workers, and
-            Ensembles side by side.
+            Panels and Teams side by side.
             Each provider keeps its own auth — sign in to the ones you want to use, skip the rest.
             Historical Gemini chats and usage stay visible for reporting even though Gemini is not
             offered for new runs.{' '}
@@ -907,14 +907,12 @@ export function FirstLaunchSheet({
         </section>
 
         <section className="first-launch-sheet-section">
-          <h3 className="first-launch-sheet-section-title">8. Try Ensemble chats</h3>
+          <h3 className="first-launch-sheet-section-title">8. Try Panel chats</h3>
           <p className="first-launch-sheet-section-helper">
-            <strong>Get one provider working first</strong> — Ensemble shines with two or more.
-            Toggle Ensemble on an idle top-level chat to add multiple provider participants while
-            preserving its transcript. Leave Fan-Out Off to keep one active speaker at a time;
-            rounds keep going while actual work remains, but return control instead of burning
-            hops on a no-work, all-yielded consensus. Queued provider/model changes close the
-            current pass before the next one starts.
+            <strong>Get one provider working first</strong> — Panel works with two or more.
+            Choose Panel on an idle top-level chat to add participants while preserving its
+            transcript. The Boss coordinates and dispatches work. Team starts enabled peers
+            concurrently to claim shared work; Off sends to one model.
           </p>
           <p className="first-launch-sheet-prose">
             Stage roles shape the hand-off: Scouts investigate in parallel first, Workers take
@@ -926,7 +924,7 @@ export function FirstLaunchSheet({
             In Settings → Roster, choose individual saved panels when importing or exporting, then
             expand a compact participant card only when you need its detailed controls.
           </p>
-          <div className="first-launch-sheet-ensemble-preview" aria-label="Ensemble row preview">
+          <div className="first-launch-sheet-ensemble-preview" aria-label="Panel row preview">
             <div className="first-launch-sheet-ensemble-strip">
               <span className="first-launch-sheet-ensemble-chip" data-provider="codex">
                 <strong>Worker</strong>
@@ -962,8 +960,8 @@ export function FirstLaunchSheet({
               </span>
             </div>
             <div className="first-launch-sheet-ensemble-footer">
-              <span>Toggle Ensemble while the thread is idle</span>
-              <span>Fan-Out, Isolate and Turns in the composer</span>
+              <span>Toggle Panel while the thread is idle</span>
+              <span>Choose Off, Panel, or Team in the composer</span>
             </div>
           </div>
           <FirstRunEnsembleTaskCard />
@@ -975,7 +973,7 @@ export function FirstLaunchSheet({
             <li>
               <strong>-@ to reference files.</strong> Type <code>-@</code> in the composer to
               mention a specific file by path; the agent reads it as part of the turn. Plain{' '}
-              <code>@</code> now mentions a sub-agent or Ensemble participant, including a
+              <code>@</code> now mentions a sub-agent or Panel participant, including a
               configured BG seat when you want detached background research.
             </li>
             <li>
@@ -1024,7 +1022,7 @@ export function FirstLaunchSheet({
             </li>
             <li>
               <strong>Send a focused report.</strong> The <code>!</code> button captures current
-              surface, provider, workspace, theme, and Ensemble context into the local bug log.
+              surface, provider, workspace, theme, and Panel context into the local bug log.
             </li>
             <li>
               <strong>Screen Watch.</strong> The eye-on-screen icon in the composer&apos;s control row
@@ -1032,7 +1030,7 @@ export function FirstLaunchSheet({
               signals a live capture is running.
             </li>
             <li>
-              <strong>Per-participant retry.</strong> If an Ensemble participant fails (rate limit,
+              <strong>Per-participant retry.</strong> If a Panel participant fails (rate limit,
               transient socket flake, etc.), open its chip&apos;s ⋯ menu for a Retry action that
               re-dispatches just that participant against the last user prompt.
             </li>

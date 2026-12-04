@@ -45,7 +45,7 @@ const ROSTER_TRIGGER_FALLBACK_LABEL = 'Roster Presets'
 const ROSTER_TRIGGER_NAME_MAX_CHARS = 15
 
 function currentRosterPresetName(presets: readonly EnsembleRosterPreset[]): string {
-  return presets[0]?.name || 'Ensemble roster'
+  return presets[0]?.name || 'Panel roster'
 }
 
 function stableJson(value: unknown): string {

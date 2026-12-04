@@ -48,8 +48,6 @@ public struct EnsembleRosterSheet: View {
     /// "Save current roster as preset" name prompt.
     @State private var showSavePrompt = false
     @State private var presetNameDraft = ""
-    @State private var maxContinuationHopsDraft: Int? = nil
-    @State private var fanoutPolicyDraft: String? = nil
     /// Optimistic thread-wide Auto Approvals overlay (cleared on Mac echo).
     @State private var autoApprovalsDraft: Bool? = nil
 
@@ -60,6 +58,10 @@ public struct EnsembleRosterSheet: View {
     }
 
     private var state: RemoteEnsembleState? { model.ensembleStates[threadId] }
+    private var threadPermissionLabel: String {
+        guard let id = state?.threadPermissionPresetId else { return "Mixed or unavailable" }
+        return TWPermissionTiers.all.first { $0.id == id }?.label ?? id
+    }
     private var taskCard: RemoteTaskCard? {
         model.taskCards.first { $0.id == threadId || $0.threadId == threadId }
     }
@@ -106,42 +108,6 @@ public struct EnsembleRosterSheet: View {
         )
     }
 
-    private var remoteMaxContinuationHops: Int {
-        clampContinuationHops(state?.maxContinuationHops ?? 6)
-    }
-
-    private var selectedMaxContinuationHops: Int {
-        maxContinuationHopsDraft ?? remoteMaxContinuationHops
-    }
-
-    private var continuationHops: Int {
-        max(0, state?.continuationHops ?? 0)
-    }
-
-    private var remoteFanoutPolicy: String {
-        normalizeFanoutPolicy(state?.fanoutPolicy)
-    }
-
-    private var selectedFanoutPolicy: String {
-        fanoutPolicyDraft ?? remoteFanoutPolicy
-    }
-
-    private func clampContinuationHops(_ value: Int) -> Int {
-        max(1, min(500, value))
-    }
-
-    private func normalizeFanoutPolicy(_ value: String?) -> String {
-        // Fan-out is On/Off (desktop `normalizeEnsembleFanoutPolicy` parity):
-        // On carries the old 'all' semantics, the retired 'read_only' /
-        // 'locked_writers_*' levels collapse into it, unknown values fall Off.
-        switch value {
-        case "read_only", "all", "locked_writers_with_boss", "locked_writers_user_preflight":
-            return "all"
-        default:
-            return "off"
-        }
-    }
-
     private func roundStatus(for id: String) -> String? {
         state?.participants?.first { $0.participantId == id }?.status
     }
@@ -182,7 +148,7 @@ public struct EnsembleRosterSheet: View {
             List {
                 Group {
                     presetsSection
-                    orchestrationSection
+                    threadPermissionSection
                     participantsSection
                     addSection
                 }
@@ -262,16 +228,6 @@ public struct EnsembleRosterSheet: View {
             // Retry a pending chip-tap focus once the roster has synced.
             consumeFocusIfNeeded()
         }
-        .onChange(of: state?.maxContinuationHops) { _, fresh in
-            if maxContinuationHopsDraft == clampContinuationHops(fresh ?? 6) {
-                maxContinuationHopsDraft = nil
-            }
-        }
-        .onChange(of: state?.fanoutPolicy) { _, fresh in
-            if fanoutPolicyDraft == normalizeFanoutPolicy(fresh) {
-                fanoutPolicyDraft = nil
-            }
-        }
         .onChange(of: state?.bossmanAutoApprovalsEnabled) { _, fresh in
             if autoApprovalsDraft == (fresh == true) {
                 autoApprovalsDraft = nil
@@ -279,56 +235,30 @@ public struct EnsembleRosterSheet: View {
         }
     }
 
-    private var orchestrationSection: some View {
+    private var threadPermissionSection: some View {
         Section {
-            // Continuous-only (2026-09-01): the Turn/Continuous mode picker and
-            // the chat-wide Chars stepper are retired — ingest is per-model and
-            // window-derived on the Mac. Fan-Out is an On/Off pair (On = the
-            // old 'all'; the Mac's boss-scoped writer machinery governs writes).
-            Picker(
-                "Fan-Out",
-                selection: Binding(
-                    get: { selectedFanoutPolicy },
-                    set: { value in
-                        let next = value == "all" ? "all" : "off"
-                        fanoutPolicyDraft = next
-                        model.updateEnsembleSettings(
-                            workspaceId: workspaceId,
-                            threadId: threadId,
-                            fanoutPolicy: next)
-                    })
-            ) {
-                Text("Off").tag("off")
-                Text("On").tag("all")
-            }
-            .pickerStyle(.segmented)
-            .controlSize(.small)
-
-            Stepper(
-                value: Binding(
-                    get: { selectedMaxContinuationHops },
-                    set: { value in
-                        let next = clampContinuationHops(value)
-                        maxContinuationHopsDraft = next
-                        model.updateEnsembleSettings(
-                            workspaceId: workspaceId,
-                            threadId: threadId,
-                            maxContinuationHops: next)
-                    }),
-                in: 1...500
-            ) {
+            Menu {
+                ForEach(TWPermissionTiers.all.filter {
+                    ["read_only", "default", "workspace_write"].contains($0.id)
+                }) { tier in
+                    Button {
+                        guard let card = taskCard else { return }
+                        model.setChatKind(card, targetKind: "ensemble", threadPermissionPresetId: tier.id)
+                    } label: {
+                        Label(tier.label, systemImage: state?.threadPermissionPresetId == tier.id ? "checkmark" : tier.systemImage)
+                    }
+                }
+            } label: {
                 HStack {
-                    Label("Hops", systemImage: "arrow.triangle.2.circlepath")
+                    Text("Thread permissions")
                     Spacer()
-                    // Electron orchestration-row parity: used/max in one
-                    // glance ("TURNS 10/128") — the separate Used row is gone.
-                    Text("\(continuationHops)/\(selectedMaxContinuationHops)")
-                        .monospacedDigit()
+                    Text(threadPermissionLabel)
                         .foregroundStyle(TWTheme.textSecondary)
                 }
             }
-        } header: {
-            Text("Orchestration")
+            .disabled(taskCard == nil || taskCard?.status == "running" || state?.status == "running")
+        } footer: {
+            Text("Applies to the whole Panel or Team. Full Access can be selected on the Mac.")
         }
     }
 
@@ -598,7 +528,7 @@ public struct EnsembleRosterSheet: View {
         }
         footer: {
             if draft.count >= maxEnsembleRosterParticipants {
-                Text("Ensembles support up to \(maxEnsembleRosterParticipants) participants.")
+                Text("Panels support up to \(maxEnsembleRosterParticipants) participants.")
             }
         }
     }

@@ -1307,7 +1307,7 @@ export function RosterSettingsPanel({
           <p className="settings-roster-intro">
             Build and refine reusable ensemble line-ups. Each preset is a saved roster of
             participants — provider, model, reasoning, permissions, role and brief — that you can
-            apply to any ensemble chat. The composer keeps its compact editor; this is the roomy one.
+            apply to any Panel chat. The composer keeps its compact editor; this is the roomy one.
           </p>
         </div>
         <div className="settings-roster-transfer-actions">

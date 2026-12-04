@@ -1344,7 +1344,7 @@ export function EnsembleParticipantsAboveRow({
     <div
       className={`ensemble-above-row${animateEntrance ? ' ensemble-above-row-entering' : ''}`}
       role="region"
-      aria-label="Ensemble participants"
+      aria-label="Panel participants"
     >
       <div
         ref={chipsContainerRef}
@@ -1620,7 +1620,7 @@ export function EnsembleParticipantsAboveRow({
             disabled={!canAddParticipant}
             title={
               participants.length >= MAX_ENSEMBLE_PARTICIPANTS
-                ? `Ensembles support up to ${MAX_ENSEMBLE_PARTICIPANTS} participants.`
+                ? `Panels support up to ${MAX_ENSEMBLE_PARTICIPANTS} participants.`
                 : isRoundRunning
                   ? 'Add this participant to the remaining live roster.'
                   : 'Add another participant'
@@ -1665,13 +1665,13 @@ export function EnsembleParticipantsAboveRow({
                   ? 'Assign another Boss before removing this participant.'
                 : isRoundRunning
                   ? participants.length <= 1
-                    ? 'An Ensemble must retain one participant.'
+                    ? 'A Panel must retain one participant.'
                     : 'Remove this participant from the live roster. An executing seat is removed when its current execution finishes.'
                   : participants.length <= MIN_ENSEMBLE_PARTICIPANTS
-                    ? 'Removing this leaves no panel — the thread switches Ensemble off and continues with the remaining agent.'
+                    ? 'Removing this leaves no Panel — the thread switches Panel off and continues with the remaining agent.'
                     : 'Remove the selected participant'
             }
-            aria-label="Remove selected Ensemble participant"
+            aria-label="Remove selected Panel participant"
           >
             −
           </button>
@@ -2095,7 +2095,7 @@ export function EnsembleAddParticipantButton({
       popoverClassName={`is-ensemble-add-participant${
         popoverClassName ? ` ${popoverClassName}` : ''
       }`}
-      dialogAriaLabel="Configure and add Ensemble participant"
+      dialogAriaLabel="Configure and add Panel participant"
       customTrigger={
         customTrigger || {
           className: 'ensemble-above-add-participant',
@@ -2104,7 +2104,7 @@ export function EnsembleAddParticipantButton({
             !disabled && availableProviderGroups.length === 0
               ? 'Connect a provider before adding a participant.'
               : title,
-          ariaLabel: 'Add Ensemble participant'
+          ariaLabel: 'Add Panel participant'
         }
       }
       confirmActions={[
@@ -2876,12 +2876,12 @@ export function EnsembleParticipantAuthorityControls({
         <PillButton
           size="compact"
           className="ensemble-above-overflow-toggle is-enabled"
-          aria-label={`Enabled in ensemble rounds for ${participantLabel}`}
+          aria-label={`Enabled in Panel rounds for ${participantLabel}`}
           aria-pressed={enabled}
           title={
             enabled
-              ? 'Included in Ensemble rounds.'
-              : 'Excluded from Ensemble rounds.'
+              ? 'Included in Panel rounds.'
+              : 'Excluded from Panel rounds.'
           }
           disabled={locked}
           onClick={() => onEnabledChange(!enabled)}
@@ -3584,9 +3584,9 @@ export function EnsembleChipRolePicker({
           <PillButton
             size="compact"
             className="ensemble-above-overflow-toggle is-enabled"
-            aria-label={`Enabled in ensemble rounds for ${providerLabel}`}
+            aria-label={`Enabled in Panel rounds for ${providerLabel}`}
             aria-pressed={participant.enabled}
-            title={participant.enabled ? 'Included in Ensemble rounds.' : 'Excluded from Ensemble rounds.'}
+            title={participant.enabled ? 'Included in Panel rounds.' : 'Excluded from Panel rounds.'}
             disabled={locked}
             onClick={() => onPatch({ enabled: !participant.enabled })}
           >

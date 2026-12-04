@@ -1,4 +1,18 @@
 import { isTeamRoundId, teamPeerRoster } from '../team/TeamRound'
+import { conflictingTeamTask, summarizeTeamWork } from '../team/TeamTasks'
+import { collaborationPermissionPreset } from '../../shared/collaborationPermissions'
+import {
+  panelDrainDecision,
+  panelOpeningSeat,
+  panelAssignmentStage,
+  panelBlockingSummary,
+  nextPanelReviewRetry,
+  parsePanelTaskResult,
+  panelRoleForSeat,
+  panelWorkBelongs,
+  panelSeatUnavailable,
+  pendingPanelWork
+} from './PanelDispatch'
 import { resolve } from 'node:path'
 import { statsAreEstimated } from '../../shared/tokenEstimate'
 import { isPlaceholderThreadTitle } from '../../shared/threadTitles'
@@ -1385,6 +1399,7 @@ interface PendingParticipantSeatChange {
 }
 
 interface ActiveRoundRuntime {
+  panelDeliveries?: Set<string>
   teamWaveStarted?: true
   /** Shared pre-round history for all peers, including those queued for capacity. */
   teamOpeningMessages?: ChatMessage[]
@@ -5116,6 +5131,27 @@ export class EnsembleOrchestrator {
     return true
   }
 
+  recordPanelTaskResult(runId: string | undefined, value: unknown) {
+    const run = runId ? this.actionableRunForTool(runId) : undefined
+    const runtime = run && this.roundsByChatId.get(run.chatId)
+    const chat = run && this.deps.getChat(run.chatId)
+    const result = parsePanelTaskResult(value)
+    const assignment = chat?.ensemble?.bossmanControlState?.assignments?.find(
+      (item) => item.id === result?.id && item.participantId === run?.participant.id &&
+        (item.status === 'open' || item.status === 'in_progress') && panelWorkBelongs(chat, item)
+    )
+    if (!runtime?.panelDeliveries || !this.ownsRunningRound(runtime) || !result || !assignment) {
+      return { ok: false, error: 'An active Panel assignment and its current owner are required.' }
+    }
+    this.updateBossmanControlState(runtime, (state) => ({
+      ...state,
+      assignments: state.assignments?.map((item) => item.id === assignment.id
+        ? { ...item, status: result.status, reason: result.reason, updatedAt: this.deps.nowIso() }
+        : item)
+    }))
+    return { ok: true, assignmentId: assignment.id, status: result.status }
+  }
+
   async bossmanControlForRun(
     runId: string | undefined,
     input: EnsembleBossmanControlInput
@@ -8097,6 +8133,7 @@ export class EnsembleOrchestrator {
       if (assignBlocked) return assignBlocked
       const assignment = {
         id: input.assignmentId || this.nextBossmanControlId('assign'),
+        ...(runtime.panelDeliveries ? { roundId: runtime.roundId, stageRole: participant.stageRole || panelAssignmentStage(input.assignmentRole) } : {}),
         goalId: this.deps.getChat(runtime.chatId)?.activeGoal?.id,
         participantId: participant.id,
         objective,
@@ -8123,7 +8160,8 @@ export class EnsembleOrchestrator {
         runtime.roundId,
         `${authorityLabel} assigned ${participantDisplayName(participant)}: ${objective}`
       )
-      if (assignment.due === 'next_turn' || assignment.due === 'this_round') {
+      if ((!runtime.panelDeliveries || (participant.id !== callerId && assignment.status === 'open')) &&
+          (assignment.due === 'next_turn' || assignment.due === 'this_round')) {
         this.routeBossmanTargets(
           runtime,
           [participant.id],
@@ -8325,6 +8363,7 @@ export class EnsembleOrchestrator {
       const gateChat = this.deps.getChat(runtime.chatId)
       const gate = {
         id: input.gateId || this.nextBossmanControlId('gate'),
+        ...(runtime.panelDeliveries ? { roundId: runtime.roundId } : {}),
         reviewerParticipantId: reviewer.id,
         scope,
         criteria: normalizeBossmanText(input.acceptanceCriteria, 1000) || undefined,
@@ -11747,7 +11786,9 @@ export class EnsembleOrchestrator {
         error: Exclude<EnsembleFanoutAllResult['error'], undefined>
       } {
     const explicitTargets = normalizeTargetList(rawTargets)
-    const participants = this.scopedFanoutParticipants(chat)
+    const participants = this.scopedFanoutParticipants(chat).map((seat) =>
+      runtime.panelDeliveries ? panelRoleForSeat(chat, seat) : seat
+    )
     const activeParticipantIds = new Set<string>()
     for (const active of this.runsByRunId.values()) {
       if (active.chatId === runtime.chatId && active.roundId === runtime.roundId) {
@@ -12031,7 +12072,12 @@ export class EnsembleOrchestrator {
     // write TaskWraith's private asset store. Exact derivation proves that
     // before this gate, so they need no writer lane or workspace exclusion.
     if (proposedResourcePaths?.length === 0) return { ok: true }
-    const lane = this.deps.getChat(run.chatId)?.ensemble?.activeRound?.lanes?.[run.laneId]
+    const chat = this.deps.getChat(run.chatId)
+    if (chat && isTeamRoundId(run.roundId) && proposedResourcePaths) {
+      const conflict = conflictingTeamTask(chat, run.participant.id, input.workspacePath, proposedResourcePaths)
+      if (conflict) return { ok: false, reason: `Team task ${conflict.id} owns this write scope. Wait for that task to finish before editing.` }
+    }
+    const lane = chat?.ensemble?.activeRound?.lanes?.[run.laneId]
     if (lane?.intent !== 'write') {
       return {
         ok: false,
@@ -13128,6 +13174,9 @@ export class EnsembleOrchestrator {
       roundId: wakeup.roundId,
       sender,
       prompt: round.prompt,
+      ...(collaborationPermissionPreset(chat) && !round.dmTargetParticipantId
+        ? { panelDeliveries: new Set<string>() }
+        : {}),
       ...(round.dmTargetParticipantId
         ? { dmTargetParticipantId: round.dmTargetParticipantId }
         : {}),
@@ -14287,6 +14336,10 @@ export class EnsembleOrchestrator {
       throw new Error('Prepared Ensemble chat changed immutable round authority.')
     }
     const isTeam = chat.ensemble.collaborationMode === 'team'
+    const config = chat.ensemble
+    const coordinatedPanel = !isTeam && !dmTargetParticipantId && Boolean(collaborationPermissionPreset(chat))
+    const openingSeat = coordinatedPanel ? panelOpeningSeat(config, getOrderedEnsembleParticipants(config, prompt)) : undefined
+    const panelBossId = config.bossmanParticipantId || (!dmTargetParticipantId ? openingSeat?.id : undefined)
     if (isTeam && dmTargetParticipantId)
       throw new Error('Team requests go to every enabled peer. Remove the directed recipient.')
     if (isTeam && !concurrentLanesEnabled())
@@ -14349,18 +14402,19 @@ export class EnsembleOrchestrator {
     )
     const promptForParticipants = promptWithAttachmentReferences(prompt, normalizedImageAttachments)
     const orchestrationMode = resolveEnsembleOrchestrationMode(chat.ensemble)
-    const maxContinuationHops = resolveMaxContinuationHops(chat.ensemble)
+    const maxContinuationHops = coordinatedPanel
+      ? Math.max(48, resolveMaxContinuationHops(chat.ensemble))
+      : resolveMaxContinuationHops(chat.ensemble)
     // Directed user rounds are a hard routing boundary. Clamp fan-out here as
     // defence-in-depth even when an older or remote caller forgets to do so;
     // otherwise a one-participant DM can inherit a roster-wide concurrent
     // policy, either widening scope or failing the concurrent participant
     // count check below.
-    const requestedFanoutPolicy = isTeam || dmTargetParticipant
+    const requestedFanoutPolicy: EnsembleFanoutPolicy = isTeam || dmTargetParticipant
       ? 'off'
-      : resolveRequestedEnsembleFanoutPolicy(chat.ensemble, {
-          concurrentMode,
-          fanoutPolicy
-        })
+      : coordinatedPanel
+        ? requestedParticipants.length < 2 ? 'off' : 'all'
+        : resolveRequestedEnsembleFanoutPolicy(chat.ensemble, { concurrentMode, fanoutPolicy })
     const requestedConcurrentMode = fanoutPolicyEnablesConcurrent(requestedFanoutPolicy)
     const concurrentCheck = canStartConcurrentRound({
       concurrentLanesEnabled: concurrentLanesEnabled(),
@@ -14389,7 +14443,7 @@ export class EnsembleOrchestrator {
     }
     const captainParticipantIds = configuredEnsembleCaptainParticipantIds({
       participants: chat.ensemble.participants,
-      bossmanParticipantId: chat.ensemble.bossmanParticipantId,
+      bossmanParticipantId: panelBossId,
       captainParticipantIds: chat.ensemble.captainParticipantIds,
       secondInCommandParticipantId: chat.ensemble.secondInCommandParticipantId
     })
@@ -14399,7 +14453,7 @@ export class EnsembleOrchestrator {
     const roundSynthesizer = isTeam ? undefined : electRoundSynthesizer({
       participants: ordered,
       configuredParticipantId: configuredSynthesizerParticipantId,
-      bossmanParticipantId: chat.ensemble.bossmanParticipantId,
+      bossmanParticipantId: panelBossId,
       captainParticipantIds
     })
     const round: EnsembleRoundState = {
@@ -14418,8 +14472,8 @@ export class EnsembleOrchestrator {
       continuationHops: 0,
       maxContinuationHops,
       continuationPass: 1,
-      ...(chat.ensemble.bossmanParticipantId
-        ? { bossmanParticipantId: chat.ensemble.bossmanParticipantId }
+      ...(panelBossId
+        ? { bossmanParticipantId: panelBossId }
         : {}),
       captainParticipantIds,
       ...(secondInCommandParticipantId ? { secondInCommandParticipantId } : {}),
@@ -14508,14 +14562,15 @@ export class EnsembleOrchestrator {
       sender,
       prompt: promptForParticipants,
       ...(isTeam ? { teamOpeningMessages: chat.messages.slice() } : {}),
+      ...(coordinatedPanel ? { panelDeliveries: new Set<string>() } : {}),
       ...(dmTargetParticipant ? { dmTargetParticipantId: dmTargetParticipant.id } : {}),
       imageAttachments: normalizedImageAttachments,
       imageThumbnails: normalizedImageThumbnails,
       ...(discordContextSnapshots.length > 0 ? { discordContextSnapshots } : {}),
       cancelled: false,
       queuedPrompts: [...carryOverQueue],
-      ...(chat.ensemble.bossmanParticipantId
-        ? { bossmanParticipantId: chat.ensemble.bossmanParticipantId }
+      ...(panelBossId
+        ? { bossmanParticipantId: panelBossId }
         : {}),
       captainParticipantIds,
       ...(secondInCommandParticipantId ? { secondInCommandParticipantId } : {}),
@@ -14623,7 +14678,7 @@ export class EnsembleOrchestrator {
         // scout/writer fan-out re-fire (contract v1.1 — only a corrected
         // chat-opening prompt re-fires the scout wave, and that re-enters
         // through a NORMAL send, not this steer path).
-        this.runRound(runtime, ordered, {
+        this.runRound(runtime, runtime.panelDeliveries && openingSeat && !rewind ? [openingSeat] : ordered, {
           backgroundParticipants,
           ...(rewind ? { skipPreamble: true } : {})
         }).catch((error) => this.failUnexpectedRound(runtime, error))
@@ -14889,7 +14944,23 @@ export class EnsembleOrchestrator {
         onCompleteRuns: (runs) => { succeeded = runs.some((run) => run.status === 'answered') }
       })
       if (this.ownsRunningRound(runtime)) {
-        this.finishRound(runtime.chatId, runtime.roundId, succeeded ? 'completed' : 'failed')
+        const latest = this.deps.getChat(runtime.chatId)
+        const work = latest ? summarizeTeamWork(latest) : undefined
+        const pending = work ? [...work.unclaimed, ...work.claimed, ...work.blocked] : []
+        if (pending.length) {
+          this.appendRoundStatus(
+            runtime.chatId,
+            runtime.roundId,
+            `Team blocked. ${pending.length} task(s) still need work.`
+          )
+        } else if (work?.unanswered.length) {
+          this.appendRoundStatus(
+            runtime.chatId,
+            runtime.roundId,
+            `${work.unanswered.length} Team member(s) ended without an answer.`
+          )
+        }
+        this.finishRound(runtime.chatId, runtime.roundId, succeeded && pending.length === 0 ? 'completed' : 'failed')
         this.clearRuntimeIfCurrent(runtime)
       }
       return
@@ -14920,12 +14991,12 @@ export class EnsembleOrchestrator {
     // is assigned, a host-owned user-preflight claim + ack pass.
     const chatForFanout = this.deps.getChat(runtime.chatId)
     const roundFanoutPolicy = runtime.fanoutPolicy ?? (runtime.concurrentMode ? 'read_only' : 'off')
-    const readFanoutRequested = fanoutPolicyAllowsRead(roundFanoutPolicy)
+    const readFanoutRequested = !runtime.panelDeliveries && fanoutPolicyAllowsRead(roundFanoutPolicy)
     const writerFanoutRequested = fanoutPolicyAllowsWriters(roundFanoutPolicy)
     const shouldRunReadOnlyFanout = readFanoutRequested
     const shouldRunOpeningScoutFanout =
       !options.skipPreamble || options.repeatOpeningScoutFanout === true
-    const shouldRunOpeningWriterFanout = !options.skipPreamble
+    const shouldRunOpeningWriterFanout = !runtime.panelDeliveries && !options.skipPreamble
     if (
       ((shouldRunOpeningScoutFanout && shouldRunReadOnlyFanout) ||
         (shouldRunOpeningWriterFanout && writerFanoutRequested)) &&
@@ -15200,6 +15271,12 @@ export class EnsembleOrchestrator {
         }
       }
       let participant = remaining.shift()!
+      if (runtime.panelDeliveries) {
+        participant = panelRoleForSeat(chat, participant)
+        for (const item of pendingPanelWork(chat)) {
+          if (item.owner === participant.id) runtime.panelDeliveries.add(item.key)
+        }
+      }
       runtime.userFanoutSerialParticipantIds?.delete(participant.id)
       if (runtime.userFanoutSerialParticipantIds?.size === 0) {
         runtime.userFanoutSerialParticipantIds = undefined
@@ -15434,11 +15511,17 @@ export class EnsembleOrchestrator {
         ...runScopedExternalPathGrants,
         ...(runtime.externalPathGrants || [])
       ]
+      const dispatchPermissionOptions = {
+        ensembleLaneId: run.laneId,
+        ...(resumeWakeup?.panelReviewRetry
+          ? { presetId: 'read_only', ignoreOverrides: true, disallowTrustedSession: true }
+          : {})
+      }
       let permissions = this.resolveParticipantPermissions(
         dispatchChat,
         participant,
         participantExternalPathGrants,
-        { ensembleLaneId: run.laneId }
+        dispatchPermissionOptions
       )
       const requestedProviderSessionId =
         run.providerSessionId || participant.linkedProviderSessionId || null
@@ -15457,7 +15540,9 @@ export class EnsembleOrchestrator {
       // The persisted `chat.ensemble.selfReflective` toggle (future
       // UI control) takes precedence so an explicit pre-set isn't
       // accidentally overridden by a non-discuss round.
-      const admittedEnsemble = dispatchChat.ensemble!
+      const admittedEnsemble = runtime.panelDeliveries
+        ? { ...dispatchChat.ensemble!, bossmanParticipantId: runtime.bossmanParticipantId }
+        : dispatchChat.ensemble!
       const baseEnsembleConfigForRound: EnsembleConfig = runtime.selfReflective
         ? { ...admittedEnsemble, selfReflective: true }
         : admittedEnsemble
@@ -15578,7 +15663,7 @@ export class EnsembleOrchestrator {
         dispatchChat,
         participant,
         participantExternalPathGrants,
-        { ensembleLaneId: run.laneId }
+        dispatchPermissionOptions
       )
       // Poll-response turn (1.0.4-AN extension): consume this seat's pending
       // vote-only directive, if any, and lead the prompt with it so the routed
@@ -15589,9 +15674,9 @@ export class EnsembleOrchestrator {
         runtime.pollVoteDirectiveByParticipantId?.delete(participant.id)
         runtime.pollSummonsParticipantIds?.delete(participant.id)
       }
-      const basePromptForParticipant =
-        options.promptOverride ||
-        (resumeWakeup ? formatWakeupResumePrompt(runtime.prompt, resumeWakeup) : runtime.prompt)
+      const basePromptForParticipant = options.promptOverride || (resumeWakeup
+        ? formatWakeupResumePrompt(runtime.prompt, resumeWakeup)
+        : runtime.prompt)
       const currentPromptForParticipant = pollVoteEntry
         ? `${pollVoteEntry.directive}\n\n${basePromptForParticipant}`
         : basePromptForParticipant
@@ -16649,7 +16734,7 @@ export class EnsembleOrchestrator {
       !runtime.cancelled &&
       !runtime.returnedControlToUser &&
       runtime.queuedPrompts.length === 0 &&
-      this.hasPendingWakeups(runtime)
+      (this.hasPendingWakeups(runtime) || runtime.readyWakeups?.length)
     ) {
       const wakeup = await this.waitForNextWakeup(runtime)
       if (wakeup && !runtime.cancelled) {
@@ -17230,7 +17315,39 @@ export class EnsembleOrchestrator {
     if (continuationLimitStillOwnsClose) {
       this.notifyContinuationLimitReached(runtime)
     }
-    if (this.startFinalSynthesisTurn(runtime, this.deps.getChat(runtime.chatId))) return
+    const blocked = !runtime.cancelled && runtime.panelDeliveries && chat &&
+      (!runtime.returnedControlToUser || pendingPanelWork(chat).length > 0) && panelBlockingSummary(chat)
+    const retry = blocked && chat && !runtime.returnedControlToUser && !runtime.queuedPrompts.length &&
+      this.deps.scheduleWakeupTimer && nextPanelReviewRetry(chat, this.deps.now())
+    if (retry && chat) {
+      const wakeup: EnsembleWakeupRecord = {
+        wakeupId: retry.wakeupId,
+        chatId: runtime.chatId,
+        roundId: runtime.roundId,
+        participantId: retry.seat.id,
+        panelReviewRetry: true,
+        provider: retry.seat.provider,
+        role: retry.seat.role,
+        stageRole: retry.seat.stageRole ?? null,
+        scheduledAt: this.deps.nowIso(),
+        wakeAt: retry.wakeAt,
+        status: 'pending',
+        reason: retry.reason,
+        cancelOnUserInput: true
+      }
+      wakeup.dispatchReceipt = this.buildWakeupDispatchReceipt(chat, wakeup)
+      runtime.pendingWakeups ??= new Map()
+      runtime.pendingWakeups.set(wakeup.wakeupId, wakeup)
+      this.saveWakeupRecord(chat, wakeup)
+      this.updateSleepingRoundState(runtime.chatId, runtime.roundId)
+      this.deps.scheduleWakeupTimer?.(wakeup)
+      this.appendRoundStatus(runtime.chatId, runtime.roundId, `Review waiting for ${participantDisplayName(retry.seat)} until ${retry.wakeAt}.`)
+      void this.trackRoundActivity(runtime, this.runRound(runtime, [], { skipPreamble: true }))
+      return
+    }
+    if (blocked) {
+      this.appendRoundStatus(runtime.chatId, runtime.roundId, blocked)
+    } else if (this.startFinalSynthesisTurn(runtime, this.deps.getChat(runtime.chatId))) return
     const quarantinedLegacyPrompts = !runtime.cancelled
       ? runtime.quarantinedLegacyQueuedPrompts || []
       : []
@@ -17239,7 +17356,7 @@ export class EnsembleOrchestrator {
     this.finishRound(
       runtime.chatId,
       runtime.roundId,
-      runtime.cancelled ? 'cancelled' : 'completed',
+      runtime.cancelled ? 'cancelled' : blocked ? 'failed' : 'completed',
       {
         queuedPromptEntries: leftoverQueue,
         quarantinedLegacyPrompts
@@ -17253,7 +17370,15 @@ export class EnsembleOrchestrator {
     chat: ChatRecord | null | undefined
   ): boolean {
     const round = chat?.ensemble?.activeRound
-    const synthesizerParticipantId = round?.synthesizerParticipantId
+    const configuredSynthesizer = chat?.ensemble?.participants.find(
+      (seat) => seat.id === round?.synthesizerParticipantId
+    )
+    const synthesizerParticipantId = runtime.panelDeliveries && chat &&
+      (!configuredSynthesizer || panelSeatUnavailable(chat, configuredSynthesizer))
+      ? this.activeActingCaptainParticipantId(chat, runtime) || chat.ensemble?.participants.find(
+          (seat) => !isBackgroundParticipant(seat) && !panelSeatUnavailable(chat, seat)
+        )?.id
+      : round?.synthesizerParticipantId
     const hasStructuredSummary = Boolean(
       round &&
         synthesizerParticipantId &&
@@ -17266,11 +17391,11 @@ export class EnsembleOrchestrator {
     )
     if (
       !shouldAttemptFinalSynthesis({
-        round,
+        round: round && { ...round, synthesizerParticipantId },
         hasStructuredSummary,
         attemptedInRuntime: runtime.finalSynthesisTurnAttempted === true,
         missionWasActiveAtStart:
-          Boolean(runtime.roundStartGoalId) && runtime.roundStartGoalWasTerminal !== true,
+          Boolean(runtime.panelDeliveries) || (Boolean(runtime.roundStartGoalId) && runtime.roundStartGoalWasTerminal !== true),
         cancelled: runtime.cancelled,
         returnedControlToUser: runtime.returnedControlToUser === true,
         queuedPromptCount: runtime.queuedPrompts.length
@@ -17295,6 +17420,7 @@ export class EnsembleOrchestrator {
       currentRound?.roundId === runtime.roundId
         ? {
             ...currentRound,
+            synthesizerParticipantId,
             synthesisStatus: 'pending',
             synthesisAttemptedAt: attemptedAt
           }
@@ -17339,7 +17465,9 @@ export class EnsembleOrchestrator {
         error: Exclude<EnsembleFanoutResult['error'], undefined>
       } {
     const explicitTargets = normalizeTargetList(rawTargets)
-    const participants = this.scopedFanoutParticipants(chat)
+    const participants = this.scopedFanoutParticipants(chat).map((seat) =>
+      runtime.panelDeliveries ? panelRoleForSeat(chat, seat) : seat
+    )
     const activeParticipantIds = new Set<string>()
     for (const active of this.runsByRunId.values()) {
       if (active.chatId === runtime.chatId && active.roundId === runtime.roundId) {
@@ -17365,6 +17493,7 @@ export class EnsembleOrchestrator {
     )
     const isEligible = (participant: EnsembleParticipant): boolean => {
       if (!participant.enabled) return false
+      if (runtime.panelDeliveries && panelSeatUnavailable(chat, participant)) return false
       if (!isEnsembleSeatProvider(participant.provider)) return false
       if (participant.id === run.participant.id) return false
       if (authorityParticipantIds.has(participant.id)) return false
@@ -17413,6 +17542,13 @@ export class EnsembleOrchestrator {
         return {
           ok: false,
           message: `ensemble_fanout: target "${rawTarget}" did not resolve to an enabled participant.`,
+          error: 'invalid_target'
+        }
+      }
+      if (runtime.panelDeliveries && panelSeatUnavailable(chat, participant)) {
+        return {
+          ok: false,
+          message: `Panel member ${participantDisplayName(participant)} is unavailable for this request. Reassign the work or report the blocker.`,
           error: 'invalid_target'
         }
       }
@@ -17938,10 +18074,13 @@ export class EnsembleOrchestrator {
       options.forceReadOnlyDispatch ||
       (mode === 'locked_writers' && !options.writeScopesByParticipantId?.has(participantId))
     const lanePlans = participants.map((participant) => {
-      const currentParticipant =
+      const configuredParticipant =
         dispatchPlanChat.ensemble?.participants?.find(
           (candidate) => candidate.id === participant.id
         ) || participant
+      const currentParticipant = runtime.panelDeliveries
+        ? panelRoleForSeat(dispatchPlanChat, configuredParticipant)
+        : configuredParticipant
       const forceReadOnly = forceReadOnlyForParticipant(currentParticipant.id)
       const permissions = forceReadOnly
         ? this.resolveForcedReadOnlyFanoutPermissions(
@@ -18055,6 +18194,11 @@ export class EnsembleOrchestrator {
     // even when a later seed throws, so a registered run is never left out
     // of the durable record.
     const seedBase = this.deps.getChat(runtime.chatId) || chat
+    if (runtime.panelDeliveries) {
+      const deliveries = runtime.panelDeliveries
+      const owners = new Set(lanePlans.map(({ participant }) => participant.id))
+      for (const item of pendingPanelWork(seedBase)) if (owners.has(item.owner)) deliveries.add(item.key)
+    }
     const priorSeedOverlay = this.flushChatOverlay
     this.flushChatOverlay = { chatId: runtime.chatId, chat: seedBase }
     let laneRuns: ActiveParticipantRun[]
@@ -19496,6 +19640,34 @@ export class EnsembleOrchestrator {
     // panel merely because the requested recipient is temporarily ineligible;
     // the drain invariant will hold the round in recoverable waiting instead.
     if (runtime.midRunSteeringTargetParticipantId) return null
+    if (runtime.panelDeliveries && chat.ensemble) {
+      if (goalBecameTerminalDuringRound({
+        activeGoal: chat.activeGoal,
+        roundStartGoalId: runtime.roundStartGoalId,
+        roundStartGoalWasTerminal: runtime.roundStartGoalWasTerminal
+      })) return null
+      if (runtime.continuationHops >= runtime.maxContinuationHops) {
+        runtime.continuationLimitPending = true
+        return null
+      }
+      const bossId = this.activeBossmanParticipantId(chat, runtime)
+      const bossUnavailable = this.primaryBossUnavailable(chat, runtime, bossId).unavailable
+      const owner = bossUnavailable
+        ? this.activeActingCaptainParticipantId(chat, runtime) : bossId
+      const roster = getOrderedEnsembleParticipants(chat.ensemble, runtime.prompt).filter((seat) =>
+        !isBackgroundParticipant(seat) && !runtime.unreachableParticipantIds?.has(seat.id) &&
+        !this.activeBossmanQuarantine(chat, runtime.roundId, seat.id) && !this.bossmanBudgetBlock(runtime, seat.id, 'extra_turn'))
+      const next = panelDrainDecision(chat, roster, owner, runtime.panelDeliveries, bossUnavailable)
+        .slice(0, runtime.maxContinuationHops - runtime.continuationHops)
+      if (!next.length) return null
+      for (const seat of next) runtime.fannedOutParticipantIds?.delete(seat.id)
+      runtime.continuationHops += next.length
+      this.updateChatRound(runtime.chatId, (round) => round && {
+        ...round,
+        continuationHops: runtime.continuationHops
+      })
+      return next
+    }
     // Stop once the goal leaves 'active' — completed (done), blocked, or paused.
     // Agents are prompted to call goal_complete when done and goal_blocked when
     // genuinely stuck; both hand control back to the user, so don't keep spinning
@@ -22045,18 +22217,22 @@ export class EnsembleOrchestrator {
         }
       )
     }
-    const requestedPresetId = options.presetId || participant.permissionPresetId
+    const threadPreset = collaborationPermissionPreset(chat)
+    const requestedPresetId = options.presetId || threadPreset || participant.permissionPresetId
+    const hasGrant = (seat: EnsembleParticipant, laneId?: string | null) =>
+      this.deps.isTrustedSessionGranted?.({
+        chatId: chat.appChatId,
+        provider: seat.provider,
+        workspacePath: chat.scope === 'global' ? undefined : chat.workspacePath,
+        ensembleParticipantId: seat.id,
+        ensembleLaneId: laneId,
+        runtimeProfileId: seat.runtimeProfileId
+      }) === true
     const trustedSessionGranted =
       options.disallowTrustedSession !== true &&
       requestedPresetId === 'full_access' &&
-      this.deps.isTrustedSessionGranted?.({
-        chatId: chat.appChatId,
-        provider: participant.provider,
-        workspacePath: chat.scope === 'global' ? undefined : chat.workspacePath,
-        ensembleParticipantId: participant.id,
-        ensembleLaneId: options.ensembleLaneId,
-        runtimeProfileId: participant.runtimeProfileId
-      }) === true
+      hasGrant(participant, options.ensembleLaneId) &&
+      (!threadPreset || chat.ensemble?.participants.every((seat) => !seat.enabled || hasGrant(seat)))
     const presetId =
       requestedPresetId === 'full_access' && !trustedSessionGranted
         ? 'workspace_write'
@@ -22068,7 +22244,7 @@ export class EnsembleOrchestrator {
         model: participant.model,
         settings: this.deps.getSettings(),
         presetId,
-        overrides: options.ignoreOverrides ? null : participant.permissionOverrides || null,
+        overrides: options.ignoreOverrides || threadPreset ? null : participant.permissionOverrides || null,
         // 1.0.4-AT4 — composer-level grants merge in here. The
         // resolver dedupes across (`explicit` ∪ `overrides.externalPathGrants`)
         // and provider-filters before returning, so each
