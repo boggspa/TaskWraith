@@ -364,13 +364,13 @@ const emptyProviderTotals = (): Record<ProviderId, number> =>
     WELCOME_USAGE_PROVIDER_IDS.map((provider) => [provider, 0])
   ) as Record<ProviderId, number>
 
-const formatHourLabel = (dayKey: string, hour: number): string => {
+const usageLabelDate = (dayKey: string, hour = 0): Date => {
   const [year, month, day] = dayKey.split('-').map(Number)
-  const date = new Date(year, (month || 1) - 1, day || 1, hour)
-  const dayLabel = date.toLocaleDateString([], { month: 'short', day: 'numeric' })
-  const hourLabel = date.toLocaleTimeString([], { hour: 'numeric' })
-  return `${dayLabel} ${hourLabel}`
+  return new Date(year, (month || 1) - 1, day || 1, hour)
 }
+
+const formatUsageLabel = (date: Date, formatter: Intl.DateTimeFormat): string =>
+  Number.isNaN(date.getTime()) ? date.toString() : formatter.format(date)
 
 /**
  * 1.0.5-EW44 — Compact human-readable duration formatter for the
@@ -412,12 +412,6 @@ export function formatDashboardDuration(ms: number): string {
   const days = Math.floor(totalHours / 24)
   const hours = totalHours % 24
   return hours === 0 ? `${days}d` : `${days}d ${hours}h`
-}
-
-const formatUsageDateLabel = (dayKey: string): string => {
-  const [year, month, day] = dayKey.split('-').map(Number)
-  const date = new Date(year, (month || 1) - 1, day || 1)
-  return date.toLocaleDateString([], { month: 'short', day: 'numeric' })
 }
 
 export const formatCompactUsageNumber = (value: number): string => {
@@ -947,6 +941,10 @@ export const buildWelcomeUsageDashboardDataFromActivity = (
     (best, value, hour) => (value > hourlyTotals[best] ? hour : best),
     0
   )
+  const dayFormatter = new Intl.DateTimeFormat([], { month: 'short', day: 'numeric' })
+  const hourFormatter = new Intl.DateTimeFormat([], { hour: 'numeric' })
+  const formatUsageDateLabel = (dayKey: string): string =>
+    formatUsageLabel(usageLabelDate(dayKey), dayFormatter)
   const heatmapDayCount = getWelcomeUsageHeatmapDayCount(range)
   const heatmapStart = todayStart - (heatmapDayCount - 1) * 24 * 60 * 60 * 1000
   const maxDayValue = Math.max(1, ...Array.from(dailyTotals.values()))
@@ -984,6 +982,9 @@ export const buildWelcomeUsageDashboardDataFromActivity = (
       const cellDate = new Date(cellStart)
       const dayKey = dayKeyFromTimestamp(cellStart)
       const hour = cellDate.getHours()
+      const labelDate = usageLabelDate(dayKey, hour)
+      const dayLabel = formatUsageLabel(labelDate, dayFormatter)
+      const hourLabel = formatUsageLabel(labelDate, hourFormatter)
       const bucket = hourBuckets.get(cellStart)
       const total = bucket?.totalTokens || 0
       const providerTotals = bucket ? { ...bucket.providerTotals } : emptyProviderTotals()
@@ -996,7 +997,7 @@ export const buildWelcomeUsageDashboardDataFromActivity = (
       return {
         dayKey,
         hour,
-        label: formatHourLabel(dayKey, hour),
+        label: `${dayLabel} ${hourLabel}`,
         totalTokens: total,
         providerTotals,
         level,

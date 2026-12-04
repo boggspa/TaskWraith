@@ -5313,7 +5313,7 @@ export const TranscriptPanel = memo(function TranscriptPanel({
       {currentChat?.externalProviderThreadImport && (
         <ExternalProviderThreadImportBanner metadata={currentChat.externalProviderThreadImport} />
       )}
-      {userMessageGutterEnabled !== false && (
+      {userMessageGutterEnabled !== false && userGutterMarkers.length >= 2 && (
         <TranscriptUserMessageGutter
           key={currentChat?.appChatId || 'transcript-user-gutter'}
           markers={userGutterMarkers}

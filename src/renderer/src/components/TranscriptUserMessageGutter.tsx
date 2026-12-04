@@ -371,10 +371,6 @@ export function TranscriptUserMessageGutter({
     })
   }, [contentRef, markers.length, scrollRef])
 
-  // Shared re-measure lifecycle (rAF/timeout settle belt + ResizeObserver on
-  // scroller/content/.composer-area + fonts.ready + resize + capture-scroll +
-  // filtered transitionend). Kept identical to the sibling filter rail so the
-  // two can't drift apart again. See lib/useRailFrameRemeasure.
   useRailFrameRemeasure(updateFrame, { scrollRef, contentRef, railRef })
 
   // Prefer live RAF spy when present; fall back to structural props from the

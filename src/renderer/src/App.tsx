@@ -1234,8 +1234,6 @@ const EMPTY_CONTEXT_COMPACTION_PROGRESS: readonly ContextCompactionProgressEvent
 
 // clampContextTurns moved to `src/main/PromptComposition.ts` and re-exported below.
 
-const EMPTY_WELCOME_USAGE_DASHBOARD_DATA = buildWelcomeUsageDashboardData([], [], '30d', 0)
-
 // Prompt-composition helpers moved to `src/main/PromptComposition.ts` (Phase B3 step 1).
 // Re-exported below from the canonical module so existing call sites keep working
 // without an import-statement migration; future call sites should import directly.
@@ -26389,7 +26387,7 @@ function App(): React.JSX.Element {
       .join('|')
   }, [shouldBuildWelcomeUsageDashboardDataNow, chats])
   const welcomeUsageDashboardData = useMemo(() => {
-    if (!shouldBuildWelcomeUsageDashboardDataNow) return EMPTY_WELCOME_USAGE_DASHBOARD_DATA
+    if (!shouldBuildWelcomeUsageDashboardDataNow) return undefined
     return buildWelcomeUsageDashboardData(
       usageRecords,
       chats,
@@ -26418,8 +26416,7 @@ function App(): React.JSX.Element {
   // can briefly flip true/false before the first `getUsage()` resolves.
   // Until then we show the reserved placeholder instead of mounting
   // the real dashboard (prevents appear → hide → reappear flicker).
-  const shouldShowWelcomeUsageDashboard =
-    shouldBuildWelcomeUsageDashboardDataNow && welcomeUsageDashboardData.lifetimeHasActivity
+  const shouldShowWelcomeUsageDashboard = welcomeUsageDashboardData?.lifetimeHasActivity ?? false
   const welcomeWorkspaceHeatmapEnabled =
     settings?.welcomeHeatmapPrefs?.workspaceActivityEnabled !== false
   const welcomeTaskWraithHeatmapEnabled =
@@ -30431,10 +30428,7 @@ function App(): React.JSX.Element {
                 ? 'handoff'
                 : 'idle'
     const viewerShouldShowWelcomeUsageDashboard =
-      viewerIsWelcomeChat &&
-      usageInitialized &&
-      welcomeUsageDashboardData.lifetimeHasActivity &&
-      !isMultiviewSplit
+      viewerIsWelcomeChat && shouldShowWelcomeUsageDashboard
     const viewerAttachedWindow = attachedWindow?.chatId === viewerChatId ? attachedWindow : null
     const viewerResumeAppWatchSnapshot =
       resumeAppWatchSnapshot?.chatId === viewerChatId ? resumeAppWatchSnapshot : null
@@ -31434,10 +31428,7 @@ function App(): React.JSX.Element {
       })
       const viewerCumulativeRunBaseMs = resolveCumulativeRunBaseMs(viewerChat, viewerRunStartedAt)
       const viewerShouldShowWelcomeUsageDashboard =
-        viewerIsWelcomeChat &&
-        usageInitialized &&
-        welcomeUsageDashboardData.lifetimeHasActivity &&
-        !isMultiviewSplit
+        viewerIsWelcomeChat && shouldShowWelcomeUsageDashboard
       const viewerWorkspaceActivityPath =
         viewerIsWelcomeChat && !viewerIsGlobalChat && welcomeWorkspaceHeatmapEnabled
           ? viewerWorkspace?.path || viewerChat.workspacePath || ''
@@ -32156,7 +32147,7 @@ function App(): React.JSX.Element {
       welcomeExternalHeatmapEnabled,
       welcomeHeatmapRefreshKey,
       welcomeTaskWraithHeatmapEnabled,
-      welcomeUsageDashboardData.lifetimeHasActivity,
+      shouldShowWelcomeUsageDashboard,
       welcomeWorkspaceHeatmapEnabled,
       workflowDefinitions,
       workflowDraft,
@@ -32784,7 +32775,6 @@ function App(): React.JSX.Element {
     settings,
     settingsActiveTab,
     settingsPinnedMessageGroups,
-    shouldShowWelcomeUsageDashboard,
     showAgentAuraFx,
     showBugReportSheet,
     showChangelogSheet,

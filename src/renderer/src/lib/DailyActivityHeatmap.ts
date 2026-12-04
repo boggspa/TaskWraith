@@ -367,17 +367,21 @@ export function formatDailyTokenCount(value: number): string {
   return String(Math.round(value))
 }
 
-/** Human date for a tooltip: "Mon 10 Jun 2026". */
-export function formatDailyHeatmapDate(dayKey: string): string {
-  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dayKey)
-  if (!match) return dayKey
-  const date = new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]))
-  return date.toLocaleDateString(undefined, {
+export function createDailyHeatmapDateFormatter(): Intl.DateTimeFormat {
+  return new Intl.DateTimeFormat(undefined, {
     weekday: 'short',
     day: 'numeric',
     month: 'short',
     year: 'numeric'
   })
+}
+
+/** Human date for a tooltip: "Mon 10 Jun 2026". */
+export function formatDailyHeatmapDate(dayKey: string, formatter?: Intl.DateTimeFormat): string {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dayKey)
+  if (!match) return dayKey
+  const date = new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]))
+  return (formatter ?? createDailyHeatmapDateFormatter()).format(date)
 }
 
 /**
@@ -388,9 +392,12 @@ export function formatDailyHeatmapDate(dayKey: string): string {
  * unreadable. Newlines survive in a native `title`, which is what the 90-day
  * heatmap uses too.
  */
-export function describeDailyHeatmapCell(cell: DailyHeatmapCell): string | undefined {
+export function describeDailyHeatmapCell(
+  cell: DailyHeatmapCell,
+  formatter?: Intl.DateTimeFormat
+): string | undefined {
   if (cell.isOutsideWindow || !cell.day) return undefined
-  const date = formatDailyHeatmapDate(cell.day)
+  const date = formatDailyHeatmapDate(cell.day, formatter)
   if (cell.providers.length === 0) return `${date}\nNo activity`
 
   const lines = [date]

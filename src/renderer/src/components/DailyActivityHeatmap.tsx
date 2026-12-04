@@ -29,6 +29,7 @@ import {
 import {
   DAILY_HEATMAP_ROWS,
   buildDailyHeatmapGrid,
+  createDailyHeatmapDateFormatter,
   describeDailyHeatmapCell,
   formatDailyTokenCount,
   type DailyHeatmapCell
@@ -55,7 +56,7 @@ const EXTERNAL_SCAN_WINDOW_DAYS = 90
 
 const MS_PER_DAY = 86_400_000
 
-function DailyHeatmapCellTile({ cell }: { cell: DailyHeatmapCell }) {
+function DailyHeatmapCellTile({ cell, title }: { cell: DailyHeatmapCell; title?: string }) {
   const style = {
     gridColumn: cell.column + 1,
     gridRow: cell.row + 1,
@@ -75,7 +76,7 @@ function DailyHeatmapCellTile({ cell }: { cell: DailyHeatmapCell }) {
       data-empty={cell.color ? undefined : 'true'}
       data-outside={cell.isOutsideWindow ? 'true' : undefined}
       style={style}
-      title={describeDailyHeatmapCell(cell)}
+      title={title}
     />
   )
 }
@@ -173,6 +174,7 @@ export function DailyActivityHeatmap({
     })
   }, [rollupDays, externalRecords, supplementalTaskWraithRecords, dayCount, providerFilter])
 
+  const dateFormatter = createDailyHeatmapDateFormatter()
   const rootClassName = [
     'daily-heatmap',
     showProviderFilter ? 'daily-heatmap--with-filter' : '',
@@ -234,7 +236,11 @@ export function DailyActivityHeatmap({
           }}
         >
           {grid.cells.map((cell) => (
-            <DailyHeatmapCellTile key={`${cell.column}-${cell.row}`} cell={cell} />
+            <DailyHeatmapCellTile
+              key={`${cell.column}-${cell.row}`}
+              cell={cell}
+              title={describeDailyHeatmapCell(cell, dateFormatter)}
+            />
           ))}
         </div>
         <div

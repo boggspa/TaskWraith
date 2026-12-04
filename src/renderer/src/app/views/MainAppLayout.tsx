@@ -473,7 +473,6 @@ export function MainAppLayout(props: MainAppLayoutProps): ReactNode {
     settings,
     settingsActiveTab,
     settingsPinnedMessageGroups,
-    shouldShowWelcomeUsageDashboard,
     showAgentAuraFx,
     showBugReportSheet,
     showChangelogSheet,
@@ -596,7 +595,7 @@ export function MainAppLayout(props: MainAppLayoutProps): ReactNode {
     welcomeDashboardCardEnabled,
     welcomeFitLevel,
     welcomeDashboardRegionRef,
-    welcomeUsageDashboardData,
+    welcomeUsageDashboardData: welcomeUsageData,
     workflowDefinitions,
     workspaceBoardApiReady,
     workspaceBoardCards,
@@ -2468,13 +2467,13 @@ export function MainAppLayout(props: MainAppLayoutProps): ReactNode {
                         />
                       </>
 
-                      {shouldShowWelcomeUsageDashboard && welcomeDashboardCardEnabled && (
+                      {welcomeDashboardCardEnabled && welcomeUsageData?.lifetimeHasActivity && (
                         <div
                           className="welcome-usage-region welcome-usage-region-small"
                           ref={welcomeDashboardRegionRef}
                         >
                           <WelcomeUsageDashboard
-                            data={welcomeUsageDashboardData}
+                            data={welcomeUsageData}
                             /*
                   1.0.5-EW49 — Thread the user's currency + EW34
                   overestimate bias + EW49 per-stat visibility map

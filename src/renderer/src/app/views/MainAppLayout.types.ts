@@ -10,6 +10,7 @@ import type {
 } from '../../components/RightDockSurfaceSwitcher'
 import type { ExecutionGraphProjection } from '../../lib/executionGraphProjection'
 import type { AppDriveDockStatus } from '../../lib/appDriveDockState'
+import type { WelcomeUsageDashboardData } from '../../lib/welcomeUsageDashboard'
 import type { ChatPopoutPresentation } from '../../../../shared/chatPopoutPresentation'
 import type { ExecutionGhostCardView } from '../../../../shared/executionGraphGhost'
 
@@ -555,7 +556,6 @@ export type MainAppLayoutProps = MainAppLayoutSidebarProps & {
   settings: MainAppLayoutSidebarProps['settings']
   settingsActiveTab: MainAppLayoutSidebarProps['settingsActiveTab']
   settingsPinnedMessageGroups: any
-  shouldShowWelcomeUsageDashboard: any
   showAgentAuraFx: any
   showBugReportSheet: any
   showChangelogSheet: any
@@ -694,7 +694,7 @@ export type MainAppLayoutProps = MainAppLayoutSidebarProps & {
   welcomeDashboardCardEnabled: any
   welcomeFitLevel: any
   welcomeDashboardRegionRef: any
-  welcomeUsageDashboardData: any
+  welcomeUsageDashboardData: WelcomeUsageDashboardData | undefined
   workflowDefinitions: MainAppLayoutSidebarProps['workflowDefinitions']
   workspaceBoardApiReady: MainAppLayoutSidebarProps['workspaceBoardApiReady']
   workspaceBoardCards: MainAppLayoutSidebarProps['workspaceBoardCards']

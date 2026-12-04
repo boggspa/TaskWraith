@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, type RefObject } from 'react'
+import { useEffect, type RefObject } from 'react'
 
 /** Short belt after the reactive triggers, for async roster mount / font settle. */
 const RAIL_SETTLE_TIMEOUT_MS = 160
@@ -69,55 +69,59 @@ export interface RailFrameRemeasureRefs {
  * and they drifted apart (one shipped with NO ResizeObserver at all).
  * Owning the trigger set here keeps any future rail in lockstep. The set:
  *
- *  - synchronous measure + a nested rAF (this frame + the next) + a 160ms settle
- *    belt — catches virtualized-row mount, async ensemble-roster mount, and the
+ *  - a measurement on each of the first two animation frames and a 160ms settle
+ *    timer — catches virtualized-row mount, async ensemble-roster mount, and the
  *    composer growing a frame or two after first paint;
  *  - a `ResizeObserver` on the scroller, the transcript inner, and
  *    `.composer-area` — re-clamps on column-width / content-height / composer
  *    growth WITHOUT waiting for a window resize;
+ *  - the portaled workspace terminal's mount, unmount, and size changes;
  *  - `document.fonts.ready` — closes the web-font-swap reflow gap;
  *  - `window` `resize` + capture-phase `scroll` — viewport + any-scroller changes;
  *  - a filtered `transitionend` — pins the resting frame after sidebar-collapse /
  *    dock transitions whose settled geometry lands between ResizeObserver ticks.
  *
- * Safe to call redundantly: each rail's `updateFrame` bails when the newly
- * computed frame is within <0.5px of the current one, so extra passes cause no
- * re-render, and the rails never resize what they observe (no observer feedback
- * loop). Pass a memoized `updateFrame` (its identity gates the effects).
+ * The triggers share one scheduled measurement per animation frame. This keeps
+ * geometry reads out of the synchronous React commit and groups events that
+ * report the same layout change. Pass a memoized `updateFrame` so observers
+ * stay attached across renders.
  */
 export function useRailFrameRemeasure(
   updateFrame: () => void,
   { scrollRef, contentRef, railRef }: RailFrameRemeasureRefs
 ): void {
-  useLayoutEffect(() => {
-    updateFrame()
-    const frameIds: number[] = []
-    let timeoutId: number | null = null
-    let observer: ResizeObserver | null = null
-    let fontsCancelled = false
-    if (typeof window !== 'undefined') {
-      // Nested rAF: measure next frame, then once more after it paints.
-      frameIds.push(
-        window.requestAnimationFrame(() => {
-          updateFrame()
-          frameIds.push(window.requestAnimationFrame(updateFrame))
-        })
-      )
-      timeoutId = window.setTimeout(updateFrame, RAIL_SETTLE_TIMEOUT_MS)
-      window.addEventListener('resize', updateFrame)
-      window.addEventListener('scroll', updateFrame, true)
+  // The scroller and content refs may still be unset in the rail's layout effect.
+  useEffect(() => {
+    if (typeof window === 'undefined') return
+
+    let frameId: number | null = null
+    let measureSecondFrame = true
+    let disposed = false
+    const scheduleMeasure = (): void => {
+      if (disposed || frameId !== null) return
+      frameId = window.requestAnimationFrame(() => {
+        frameId = null
+        updateFrame()
+        if (measureSecondFrame) {
+          measureSecondFrame = false
+          scheduleMeasure()
+        }
+      })
     }
+
+    scheduleMeasure()
+    const timeoutId = window.setTimeout(scheduleMeasure, RAIL_SETTLE_TIMEOUT_MS)
+    window.addEventListener('resize', scheduleMeasure)
+    window.addEventListener('scroll', scheduleMeasure, true)
+
     const scroller = scrollRef.current
     const content = contentRef.current
-    if (typeof ResizeObserver !== 'undefined') {
-      observer = new ResizeObserver(() => updateFrame())
-      // Observed at the DEFAULT content-box — load-bearing for
-      // `railClearBottomPx`. Opening the workspace terminal leaves the
-      // scroller's border-box untouched and only grows its `padding-bottom`
-      // (`--composer-terminal-scroll-under-padding`), so a content-box
-      // observation is the signal that the terminal appeared/vanished; a
-      // border-box switch here would silently strand both rails over the open
-      // terminal until an incidental scroll.
+    const pane = scroller?.closest('.app-transcript')
+    const observer =
+      typeof ResizeObserver !== 'undefined' ? new ResizeObserver(scheduleMeasure) : null
+    if (observer) {
+      // The viewport's usable height changes when padding grows, even when
+      // the scroller's border-box stays the same.
       if (scroller) observer.observe(scroller)
       if (content) observer.observe(content)
       // `.composer-area` height tracks composer/roster growth (its width is
@@ -125,32 +129,45 @@ export function useRailFrameRemeasure(
       // grows re-clamps the rail without a window resize. Note: the centred
       // `.composer-primary-stack` only exists on the welcome state, so the
       // always-present `.composer-area` is the reliable observe target.
-      const composerArea = scroller?.closest('.app-transcript')?.querySelector('.composer-area')
+      const composerArea = pane?.querySelector('.composer-area')
       if (composerArea instanceof HTMLElement) observer.observe(composerArea)
     }
-    if (typeof document !== 'undefined' && document.fonts?.ready) {
-      void document.fonts.ready.then(() => {
-        if (!fontsCancelled) updateFrame()
-      })
-    }
-    return () => {
-      fontsCancelled = true
-      observer?.disconnect()
-      for (const id of frameIds) window.cancelAnimationFrame(id)
-      if (timeoutId !== null) window.clearTimeout(timeoutId)
-      window.removeEventListener('resize', updateFrame)
-      window.removeEventListener('scroll', updateFrame, true)
-    }
-  }, [contentRef, scrollRef, updateFrame])
 
-  useEffect(() => {
-    if (typeof document === 'undefined') return undefined
+    let paneObserver: MutationObserver | null = null
+    if (pane && typeof MutationObserver !== 'undefined') {
+      let terminal: Element | null = null
+      const observeTerminal = (): void => {
+        const next = pane.querySelector(':scope > .workspace-terminal-split')
+        if (next === terminal) return
+        if (terminal) observer?.unobserve(terminal)
+        if (next) observer?.observe(next)
+        terminal = next
+        scheduleMeasure()
+      }
+      // The lazy terminal mounts as a direct portal child after the scroller's
+      // padding may have already settled. Follow the terminal's own box as it resizes.
+      paneObserver = new MutationObserver(observeTerminal)
+      paneObserver.observe(pane, { childList: true })
+      observeTerminal()
+    }
+
     const handleTransitionEnd = (event: TransitionEvent): void => {
       if (!RAIL_TRANSITION_PROPERTY_RE.test(event.propertyName)) return
       if (event.target instanceof Node && railRef?.current?.contains(event.target)) return
-      updateFrame()
+      scheduleMeasure()
     }
+    void document.fonts?.ready.then(scheduleMeasure)
     document.addEventListener('transitionend', handleTransitionEnd, true)
-    return () => document.removeEventListener('transitionend', handleTransitionEnd, true)
-  }, [railRef, updateFrame])
+
+    return () => {
+      disposed = true
+      paneObserver?.disconnect()
+      observer?.disconnect()
+      if (frameId !== null) window.cancelAnimationFrame(frameId)
+      window.clearTimeout(timeoutId)
+      window.removeEventListener('resize', scheduleMeasure)
+      window.removeEventListener('scroll', scheduleMeasure, true)
+      document.removeEventListener('transitionend', handleTransitionEnd, true)
+    }
+  }, [contentRef, railRef, scrollRef, updateFrame])
 }
