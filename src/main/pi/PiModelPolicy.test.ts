@@ -126,6 +126,7 @@ describe('catalog/policy lockstep', () => {
     const wireId = 'minimax/MiniMax-M2.7-highspeed'
     const offered = piModelsForConfiguredUpstreams(new Set(['minimax']))
     expect(offered.map((model) => model.wireId)).toEqual([
+      'minimax/MiniMax-M4',
       'minimax/MiniMax-M3',
       'minimax/MiniMax-M2.7',
       wireId

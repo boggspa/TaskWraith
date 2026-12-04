@@ -129,7 +129,6 @@ function composed(
 }
 
 function makeService(input: {
-  tamperPersistedSeal?: boolean
   provider?: ProviderId
   sealWired?: boolean
 }) {
@@ -149,10 +148,7 @@ function makeService(input: {
   const isSoloProviderSealWired = vi.fn(() => input.sealWired ?? true)
   const persistOccurrenceSeal = vi.fn(
     (_taskId: string, _runId: string, occurrenceSeal: ScheduledOccurrenceSealV2) => {
-      const persisted = input.tamperPersistedSeal
-        ? { ...occurrenceSeal, sealMac: '0'.repeat(64) }
-        : occurrenceSeal
-      current = { ...current, occurrenceSeal: persisted }
+      current = { ...current, occurrenceSeal }
       return current
     }
   )
@@ -195,65 +191,24 @@ function makeService(input: {
   }
 }
 
-describe('ScheduledOccurrenceSealService Cursor Stage 2', () => {
-  it('mints, persists, and freshly verifies the claimed running post-image', async () => {
+describe('ScheduledOccurrenceSealService retired Cursor', () => {
+  it.each([false, true])('refuses retired Cursor with broker advertised = %s', async (advertised) => {
     const fixture = makeService({})
-    const outcome = await fixture.service.sealSoloOccurrence({
-      task: fixture.current(),
-      ownerRunId: 'cursor-scheduled-run',
-      workspaceRealPath: WORKSPACE,
-      composed: fixture.composed
-    })
-
-    expect(outcome.ok).toBe(true)
-    expect(fixture.current().occurrenceSeal).toMatchObject({
-      schemaVersion: 2,
-      ownerRunId: 'cursor-scheduled-run'
-    })
-  })
-
-  it('fails closed when persistence tampers with the occurrence seal', async () => {
-    const fixture = makeService({ tamperPersistedSeal: true })
-    const outcome = await fixture.service.sealSoloOccurrence({
-      task: fixture.current(),
-      ownerRunId: 'cursor-scheduled-run',
-      workspaceRealPath: WORKSPACE,
-      composed: fixture.composed
-    })
-
-    expect(outcome).toEqual(
-      expect.objectContaining({
-        ok: false,
-        reason: expect.stringMatching(/did not verify/i)
-      })
-    )
-    expect((fixture.current().occurrenceSeal as ScheduledOccurrenceSealV2).sealMac).toBe(
-      '0'.repeat(64)
-    )
-  })
-
-  it('reports broker-intended Cursor as explicitly unsealed and keeps dispatch eligible', async () => {
-    const fixture = makeService({})
-    const dispatch = vi.fn().mockResolvedValue({ dispatched: true })
     const outcome = await fixture.service.sealSoloOccurrence({
       task: fixture.current(),
       ownerRunId: 'cursor-scheduled-run',
       workspaceRealPath: WORKSPACE,
       composed: {
         ...fixture.composed,
-        taskWraithMcpAdvertised: true,
-        taskWraithMcpProfileId: 'taskwraith-gateway-v1'
+        taskWraithMcpAdvertised: advertised,
+        taskWraithMcpProfileId: advertised ? 'taskwraith-gateway-v1' : null
       }
     })
-    if (outcome.ok !== false) {
-      await dispatch()
-    }
 
     expect(outcome).toEqual({
-      ok: 'skipped',
-      reason: expect.stringMatching(/broker-active versus visibly degraded native-only/i)
+      ok: false,
+      reason: expect.stringMatching(/Cursor is retired.*chat history/)
     })
-    expect(dispatch).toHaveBeenCalledOnce()
     expect(fixture.isSoloProviderSealWired).not.toHaveBeenCalled()
     expect(fixture.persistOccurrenceSeal).not.toHaveBeenCalled()
   })

@@ -30,9 +30,7 @@ describe('delegate_to_subthread MCP schema', () => {
         'ultracode'
       ])
     )
-    // Path-B Cursor is a live selectable seat; parents may spawn/recall a Cursor
-    // child, and a broker-active Cursor parent can use this same governed tool.
-    expect(properties?.provider?.enum).toContain('cursor')
+    expect(properties?.provider?.enum).not.toContain('cursor')
     expect(properties?.reasoningEffort?.description).toMatch(/provider\/model.*Off/i)
     expect(properties?.kimiThinking?.description).toMatch(/kimi/i)
     expect(properties?.subThreadId?.description).toMatch(/inherits.*model.*controls/i)

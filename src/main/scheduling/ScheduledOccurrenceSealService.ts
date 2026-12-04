@@ -67,6 +67,7 @@ import { cursorWriteCapable } from '../cursor/CursorCliArgs'
 import { ollamaAdvertisedToolNames } from '../ollama/OllamaToolTiers'
 import { isOllamaSmallLocalModel } from '../ollama/OllamaSmallLocalModelProfile'
 import { normalizeOllamaSessionMemory } from '../ollama/OllamaRunMemory'
+import { CURSOR_RETIRED_MESSAGE } from '../../shared/retiredProviders'
 
 /**
  * Stage-2 orchestration for the scheduled-occurrence seal: derive honest
@@ -78,8 +79,7 @@ import { normalizeOllamaSessionMemory } from '../ollama/OllamaRunMemory'
  * Scope boundaries (deliberate, documented in doctrine):
  *  - Solo, workflow-UNLINKED occurrences only. Workflow-linked and loop
  *    lanes are Stage 3.
- *  - Gemini is retired and never dispatches; runnableProviderId inside the
- *    seal engine rejects it independently.
+ *  - The seal engine independently rejects retired providers.
  */
 
 export interface ScheduledSealComposedFacts {
@@ -234,19 +234,13 @@ export class ScheduledOccurrenceSealService {
         reason: `The composed provider '${composed.provider}' does not match the claimed scheduled provider '${task.provider}'.`
       }
     }
+    if (task.provider === 'cursor') return { ok: false, reason: CURSOR_RETIRED_MESSAGE }
     if (!isScheduledSealEvidenceProvider(task.provider)) {
       return {
         ok: 'skipped',
         reason: hasScheduledSealEvidenceProducer(task.provider)
           ? `Scheduled ${task.provider} solo seals are not wired yet: its exact evidence producer is not yet connected to the final production launch-plan handoff. Dispatch remains governed by the provider's independent admission policy.`
           : `Scheduled ${task.provider} solo seals are not wired yet: this provider has no exact launch-evidence producer. Dispatch remains governed by the provider's independent admission policy.`
-      }
-    }
-    if (task.provider === 'cursor' && composed.taskWraithMcpAdvertised) {
-      return {
-        ok: 'skipped',
-        reason:
-          'Scheduled Cursor requested the TaskWraith broker, whose broker-active versus visibly degraded native-only launch plan is selected later at provider dispatch. Dispatching unsealed until that final plan is prepared before sealing.'
       }
     }
     if (!this.deps.isSoloProviderSealWired(task.provider)) {

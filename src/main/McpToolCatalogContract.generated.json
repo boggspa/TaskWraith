@@ -1,28 +1,16 @@
 {
-  "digest": "sha256:755ab9ccd18c3825e9df06eba1e72ba74955755a3d9e9e88ea0d0e1b8fec2396",
+  "digest": "sha256:3253a31f30b51cef5c43f93d47247cba20cd14c2edf8d1f093ce3784b15fabe9",
   "toolCount": 226,
   "antigravityOptIn": {
-    "digest": "sha256:9e085ba27c0dce7c08499b533a49af9ca364680d0e6bbabfe727d7c22f843478",
+    "digest": "sha256:9023cbeada5cc528c50043cefe0cb9d1ac2daef53593cefdeca34e12e8f23f0a",
     "changedPaths": [
       {
         "path": "$.agent_delegation_role.inputSchema.properties.provider.enum",
-        "from": [
-          "codex",
-          "claude",
-          "kimi",
-          "cursor",
-          "grok",
-          "ollama",
-          "pi",
-          "mistral",
-          "muse",
-          "devin"
-        ],
+        "from": ["codex", "claude", "kimi", "grok", "ollama", "pi", "mistral", "muse", "devin"],
         "to": [
           "codex",
           "claude",
           "kimi",
-          "cursor",
           "grok",
           "ollama",
           "pi",
@@ -34,23 +22,11 @@
       },
       {
         "path": "$.approval_status.inputSchema.properties.provider.enum",
-        "from": [
-          "codex",
-          "claude",
-          "kimi",
-          "cursor",
-          "grok",
-          "ollama",
-          "pi",
-          "mistral",
-          "muse",
-          "devin"
-        ],
+        "from": ["codex", "claude", "kimi", "grok", "ollama", "pi", "mistral", "muse", "devin"],
         "to": [
           "codex",
           "claude",
           "kimi",
-          "cursor",
           "grok",
           "ollama",
           "pi",
@@ -62,23 +38,11 @@
       },
       {
         "path": "$.cancel_active_run.inputSchema.properties.provider.enum",
-        "from": [
-          "codex",
-          "claude",
-          "kimi",
-          "cursor",
-          "grok",
-          "ollama",
-          "pi",
-          "mistral",
-          "muse",
-          "devin"
-        ],
+        "from": ["codex", "claude", "kimi", "grok", "ollama", "pi", "mistral", "muse", "devin"],
         "to": [
           "codex",
           "claude",
           "kimi",
-          "cursor",
           "grok",
           "ollama",
           "pi",
@@ -90,23 +54,11 @@
       },
       {
         "path": "$.create_handoff_card.inputSchema.properties.recommendedProvider.enum",
-        "from": [
-          "codex",
-          "claude",
-          "kimi",
-          "cursor",
-          "grok",
-          "ollama",
-          "pi",
-          "mistral",
-          "muse",
-          "devin"
-        ],
+        "from": ["codex", "claude", "kimi", "grok", "ollama", "pi", "mistral", "muse", "devin"],
         "to": [
           "codex",
           "claude",
           "kimi",
-          "cursor",
           "grok",
           "ollama",
           "pi",
@@ -118,23 +70,11 @@
       },
       {
         "path": "$.delegate_to_subthread.inputSchema.properties.provider.enum",
-        "from": [
-          "codex",
-          "claude",
-          "kimi",
-          "cursor",
-          "grok",
-          "ollama",
-          "pi",
-          "mistral",
-          "muse",
-          "devin"
-        ],
+        "from": ["codex", "claude", "kimi", "grok", "ollama", "pi", "mistral", "muse", "devin"],
         "to": [
           "codex",
           "claude",
           "kimi",
-          "cursor",
           "grok",
           "ollama",
           "pi",
@@ -146,23 +86,11 @@
       },
       {
         "path": "$.delegate_wave.inputSchema.properties.workers.items.properties.provider.enum",
-        "from": [
-          "codex",
-          "claude",
-          "kimi",
-          "cursor",
-          "grok",
-          "ollama",
-          "pi",
-          "mistral",
-          "muse",
-          "devin"
-        ],
+        "from": ["codex", "claude", "kimi", "grok", "ollama", "pi", "mistral", "muse", "devin"],
         "to": [
           "codex",
           "claude",
           "kimi",
-          "cursor",
           "grok",
           "ollama",
           "pi",
@@ -174,23 +102,11 @@
       },
       {
         "path": "$.ensemble_bossman_control.inputSchema.properties.provider.enum",
-        "from": [
-          "codex",
-          "claude",
-          "kimi",
-          "cursor",
-          "grok",
-          "ollama",
-          "pi",
-          "mistral",
-          "muse",
-          "devin"
-        ],
+        "from": ["codex", "claude", "kimi", "grok", "ollama", "pi", "mistral", "muse", "devin"],
         "to": [
           "codex",
           "claude",
           "kimi",
-          "cursor",
           "grok",
           "ollama",
           "pi",
@@ -202,23 +118,11 @@
       },
       {
         "path": "$.ensemble_bossman_control.inputSchema.properties.replacement.properties.provider.enum",
-        "from": [
-          "codex",
-          "claude",
-          "kimi",
-          "cursor",
-          "grok",
-          "ollama",
-          "pi",
-          "mistral",
-          "muse",
-          "devin"
-        ],
+        "from": ["codex", "claude", "kimi", "grok", "ollama", "pi", "mistral", "muse", "devin"],
         "to": [
           "codex",
           "claude",
           "kimi",
-          "cursor",
           "grok",
           "ollama",
           "pi",
@@ -230,23 +134,11 @@
       },
       {
         "path": "$.ensemble_roster_edit.inputSchema.properties.participant.properties.provider.enum",
-        "from": [
-          "codex",
-          "claude",
-          "kimi",
-          "cursor",
-          "grok",
-          "ollama",
-          "pi",
-          "mistral",
-          "muse",
-          "devin"
-        ],
+        "from": ["codex", "claude", "kimi", "grok", "ollama", "pi", "mistral", "muse", "devin"],
         "to": [
           "codex",
           "claude",
           "kimi",
-          "cursor",
           "grok",
           "ollama",
           "pi",
@@ -258,23 +150,11 @@
       },
       {
         "path": "$.ensemble_roster_edit.inputSchema.properties.preset.properties.participants.items.properties.provider.enum",
-        "from": [
-          "codex",
-          "claude",
-          "kimi",
-          "cursor",
-          "grok",
-          "ollama",
-          "pi",
-          "mistral",
-          "muse",
-          "devin"
-        ],
+        "from": ["codex", "claude", "kimi", "grok", "ollama", "pi", "mistral", "muse", "devin"],
         "to": [
           "codex",
           "claude",
           "kimi",
-          "cursor",
           "grok",
           "ollama",
           "pi",
@@ -286,23 +166,11 @@
       },
       {
         "path": "$.list_active_runs.inputSchema.properties.provider.enum",
-        "from": [
-          "codex",
-          "claude",
-          "kimi",
-          "cursor",
-          "grok",
-          "ollama",
-          "pi",
-          "mistral",
-          "muse",
-          "devin"
-        ],
+        "from": ["codex", "claude", "kimi", "grok", "ollama", "pi", "mistral", "muse", "devin"],
         "to": [
           "codex",
           "claude",
           "kimi",
-          "cursor",
           "grok",
           "ollama",
           "pi",
@@ -314,23 +182,11 @@
       },
       {
         "path": "$.provider_auth_status.inputSchema.properties.provider.enum",
-        "from": [
-          "codex",
-          "claude",
-          "kimi",
-          "cursor",
-          "grok",
-          "ollama",
-          "pi",
-          "mistral",
-          "muse",
-          "devin"
-        ],
+        "from": ["codex", "claude", "kimi", "grok", "ollama", "pi", "mistral", "muse", "devin"],
         "to": [
           "codex",
           "claude",
           "kimi",
-          "cursor",
           "grok",
           "ollama",
           "pi",
@@ -342,23 +198,11 @@
       },
       {
         "path": "$.provider_usage_status.inputSchema.properties.provider.enum",
-        "from": [
-          "codex",
-          "claude",
-          "kimi",
-          "cursor",
-          "grok",
-          "ollama",
-          "pi",
-          "mistral",
-          "muse",
-          "devin"
-        ],
+        "from": ["codex", "claude", "kimi", "grok", "ollama", "pi", "mistral", "muse", "devin"],
         "to": [
           "codex",
           "claude",
           "kimi",
-          "cursor",
           "grok",
           "ollama",
           "pi",
@@ -370,23 +214,11 @@
       },
       {
         "path": "$.raw_provider_events.inputSchema.properties.provider.enum",
-        "from": [
-          "codex",
-          "claude",
-          "kimi",
-          "cursor",
-          "grok",
-          "ollama",
-          "pi",
-          "mistral",
-          "muse",
-          "devin"
-        ],
+        "from": ["codex", "claude", "kimi", "grok", "ollama", "pi", "mistral", "muse", "devin"],
         "to": [
           "codex",
           "claude",
           "kimi",
-          "cursor",
           "grok",
           "ollama",
           "pi",
@@ -413,18 +245,7 @@
             "type": "string"
           },
           "provider": {
-            "enum": [
-              "codex",
-              "claude",
-              "kimi",
-              "cursor",
-              "grok",
-              "ollama",
-              "pi",
-              "mistral",
-              "muse",
-              "devin"
-            ],
+            "enum": ["codex", "claude", "kimi", "grok", "ollama", "pi", "mistral", "muse", "devin"],
             "type": "string"
           },
           "role": {
@@ -497,18 +318,7 @@
           },
           "provider": {
             "description": "Optional provider override. With an explicit runId in the current chat, defaults to that run's provider; otherwise defaults to the calling agent's provider.",
-            "enum": [
-              "codex",
-              "claude",
-              "kimi",
-              "cursor",
-              "grok",
-              "ollama",
-              "pi",
-              "mistral",
-              "muse",
-              "devin"
-            ],
+            "enum": ["codex", "claude", "kimi", "grok", "ollama", "pi", "mistral", "muse", "devin"],
             "type": "string"
           },
           "runId": {
@@ -1224,18 +1034,7 @@
           },
           "provider": {
             "description": "Provider that owns the run.",
-            "enum": [
-              "codex",
-              "claude",
-              "kimi",
-              "cursor",
-              "grok",
-              "ollama",
-              "pi",
-              "mistral",
-              "muse",
-              "devin"
-            ],
+            "enum": ["codex", "claude", "kimi", "grok", "ollama", "pi", "mistral", "muse", "devin"],
             "type": "string"
           },
           "runId": {
@@ -2604,18 +2403,7 @@
             "type": "string"
           },
           "recommendedProvider": {
-            "enum": [
-              "codex",
-              "claude",
-              "kimi",
-              "cursor",
-              "grok",
-              "ollama",
-              "pi",
-              "mistral",
-              "muse",
-              "devin"
-            ],
+            "enum": ["codex", "claude", "kimi", "grok", "ollama", "pi", "mistral", "muse", "devin"],
             "type": "string"
           },
           "selectedFiles": {
@@ -2920,18 +2708,7 @@
           },
           "provider": {
             "description": "Which selectable TaskWraith provider should run the sub-thread. Selection is still subject to current runtime admission.",
-            "enum": [
-              "codex",
-              "claude",
-              "kimi",
-              "cursor",
-              "grok",
-              "ollama",
-              "pi",
-              "mistral",
-              "muse",
-              "devin"
-            ],
+            "enum": ["codex", "claude", "kimi", "grok", "ollama", "pi", "mistral", "muse", "devin"],
             "type": "string"
           },
           "reasoningEffort": {
@@ -3016,7 +2793,6 @@
                     "codex",
                     "claude",
                     "kimi",
-                    "cursor",
                     "grok",
                     "ollama",
                     "pi",
@@ -3460,18 +3236,7 @@
           },
           "provider": {
             "description": "For check_quota_resets: optional provider filter.",
-            "enum": [
-              "codex",
-              "claude",
-              "kimi",
-              "cursor",
-              "grok",
-              "ollama",
-              "pi",
-              "mistral",
-              "muse",
-              "devin"
-            ],
+            "enum": ["codex", "claude", "kimi", "grok", "ollama", "pi", "mistral", "muse", "devin"],
             "type": "string"
           },
           "quarantineScope": {
@@ -3516,7 +3281,6 @@
                   "codex",
                   "claude",
                   "kimi",
-                  "cursor",
                   "grok",
                   "ollama",
                   "pi",
@@ -3904,7 +3668,6 @@
                   "codex",
                   "claude",
                   "kimi",
-                  "cursor",
                   "grok",
                   "ollama",
                   "pi",
@@ -3994,7 +3757,6 @@
                         "codex",
                         "claude",
                         "kimi",
-                        "cursor",
                         "grok",
                         "ollama",
                         "pi",
@@ -5085,18 +4847,7 @@
           },
           "provider": {
             "description": "Optional provider filter. Omit to include all providers.",
-            "enum": [
-              "codex",
-              "claude",
-              "kimi",
-              "cursor",
-              "grok",
-              "ollama",
-              "pi",
-              "mistral",
-              "muse",
-              "devin"
-            ],
+            "enum": ["codex", "claude", "kimi", "grok", "ollama", "pi", "mistral", "muse", "devin"],
             "type": "string"
           }
         },
@@ -6072,18 +5823,7 @@
       "inputSchema": {
         "properties": {
           "provider": {
-            "enum": [
-              "codex",
-              "claude",
-              "kimi",
-              "cursor",
-              "grok",
-              "ollama",
-              "pi",
-              "mistral",
-              "muse",
-              "devin"
-            ],
+            "enum": ["codex", "claude", "kimi", "grok", "ollama", "pi", "mistral", "muse", "devin"],
             "type": "string"
           }
         },
@@ -6103,18 +5843,7 @@
         "properties": {
           "provider": {
             "description": "Optional provider to filter to. Omit to return every live selectable provider.",
-            "enum": [
-              "codex",
-              "claude",
-              "kimi",
-              "cursor",
-              "grok",
-              "ollama",
-              "pi",
-              "mistral",
-              "muse",
-              "devin"
-            ],
+            "enum": ["codex", "claude", "kimi", "grok", "ollama", "pi", "mistral", "muse", "devin"],
             "type": "string"
           }
         },
@@ -6142,18 +5871,7 @@
             "type": "number"
           },
           "provider": {
-            "enum": [
-              "codex",
-              "claude",
-              "kimi",
-              "cursor",
-              "grok",
-              "ollama",
-              "pi",
-              "mistral",
-              "muse",
-              "devin"
-            ],
+            "enum": ["codex", "claude", "kimi", "grok", "ollama", "pi", "mistral", "muse", "devin"],
             "type": "string"
           },
           "runId": {

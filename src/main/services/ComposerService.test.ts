@@ -579,7 +579,6 @@ describe('ComposerService', () => {
     ['claude', 'claudeReasoningEffort'],
     ['kimi', 'kimiReasoningEffort'],
     ['grok', 'grokReasoningEffort'],
-    ['cursor', 'cursorReasoningEffort'],
     ['ollama', 'ollamaReasoningEffort'],
     ['pi', 'piReasoningEffort'],
     ['mistral', 'mistralReasoningEffort'],
@@ -1537,7 +1536,7 @@ describe('ComposerService', () => {
     expect(payload.model).toBe('grok-4.7')
   })
 
-  it('carries Grok 4.6 Extra High reasoning through direct and Cursor runs', async () => {
+  it('carries Grok 4.6 Extra High reasoning through the direct Grok route', async () => {
     const direct = await compose(
       { provider: 'grok' },
       {
@@ -1546,19 +1545,16 @@ describe('ComposerService', () => {
         grokReasoningEffort: 'xhigh'
       }
     )
-    const cursor = await compose(
-      { provider: 'cursor' },
-      {
-        provider: 'cursor',
-        selectedModelType: 'grok-4.6',
-        cursorReasoningEffort: 'xhigh',
-        cursorFastMode: true
-      }
-    )
-
     expect(direct.reasoningEffort).toBe('xhigh')
-    expect(cursor.reasoningEffort).toBe('xhigh')
-    expect(cursor.serviceTier).toBe('fast')
+  })
+
+  it('rejects a request to resume a retired Cursor chat', async () => {
+    await expect(
+      compose(
+        { provider: 'cursor' },
+        { provider: 'cursor', selectedModelType: 'grok-4.6', cursorReasoningEffort: 'xhigh' }
+      )
+    ).rejects.toThrow(/cursor is unavailable for new runs/i)
   })
 
   it('passes provider-filtered workspace access and path context to non-Codex providers', async () => {
@@ -2738,7 +2734,7 @@ describe('composeRun unattended ELEVATION (P2 verified ack honoring)', () => {
 
 describe('composeRun user custom instructions', () => {
   it('threads resolved layers into the prompt and stamps the digest patch', async () => {
-    const chat = makeChat({ provider: 'cursor' })
+    const chat = makeChat({ provider: 'grok' })
     const { deps } = makeDeps(chat)
     const resolveInstructionContext = vi.fn(() => ({
       layers: [
@@ -2757,7 +2753,7 @@ describe('composeRun user custom instructions', () => {
     const service = new ComposerService({ ...deps, resolveInstructionContext })
     const payload = await service.composeRun({
       chatId: chat.appChatId,
-      provider: 'cursor',
+      provider: 'grok',
       workspace: chat.workspacePath,
       userInput: 'Do the thing',
       selectedModelType: 'cli-default',
@@ -2768,7 +2764,7 @@ describe('composeRun user custom instructions', () => {
     expect(payload.prompt).toContain('Be terse.')
     expect(payload.composer.providerMetadataPatch).toMatchObject({
       taskWraithInstructionsDigest: 'digest-abc',
-      taskWraithInstructionsProvider: 'cursor'
+      taskWraithInstructionsProvider: 'grok'
     })
   })
 
@@ -2797,7 +2793,7 @@ describe('composeRun user custom instructions', () => {
 
 describe('composeRun prompt envelope', () => {
   it('attaches a metadata-only envelope when raw-event storage is off (the product default)', async () => {
-    const chat = makeChat({ provider: 'cursor' })
+    const chat = makeChat({ provider: 'grok' })
     // The test fixture's settings enable storeRawEvents; the PRODUCT default
     // is false (store defaults), which is the posture this test asserts.
     const { deps } = makeDeps(chat, { storeRawEvents: false })
@@ -2820,7 +2816,7 @@ describe('composeRun prompt envelope', () => {
     })
     const payload = await service.composeRun({
       chatId: chat.appChatId,
-      provider: 'cursor',
+      provider: 'grok',
       workspace: chat.workspacePath,
       userInput: 'Do the thing',
       selectedModelType: 'cli-default',
@@ -2840,7 +2836,7 @@ describe('composeRun prompt envelope', () => {
   })
 
   it('stores layer content when storeRawEvents is on', async () => {
-    const chat = makeChat({ provider: 'cursor' })
+    const chat = makeChat({ provider: 'grok' })
     const { deps } = makeDeps(chat, { storeRawEvents: true })
     const service = new ComposerService({
       ...deps,
@@ -2861,7 +2857,7 @@ describe('composeRun prompt envelope', () => {
     })
     const payload = await service.composeRun({
       chatId: chat.appChatId,
-      provider: 'cursor',
+      provider: 'grok',
       workspace: chat.workspacePath,
       userInput: 'Do the thing',
       selectedModelType: 'cli-default',

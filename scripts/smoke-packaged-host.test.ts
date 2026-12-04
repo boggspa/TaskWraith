@@ -106,10 +106,10 @@ describe('packaged production Host smoke', () => {
     expect(smoke).toContain("status.providerId !== 'antigravity'")
     expect(smoke).not.toContain('exact production main/muse closure')
     expect(smoke).toContain('main provider closure mismatch')
+    expect(smoke).not.toContain('HostNodeCursorProvider.js')
     for (const provider of [
       'Claude',
       'Codex',
-      'Cursor',
       'Devin',
       'Grok',
       'Kimi',

@@ -342,7 +342,7 @@ describe('local model pressure does not impose a fan-out wave cap', () => {
         participant('reviewer', 'claude', 'Reviewer', 2, 'opus'),
         participant('auditor', 'grok', 'Auditor', 3, 'grok-4'),
         participant('scribe', 'kimi', 'Scribe', 4, 'k3'),
-        participant('helper', 'cursor', 'Helper', 5, 'composer')
+        participant('helper', 'mistral', 'Helper', 5, 'mistral-medium-3.5')
       ])
       harness.orchestrator.startRound({
         chatId: 'ensemble-chat',

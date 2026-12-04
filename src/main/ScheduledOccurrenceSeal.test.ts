@@ -828,7 +828,7 @@ function defaultSeatForPermissions(
 }
 
 describe('signed Full Access native scheduled authority', () => {
-  it.each(['claude', 'grok', 'mistral', 'cursor'] as const)(
+  it.each(['claude', 'grok', 'mistral'] as const)(
     'accepts %s native authority only for the matching signed Full Access posture',
     (provider) => {
       const permissions = effectivePermissions({
@@ -851,28 +851,8 @@ describe('signed Full Access native scheduled authority', () => {
             }
           : provider === 'grok'
             ? { ...plan.controls, permissionMode: 'bypassPermissions', readOnlySeat: false }
-            : provider === 'mistral'
-              ? { ...plan.controls, sessionMode: 'auto-approve', readOnlySeat: false }
-              : {
-                  ...plan.controls,
-                  executionMode: 'full-access',
-                  forceMcpTools: true,
-                  approveMcpServers: true
-                }
-      const native = {
-        ...plan,
-        controls,
-        ...(provider === 'cursor'
-          ? {
-              tools: {
-                ...plan.tools,
-                taskWraithMcpAdvertised: false,
-                taskWraithMcpProfileId: null
-              },
-              controls: { ...controls, bridgeMode: 'none', brokerRegistration: 'none' }
-            }
-          : {})
-      } as ProviderLaunchAuthorityInput
+            : { ...plan.controls, sessionMode: 'auto-approve', readOnlySeat: false }
+      const native = { ...plan, controls } as ProviderLaunchAuthorityInput
       const scheduled = task({
         provider,
         runtimeProfileId: undefined,
@@ -2225,13 +2205,7 @@ describe('runtime launch and loop verifier authority', () => {
       )
     ).toThrow(/agentic services do not match/i)
 
-    for (const provider of [
-      'codex',
-      'claude',
-      'grok',
-      'cursor',
-      'ollama'
-    ] as const) {
+    for (const provider of ['codex', 'claude', 'grok', 'ollama'] as const) {
       const scheduled = task({
         provider,
         runtimeProfileId: undefined,
@@ -2262,8 +2236,7 @@ describe('runtime launch and loop verifier authority', () => {
       ['codex', providerLaunchPlan('codex')],
       ['claude', providerLaunchPlan('claude')],
       ['claude', claudeCliReadOnlyPlan()],
-      ['kimi', providerLaunchPlan('kimi')],
-      ['cursor', cursorBridgePlan('none')]
+      ['kimi', providerLaunchPlan('kimi')]
     ]
     for (const [provider, providerLaunchAuthority] of cases) {
       const scheduled = task({
@@ -2654,75 +2627,25 @@ describe('runtime launch and loop verifier authority', () => {
     ).toMatchObject({ schemaVersion: 2 })
   })
 
-  it('seals contained Cursor postures for both seat tiers and rejects bridge/resume drift', () => {
-    const readOnlyPermissions = effectivePermissions()
-    const writePermissions = effectivePermissions({
-      presetId: 'workspace_write',
-      approvalMode: 'auto_edit',
-      readOnly: false,
-      agenticServices: {
-        ...effectivePermissions().agenticServices,
-        shellCommands: 'allow',
-        fileChanges: 'allow'
-      }
-    })
+  it('rejects valid-looking native-only and brokered plans for a retired Cursor task', () => {
     const scheduled = task({
       provider: 'cursor',
       runtimeProfileId: undefined,
       selectedModelType: 'cursor-model'
     })
-    expect(
-      mintScheduledOccurrenceSeal(
-        ROOT,
-        context(scheduled, {
-          runtimeSeats: [
-            defaultSeatForPermissions('cursor', readOnlyPermissions, cursorBridgePlan('none'))
-          ]
-        }),
-        now
-      )
-    ).toMatchObject({ schemaVersion: 2 })
-    expect(
-      mintScheduledOccurrenceSeal(
-        ROOT,
-        context(scheduled, {
-          runtimeSeats: [
-            defaultSeatForPermissions(
-              'cursor',
-              writePermissions,
-              cursorBridgePlan('none', 'contained-default')
-            )
-          ]
-        }),
-        now
-      )
-    ).toMatchObject({ schemaVersion: 2 })
-    expect(() =>
-      mintScheduledOccurrenceSeal(
-        ROOT,
-        context(scheduled, {
-          runtimeSeats: [
-            defaultSeatForPermissions('cursor', writePermissions, cursorBridgePlan('none'))
-          ]
-        }),
-        now
-      )
-    ).toThrow(/Cursor execution mode does not match/i)
-    expect(() =>
-      mintScheduledOccurrenceSeal(
-        ROOT,
-        context(scheduled, {
-          runtimeSeats: [
-            defaultSeatForPermissions(
-              'cursor',
-              readOnlyPermissions,
-              cursorBridgePlan('safe-subset', 'ask')
-            )
-          ]
-        }),
-        now
-      )
-    ).toThrow(/do not advertise a TaskWraith MCP bridge/i)
+    for (const mode of ['none', 'safe-subset'] as const) {
+      expect(() =>
+        mintScheduledOccurrenceSeal(
+          ROOT,
+          context(scheduled, {
+            runtimeSeats: [
+              defaultSeatForPermissions('cursor', effectivePermissions(), cursorBridgePlan(mode))
+            ]
+          }),
+          now
+        )
+      ).toThrow(/scheduled task provider is retired/i)
+    }
   })
 
   it('reconciles AntiGravity API history with solo and ensemble seat context', () => {

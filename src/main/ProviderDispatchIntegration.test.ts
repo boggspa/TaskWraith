@@ -233,7 +233,7 @@ describe('provider dispatch integration', () => {
   it('registers missing Mistral and MiniMax M4 models inside Pi’s isolated home', () => {
     const pi = sourceBetween('async function runPiProvider(', '// 1.0.6-G4/G6 — Grok over ACP')
     const registration = sourceBetween(
-      "if (upstream === 'mistral' || upstream === 'minimax')",
+      "if (upstream === 'mistral' || upstream === 'minimax'",
       'if (isPiXiaomiTokenPlanUpstream(upstream))'
     )
 

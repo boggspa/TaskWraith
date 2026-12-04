@@ -103,7 +103,7 @@ export const PROVIDER_RUN_MANAGEMENT_DECLARATIONS = {
     binaryRuntimeProvenance: 'observed-cli-path-and-version'
   },
   cursor: {
-    offerState: 'live-selectable',
+    offerState: 'retired-history-only',
     toolMediationMode: 'hybrid-taskwraith-broker-and-provider-native',
     brokerObservability: 'broker-calls-only',
     binaryRuntimeProvenance: 'observed-cli-path-and-version'

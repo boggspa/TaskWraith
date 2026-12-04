@@ -85,7 +85,7 @@ describe('PromptCachePolicy', () => {
         expect.objectContaining({
           provider: 'cursor',
           guaranteeTier: 'best-effort',
-          retired: undefined,
+          retired: true,
           defaultMode: 'off',
           detail: expect.stringContaining('opaque cursor-agent CLI transport')
         }),

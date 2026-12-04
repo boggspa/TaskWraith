@@ -120,7 +120,7 @@ describe('concurrent fan-outs share the host cap', () => {
         participant('claude', 'claude', 'Reviewer', 2, 'workspace_write'),
         participant('grok', 'grok', 'Researcher', 3, 'workspace_write'),
         participant('kimi', 'kimi', 'Auditor', 4, 'workspace_write'),
-        participant('cursor', 'cursor', 'Scribe', 5, 'workspace_write')
+        participant('mistral', 'mistral', 'Scribe', 5, 'workspace_write')
       ])
       harness.orchestrator.startRound({
         chatId: 'ensemble-chat',
@@ -178,7 +178,7 @@ describe('concurrent fan-outs share the host cap', () => {
         participant('claude', 'claude', 'Reviewer', 2, 'workspace_write'),
         participant('grok', 'grok', 'Researcher', 3, 'workspace_write'),
         participant('kimi', 'kimi', 'Auditor', 4, 'workspace_write'),
-        participant('cursor', 'cursor', 'Scribe', 5, 'workspace_write')
+        participant('mistral', 'mistral', 'Scribe', 5, 'workspace_write')
       ])
       harness.orchestrator.startRound({
         chatId: 'ensemble-chat',
