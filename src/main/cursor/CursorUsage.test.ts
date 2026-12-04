@@ -3,6 +3,7 @@ import {
   parseCursorUsageResponse,
   buildCursorUsageSnapshot,
   loadCursorUsageSnapshot,
+  projectBuildQuota,
   cursorStateDbCandidates,
   CURSOR_STATE_DB_RELATIVE
 } from './CursorUsage'
@@ -61,11 +62,8 @@ describe('parseCursorUsageResponse', () => {
     expect(windows[0].usedPercent).toBe(33)
   })
 
-  it('emits a single 0% placeholder when planUsage has no usable percents', () => {
-    const { windows } = parseCursorUsageResponse({ planUsage: {} })
-    expect(windows).toHaveLength(1)
-    expect(windows[0].label).toBe('Included in Pro')
-    expect(windows[0].usedPercent).toBe(0)
+  it('leaves the meter absent when the dashboard omits measured usage', () => {
+    expect(parseCursorUsageResponse({ planUsage: {} }).windows).toEqual([])
   })
 
   it('clamps an over-limit percent to 100', () => {
@@ -86,6 +84,34 @@ describe('parseCursorUsageResponse', () => {
 })
 
 describe('buildCursorUsageSnapshot', () => {
+  it('shows one X weekly allowance and keeps the paid budget on the monthly reset', () => {
+    const [x, legacy] = projectBuildQuota(buildCursorUsageSnapshot({
+      ...FULL_PAYLOAD,
+      planUsage: { ...FULL_PAYLOAD.planUsage, limit: 400, includedSpend: 100 }
+    }, '2026-12-04T00:00:00Z', undefined, {
+      plan: { isMerged: false, planInfo: {
+        planName: 'Super', includedUsagePeriod: 'INCLUDED_USAGE_PERIOD_WEEKLY',
+        includedUsageResetsAt: { seconds: Date.parse('2026-12-07T00:00:00Z') / 1000 }
+      } },
+      bot: { isUnified: true, usagePercent: 22 }
+    }))
+    expect(x).toMatchObject({ provider: 'x', planType: 'Super', configured: true })
+    expect(x.windows).toMatchObject([{
+      id: 'x-shared-weekly', resetAt: '2026-12-07T00:00:00.000Z', usedPercent: 25
+    }])
+    expect(x.balances[0]).toMatchObject({ resetAt: '2030-01-01T00:00:00.000Z', amount: 15.50 })
+    expect(legacy).toMatchObject({ provider: 'cursor', configured: false, windows: [] })
+  })
+
+  it('keeps a legacy Grok Bot grant alongside Cursor monthly usage', () => {
+    const [x, legacy] = projectBuildQuota(buildCursorUsageSnapshot(FULL_PAYLOAD, '2026-12-04', 'Pro', {
+      plan: null,
+      bot: { isUnified: false, usagePercent: 30, nextResetTimestampUtc: '2026-12-07T00:00:00Z' }
+    }))
+    expect(x.configured).toBe(false)
+    expect(legacy.windows.at(-1)).toMatchObject({ id: 'cursor-grok-bot-weekly', usedPercent: 30 })
+  })
+
   it('wraps the parse into a configured snapshot', () => {
     const snap = buildCursorUsageSnapshot(
       FULL_PAYLOAD,

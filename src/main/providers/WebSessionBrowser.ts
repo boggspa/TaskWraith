@@ -1,6 +1,8 @@
 import { BrowserWindow, session as electronSession, type Cookie } from 'electron'
+import { randomUUID } from 'node:crypto'
 import {
   fetchMistralWebSubscription,
+  MISTRAL_SUBSCRIPTION_URL,
   type MistralWebSubscriptionResult
 } from '../mistral/MistralWebSubscriptionClient'
 import {
@@ -60,8 +62,9 @@ interface WebSessionCaptureSpec<Summary> {
   partition: string
   /** Suffix match against each cookie's domain, e.g. 'mistral.ai'. */
   cookieDomainSuffixes: readonly string[]
+  cookieUrl?: string
   buildCookieHeader: (cookies: Cookie[]) => string | null
-  validate: (cookieHeader: string) => Promise<Summary | null>
+  validate: (cookieHeader: string) => Promise<CapturedWebSession<Summary> | null>
 }
 
 function cookieMatchesDomain(cookie: Cookie, suffixes: readonly string[]): boolean {
@@ -122,7 +125,9 @@ async function captureWebSession<Summary>(
           return
         }
         try {
-          const cookies = await win.webContents.session.cookies.get({})
+          const cookies = await win.webContents.session.cookies.get(
+            spec.cookieUrl ? { url: spec.cookieUrl } : {}
+          )
           const scoped = cookies.filter((cookie) =>
             cookieMatchesDomain(cookie, spec.cookieDomainSuffixes)
           )
@@ -130,10 +135,10 @@ async function captureWebSession<Summary>(
           if (!header || header === lastAttemptedHeader) return
           lastAttemptedHeader = header
           inFlightValidation = true
-          const summary = await spec.validate(header)
+          const capture = await spec.validate(header)
           inFlightValidation = false
-          if (summary !== null && !settled) {
-            settle({ cookieHeader: header, summary })
+          if (capture !== null && !settled) {
+            settle(capture)
           }
         } catch {
           inFlightValidation = false
@@ -154,11 +159,18 @@ export async function importMistralWebSession(): Promise<CapturedWebSession<Mist
     windowTitle: 'Sign in to Mistral',
     // The subscription page itself: signed-out it bounces to the login form,
     // signed-in it is exactly the page the validator scrapes.
-    startUrl: 'https://admin.mistral.ai/subscription',
-    partition: 'websession-import:mistral',
+    startUrl: MISTRAL_SUBSCRIPTION_URL,
+    partition: `websession-import:mistral:${randomUUID()}`,
     cookieDomainSuffixes: ['mistral.ai'],
+    cookieUrl: MISTRAL_SUBSCRIPTION_URL,
     buildCookieHeader: (cookies) => (cookies.length ? joinCookies(cookies) : null),
-    validate: (cookieHeader) => fetchMistralWebSubscription(cookieHeader)
+    validate: async (cookieHeader) => {
+      let currentHeader = cookieHeader
+      const summary = await fetchMistralWebSubscription(cookieHeader, new Date(), (rotated) => {
+        currentHeader = rotated
+      })
+      return summary ? { cookieHeader: currentHeader, summary } : null
+    }
   })
 }
 
@@ -279,7 +291,10 @@ export async function importOllamaWebSession(): Promise<CapturedWebSession<Ollam
       if (sessionNamed.length) return joinCookies(sessionNamed)
       return joinCookies(cookies)
     },
-    validate: (cookieHeader) => fetchOllamaWebSubscription(cookieHeader)
+    validate: async (cookieHeader) => {
+      const summary = await fetchOllamaWebSubscription(cookieHeader)
+      return summary ? { cookieHeader, summary } : null
+    }
   })
 }
 

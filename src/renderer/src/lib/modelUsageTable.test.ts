@@ -935,6 +935,23 @@ describe('buildModelUsageTableForSettings — private-home supplements when exte
     expect(claude.totals.h24.runs).toBe(1)
   })
 
+  it('keeps distinct external Grok runs and removes a matching local duplicate in both views', () => {
+    const local = makeRecord({
+      provider: 'grok', model: 'grok-build', timestamp: NOW - 60_000,
+      inputTokens: 1_000, cacheReadInputTokens: 200, outputTokens: 50
+    })
+    const duplicate = { ...local, id: 'dup', timestamp: local.timestamp - 1000, workspaceId: 'external' }
+    const external = makeRecord({
+      id: 'outside', provider: 'grok', model: 'grok-build', workspaceId: 'external',
+      timestamp: NOW - 60_000, inputTokens: 900, outputTokens: 60, runCount: 3
+    })
+    const options = { ...USD, includeExternal: true }
+    const [table] = buildModelUsageTableForSettings([local], [duplicate, external], RATES, options, NOW)
+    const matrix = buildModelUsageWorkspaceMatrix([local], [duplicate, external], [], RATES, options, NOW)
+    expect(table.totals.h24).toMatchObject({ runs: 4, totalTokens: 2_210 })
+    expect(matrix.workspaces.reduce((sum, workspace) => sum + workspace.runs, 0)).toBe(4)
+  })
+
   it('folds internal grok runs into the external-only table', () => {
     const internal = [
       makeRecord({

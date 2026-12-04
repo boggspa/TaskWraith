@@ -63,14 +63,17 @@ function decodeHtmlEntities(value: string): string {
     gt: '>',
     quot: '"',
     apos: "'",
-    nbsp: ' '
+    nbsp: ' ',
+    euro: '€',
+    pound: '£',
+    dollar: '$'
   }
   return value.replace(/&(#x?[0-9a-f]+|[a-z]+);/gi, (match, entity: string) => {
     const lowered = entity.toLowerCase()
     if (lowered.startsWith('#')) {
       const hex = lowered.startsWith('#x')
       const parsed = Number.parseInt(lowered.slice(hex ? 2 : 1), hex ? 16 : 10)
-      return Number.isFinite(parsed) ? String.fromCodePoint(parsed) : match
+      return Number.isFinite(parsed) && parsed <= 0x10ffff ? String.fromCodePoint(parsed) : match
     }
     return entities[lowered] ?? match
   })
@@ -512,7 +515,7 @@ function cookiePathMatches(requestPath: string, cookiePath: string): boolean {
   )
 }
 
-function readSetCookieValues(headers: Headers): string[] {
+export function readSetCookieValues(headers: Headers): string[] {
   const withGetSetCookie = headers as unknown as { getSetCookie?: () => string[] }
   if (typeof withGetSetCookie.getSetCookie === 'function') {
     try {

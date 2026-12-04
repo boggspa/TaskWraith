@@ -1,6 +1,7 @@
 import type { MistralQuotaReport } from './MistralQuotaEstimate'
 import type { MistralWebSubscriptionResult } from './MistralWebSubscriptionClient'
 import { fetchMistralWebSubscription } from './MistralWebSubscriptionClient'
+import { mistralWebSessionStore } from './MistralWebSessionStore'
 import { convertVendorAmountToUsd } from './MistralAdminUsage'
 
 /**
@@ -41,7 +42,8 @@ export interface MistralWebUsageLaneDeps {
     report: MistralQuotaReport,
     options?: { startCycleIfMissing?: boolean }
   ) => Promise<void>
-  fetchSubscription?: (cookieHeader: string) => Promise<MistralWebSubscriptionResult | null>
+  fetchSubscription?: typeof fetchMistralWebSubscription
+  saveRotatedCookie?: (header: string) => boolean
   convertToUsd?: (amount: number, currency?: string) => number
   now?: () => Date
 }
@@ -63,6 +65,7 @@ export function buildMistralWebReport(
   const vibeSpent = summary.vibeSpent
   if (!Number.isFinite(vibeSpent) || (vibeSpent as number) < 0) return null
   const currency = summary.currency
+  const apiCurrency = summary.apiCurrency ?? currency
   const vibeAllowance =
     Number.isFinite(summary.vibeAllowance) && (summary.vibeAllowance as number) > 0
       ? (summary.vibeAllowance as number)
@@ -86,14 +89,14 @@ export function buildMistralWebReport(
     ...(apiSpent !== undefined
       ? {
           apiUsage: {
-            spentUsd: convertToUsd(apiSpent, currency),
+            spentUsd: convertToUsd(apiSpent, apiCurrency),
             ...(apiAllowance !== undefined
-              ? { allowanceUsd: convertToUsd(apiAllowance, currency) }
+              ? { allowanceUsd: convertToUsd(apiAllowance, apiCurrency) }
               : {}),
             declared: {
               spent: apiSpent,
               ...(apiAllowance !== undefined ? { allowance: apiAllowance } : {}),
-              currency
+              currency: apiCurrency
             }
           }
         }
@@ -104,10 +107,13 @@ export function buildMistralWebReport(
 export function createMistralWebUsageLane(deps: MistralWebUsageLaneDeps): MistralWebUsageLane {
   const now = deps.now ?? (() => new Date())
   const fetchSubscription = deps.fetchSubscription ?? fetchMistralWebSubscription
+  const saveRotatedCookie =
+    deps.saveRotatedCookie ?? ((header) => mistralWebSessionStore()?.setCookie(header).ok === true)
   const convertToUsd = deps.convertToUsd ?? convertVendorAmountToUsd
 
   let inFlight: Promise<void> | null = null
   let nextAttemptAtMs = 0
+  let lastAttemptCookie: string | undefined
 
   const absorb = async (summary: MistralWebSubscriptionResult): Promise<boolean> => {
     const report = buildMistralWebReport(summary, now(), convertToUsd)
@@ -122,20 +128,32 @@ export function createMistralWebUsageLane(deps: MistralWebUsageLaneDeps): Mistra
   return {
     maybeRefresh(): void {
       if (inFlight) return
-      const nowMs = now().getTime()
-      if (nowMs < nextAttemptAtMs) return
       const cookie = deps.loadCookie()
       if (cookie.status !== 'ok' || !cookie.value) return
+      if (cookie.value === lastAttemptCookie && now().getTime() < nextAttemptAtMs) return
+      let activeCookie = cookie.value
+      const stillCurrent = () => {
+        const current = deps.loadCookie()
+        return current.status === 'ok' && current.value === activeCookie
+      }
       // Claim the slot before the await so overlapping reads cannot start a
       // second fetch; the TTL is stamped when the attempt settles.
       inFlight = (async () => {
         try {
-          const summary = await fetchSubscription(cookie.value as string)
+          const summary = await fetchSubscription(activeCookie, now(), (rotated) => {
+            if (stillCurrent() && saveRotatedCookie(rotated)) activeCookie = rotated
+          })
+          if (!stillCurrent()) return
           const absorbed = summary ? await absorb(summary) : false
+          if (!stillCurrent()) return
+          lastAttemptCookie = activeCookie
           nextAttemptAtMs =
             now().getTime() + (absorbed ? WEB_USAGE_SUCCESS_TTL_MS : WEB_USAGE_FAILURE_RETRY_MS)
         } catch {
-          nextAttemptAtMs = now().getTime() + WEB_USAGE_FAILURE_RETRY_MS
+          if (stillCurrent()) {
+            lastAttemptCookie = activeCookie
+            nextAttemptAtMs = now().getTime() + WEB_USAGE_FAILURE_RETRY_MS
+          }
         } finally {
           inFlight = null
         }
@@ -146,6 +164,7 @@ export function createMistralWebUsageLane(deps: MistralWebUsageLaneDeps): Mistra
       const absorbed = await absorb(summary)
       if (absorbed) {
         // A fresh import IS a successful read; don't refetch it on the next poll.
+        lastAttemptCookie = deps.loadCookie().value
         nextAttemptAtMs = now().getTime() + WEB_USAGE_SUCCESS_TTL_MS
       }
     }

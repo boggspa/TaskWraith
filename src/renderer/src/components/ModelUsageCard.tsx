@@ -77,6 +77,7 @@ import { useUsageSummary } from '../lib/usageSummaryStore'
 import { getProviderName } from './Sidebar'
 import {
   GrokCreditsMeterView,
+  isGrokSharedSubscription,
   useGrokCreditsMeterState,
   type GrokCreditsMeterViewProps
 } from './GrokCreditsMeter'
@@ -159,6 +160,7 @@ const COMPACT_QUOTA_PROVIDER_ORDER: ModelUsageProviderId[] = [
   'claude',
   'kimi',
   'grok',
+  'x',
   'cursor',
   'ollama',
   'antigravity',
@@ -179,6 +181,7 @@ export const EXPANDED_USAGE_PROVIDER_ORDER: readonly ModelUsageProviderId[] = [
   'codex',
   'claude',
   'grok',
+  'x',
   'kimi',
   'cursor',
   'antigravity',
@@ -193,7 +196,8 @@ export const EXPANDED_USAGE_PROVIDER_ORDER: readonly ModelUsageProviderId[] = [
   'gemini',
   'pi',
   'muse',
-  'devin'
+  'devin',
+  'minimax'
 ]
 
 /**
@@ -245,6 +249,8 @@ export const COMPACT_USAGE_PROVIDER_LABELS: Partial<Record<ModelUsageProviderId,
   kimi: 'Kimi',
   cursor: 'Cursor',
   grok: 'Grok',
+  x: 'X',
+  minimax: 'MiniMax',
   ollama: 'Ollama',
   antigravity: 'AGY',
   mistral: 'Mistral',
@@ -353,6 +359,9 @@ function ProviderLabel({
 }
 
 function modelUsageProviderName(provider?: ModelUsageProviderId): string {
+  if (provider === 'x') return 'X Subscription'
+  if (provider === 'minimax') return 'MiniMax'
+  if (provider === 'cursor') return 'Cursor Legacy'
   if (provider === 'deepseek') return 'DeepSeek'
   if (provider === 'cerebras') return 'Cerebras'
   if (provider === 'openrouter') return 'OpenRouter'
@@ -582,6 +591,13 @@ function compactCellsForEntry(
     // — the same shape Limit Counter renders from ollama.com/settings.
     assign('fiveHour', findCompactWindow(entry, isFiveHourWindow))
     assign('weekly', findCompactWindow(entry, isWeeklyWindow))
+    assign('extraOne', findCompactWindow(entry, isMonthlyWindow))
+    return cells
+  }
+
+  if (provider === 'x' || provider === 'minimax') {
+    assign('fiveHour', findCompactWindow(entry, isFiveHourWindow))
+    assign('weekly', findCompactWindow(entry, isWeeklyWindow))
     return cells
   }
 
@@ -598,6 +614,7 @@ function compactCellsForEntry(
   }
 
   if (provider === 'cursor') {
+    assign('weekly', findCompactWindow(entry, isWeeklyWindow))
     assign(
       'extraOne',
       findCompactWindow(entry, (text) => text.includes('included') || text.includes('pro'))
@@ -634,6 +651,18 @@ function compactCellsForEntry(
   return cells
 }
 
+export function grokUsageMatchesSharedPool(
+  snapshot: GrokCreditsMeterViewProps['snapshot'],
+  shared: UsageWindowAggregate | undefined
+): boolean {
+  if (!shared || snapshot?.confidence !== 'observed') return false
+  if (isGrokSharedSubscription(snapshot)) return true
+  if (snapshot.planLabel || snapshot.usageKind !== 'weekly_limit') return false
+  const resetDifference = Math.abs(Date.parse(shared.resetAt ?? '') - Date.parse(snapshot.resetAt ?? ''))
+  return resetDifference <= 120_000 && snapshot.creditsUsedPercent !== null &&
+    shared.usedPercent !== undefined && Math.abs(shared.usedPercent - snapshot.creditsUsedPercent) <= 1
+}
+
 function compactGrokCell(
   grokUsage: GrokCreditsMeterViewProps | undefined
 ): CompactQuotaCell | null {
@@ -658,10 +687,11 @@ function compactGrokCell(
         ? Math.max(0, Math.min(1, Number(bandFloor[1]) / 100))
         : null
   const kindText = snapshot.usageKind === 'weekly_limit' ? 'Weekly limit' : 'Subscription credits'
+  const providerName = isGrokSharedSubscription(snapshot) ? 'X Subscription' : 'Grok'
   return {
     value: snapshot.creditsUsedDisplay,
     fraction,
-    title: `Grok ${kindText}: ${snapshot.creditsUsedDisplay}${grokUsage.stale ? ' · stale' : ''}`
+    title: `${providerName} ${kindText}: ${snapshot.creditsUsedDisplay}${grokUsage.stale ? ' · stale' : ''}`
   }
 }
 
@@ -763,8 +793,17 @@ export function CompactModelUsageGrid({
   const ollamaCells = compactCellsForEntry('ollama', entriesByProvider.get('ollama'))
   const hasOllamaCells = Object.keys(ollamaCells).length > 0
   const ollamaReason = quotaReasonOnlyText(entriesByProvider.get('ollama'))
+  const grokProvider = isGrokSharedSubscription(grokUsage?.snapshot ?? null) ? 'x' : 'grok'
+  const hasX = entriesByProvider.has('x') || grokProvider === 'x'
+  const hasLegacyGrok = grokProvider === 'grok' && grokUsage?.snapshot?.confidence === 'observed'
   const providers: ModelUsageProviderId[] = [
-    ...COMPACT_USAGE_BASE_PROVIDERS,
+    ...COMPACT_USAGE_BASE_PROVIDERS.filter(
+      (provider) => provider !== 'grok' || !hasX || hasLegacyGrok
+    ),
+    ...(hasX ? (['x'] as const) : []),
+    ...(entriesByProvider.get('cursor')?.quotaSource === 'cursor-dashboard-usage'
+      ? (['cursor'] as const) : []),
+    ...(entriesByProvider.has('minimax') ? (['minimax'] as const) : []),
     ...(hasOllamaCells || ollamaReason ? (['ollama'] as const) : []),
     ...(hasAntigravityCells || antigravityReason ? (['antigravity'] as const) : []),
     ...(mistralCell ? (['mistral'] as const) : []),
@@ -785,7 +824,8 @@ export function CompactModelUsageGrid({
   )
   const grokCell = compactGrokCell(grokUsage)
   if (grokCell) {
-    cellsByProvider.set('grok', { ...cellsByProvider.get('grok'), weekly: grokCell })
+    const row = grokUsage?.snapshot?.usageKind === 'subscription_credits' ? 'extraOne' : 'weekly'
+    cellsByProvider.set(grokProvider, { ...cellsByProvider.get(grokProvider), [row]: grokCell })
   }
   if (mistralCell) {
     // Monthly-cycle limit → the first Extra slot, matching Cursor's cycle
@@ -1019,9 +1059,10 @@ export function PeriodicModelUsageList({
   type Row = { key: string; content: ReactNode; meterCount: number }
   const rows = new Map<QuotaPeriod, Row[]>(QUOTA_PERIODS.map(({ id }) => [id, []]))
   const idle: Row[] = []
+  const grokProvider = isGrokSharedSubscription(grokUsage?.snapshot ?? null) ? 'x' : 'grok'
   const providers = orderExpandedUsageProviders([
     ...quotaEntries.map((entry) => entry.provider),
-    ...(grokUsage ? (['grok'] as const) : []),
+    ...(grokUsage ? ([grokProvider] as const) : []),
     ...(mistralQuota?.snapshot ? (['mistral'] as const) : [])
   ])
   for (const provider of providers) {
@@ -1079,7 +1120,7 @@ export function PeriodicModelUsageList({
         })
       }
     }
-    if (provider === 'grok' && grokUsage) {
+    if (provider === grokProvider && grokUsage) {
       const row = {
         key: 'grok-credits',
         content: <GrokCreditsMeterView {...grokUsage} inlineProvider />,
@@ -1657,6 +1698,18 @@ export function ModelUsageCard({
     }
   }, [])
   const grokUsage = useGrokCreditsMeterState(apiSpend?.refreshKey, grokAvailable)
+  const xEntry = usageSummary.find((entry) => entry.provider === 'x')
+  const xWindow = xEntry?.windows?.find((window) => window.id === 'x-shared-weekly')
+  const grokMatchesX = grokUsageMatchesSharedPool(grokUsage.snapshot, xWindow)
+  const preferGrokReading =
+    grokMatchesX &&
+    xEntry?.quotaStale === true &&
+    !grokUsage.stale &&
+    isGrokSharedSubscription(grokUsage.snapshot)
+  const showGrokUsage =
+    grokAvailable &&
+    (!xWindow ||
+      (grokUsage.snapshot?.confidence === 'observed' && (!grokMatchesX || preferGrokReading)))
   // Mistral's band is gated on a PERSISTED CYCLE, not on adapter registration:
   // the seat publishes no quota, so the only evidence worth metering is spend we
   // actually observed. A user who has never run Mistral gets a null snapshot and
@@ -1667,7 +1720,9 @@ export function ModelUsageCard({
   const quotaEntries = sortByProvider(usageSummary).filter(
     (entry) =>
       entry.model === 'usage limits' &&
-      entry.provider !== 'cursor' &&
+      entry.provider !== 'gemini' &&
+      (entry.provider !== 'x' || !preferGrokReading) &&
+      (entry.provider !== 'cursor' || entry.quotaSource === 'cursor-dashboard-usage') &&
       // A credit-only lane (Meta) is demoted to the Usage Credits stack: its
       // "Credit used" window never becomes a period meter or compact column.
       !isCreditOnlyUsageProvider(entry.provider) &&
@@ -1687,7 +1742,8 @@ export function ModelUsageCard({
   const balanceEntries = usageSummary.filter(
     (entry) =>
       entry.model === 'usage limits' &&
-      entry.provider !== 'cursor' &&
+      entry.provider !== 'gemini' &&
+      (entry.provider !== 'cursor' || entry.quotaSource === 'cursor-dashboard-usage') &&
       ((entry.balances?.length || 0) > 0 ||
         (isCreditOnlyUsageProvider(entry.provider) &&
           ((entry.windows?.length || 0) > 0 || entry.quotaConfigured === true)))
@@ -1707,7 +1763,7 @@ export function ModelUsageCard({
   )
   const creditPlaceholderProviders: ModelUsageProviderId[] = [
     ...(quotaEntries.some((entry) => entry.provider === 'claude') ? (['claude'] as const) : []),
-    ...(grokAvailable ? (['grok'] as const) : []),
+    ...(showGrokUsage ? (['grok'] as const) : []),
     ...creditOnlyPlaceholders
   ]
   const hasCreditRows = creditEntries.length > 0 || creditPlaceholderProviders.length > 0
@@ -1717,7 +1773,7 @@ export function ModelUsageCard({
   // credit meter, or Mistral's estimated band. Only then is the Plan ⇄ Spend
   // choice meaningful.
   const hasPlanMeters =
-    quotaEntries.length > 0 || grokAvailable || mistralQuotaAvailable || hasCreditRows
+    quotaEntries.length > 0 || showGrokUsage || mistralQuotaAvailable || hasCreditRows
   const planViewAvailable =
     hasPlanMeters || (apiSpend?.planAvailabilityPending === true && view === 'plan')
   const isSidebarVariant = variant === 'sidebar'
@@ -1952,7 +2008,7 @@ export function ModelUsageCard({
         {showCollapsedCompactUsage && (
           <CompactModelUsageGrid
             quotaEntries={compactQuotaEntries}
-            grokUsage={grokUsage}
+            grokUsage={showGrokUsage ? grokUsage : undefined}
             mistralQuota={mistralQuota}
             currency={apiSpend?.currency}
             locale={apiSpend?.locale}
@@ -1973,7 +2029,7 @@ export function ModelUsageCard({
                 quotaEntries={quotaEntries}
                 creditEntries={creditEntries}
                 creditPlaceholderProviders={creditPlaceholderProviders}
-                grokUsage={grokAvailable ? grokUsage : undefined}
+                grokUsage={showGrokUsage ? grokUsage : undefined}
                 mistralQuota={mistralQuotaAvailable ? mistralQuota : undefined}
                 currency={apiSpend?.currency}
                 locale={apiSpend?.locale}

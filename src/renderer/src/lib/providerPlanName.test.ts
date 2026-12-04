@@ -27,4 +27,11 @@ describe('providerPlanName', () => {
     expect(providerPlanNameFromSnapshot('codex', { planType: 'pro' })).toBe('Pro')
     expect(providerPlanNameFromSnapshot('kimi', { windows: [] })).toBeUndefined()
   })
+
+  it('keeps Pro on the new Kimi plan and resolves the old identifier on legacy weekly plans', () => {
+    const plan = { planType: 'LEVEL_PRO', windows: [{ id: 'kimi-monthly' }] }
+    expect(providerPlanNameFromSnapshot('kimi', plan)).toBe('Pro')
+    const legacy = { ...plan, windows: [...plan.windows, { id: 'kimi-weekly' }] }
+    expect(providerPlanNameFromSnapshot('kimi', legacy)).toBe('Allegretto')
+  })
 })

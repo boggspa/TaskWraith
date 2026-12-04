@@ -269,6 +269,24 @@ describe('ProviderQuotaSnapshots', () => {
     expect(snapshot.windows?.map((windowEntry) => windowEntry.remainingPercent)).toEqual([100, 100])
   })
 
+  it('uses the current Kimi windows when an old weekly summary still accompanies them', () => {
+    const snapshot = normalizeKimiUsageSnapshot({
+      usages: {
+        limit_5h: { used_ratio: 0, reset_time: '2026-12-05T01:00:00Z' },
+        limit_month_total: { used_ratio: 0.25, reset_time: '2026-12-31T12:00:00Z' }
+      },
+      usage: { used: 25, limit: 100 },
+      limits: [{
+        window: { duration: 300, timeUnit: 'TIME_UNIT_MINUTE' },
+        detail: { used: 100, limit: 100, resetTime: '2026-12-05T01:00:00Z' }
+      }]
+    })
+    expect(snapshot.windows).toMatchObject([
+      { label: '5H', usedPercent: 100 },
+      { label: 'Monthly', usedPercent: 25, resetAt: '2026-12-31T12:00:00.000Z' }
+    ])
+  })
+
   it('normalizes Kimi weekly usage when the live response omits remaining', () => {
     const snapshot = normalizeKimiUsageSnapshot({
       usage: {

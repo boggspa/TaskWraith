@@ -26,6 +26,7 @@ import { projectRemoteModelUsageExtras } from '../RemoteModelUsageProjection'
 import type { RemoteWorkspaceCapability } from '../RemoteWorkspaceAllowlist'
 import type { TaskWraithPluginActivationSnapshot } from '../../shared/plugins/PluginTypes'
 import type { QuotaSnapshotHookSnapshot } from '../../shared/quotaSnapshotHook'
+import { projectBuildQuota, type CursorUsageSnapshot } from '../cursor/CursorUsage'
 
 type UsageWorkspaceSummary = {
   id: string
@@ -122,6 +123,7 @@ export interface UsageRatesHandlerDeps {
   fetchKimiUsageSnapshot: UsageSnapshotFetcher
   fetchAntigravityUsageSnapshot: NormalizedUsageSnapshotFetcher
   fetchQuotaSnapshotHook: () => Promise<QuotaSnapshotHookSnapshot[]>
+  fetchCursorUsageSnapshot?: () => Promise<CursorUsageSnapshot | null>
   getProviderCapabilityContract: (provider: ProviderId) => Promise<ProviderCapabilityContract>
   getPluginActivationSnapshot?: () => TaskWraithPluginActivationSnapshot
   getCurrentFxRates: () => unknown
@@ -378,9 +380,17 @@ export function registerUsageRatesHandlers(deps: UsageRatesHandlerDeps): void {
     return rollup ?? { updatedAt: 0, days: {}, backfill: null }
   })
 
+  const readQuotaSnapshots = async (): Promise<QuotaSnapshotHookSnapshot[]> => {
+    const [native, build] = await Promise.all([
+      deps.fetchQuotaSnapshotHook().catch(() => []),
+      deps.fetchCursorUsageSnapshot?.().catch(() => null)
+    ])
+    return [...native, ...(build ? projectBuildQuota(build) : [])]
+  }
+
   ipcMain.handle('quota-snapshot-hook:get', (event) => {
     deps.assertMainRendererSender(event)
-    return deps.fetchQuotaSnapshotHook().catch(() => [])
+    return readQuotaSnapshots()
   })
 
   ipcMain.handle('fx-rates:get', () => deps.getCurrentFxRates())
@@ -461,7 +471,7 @@ export function registerUsageRatesHandlers(deps: UsageRatesHandlerDeps): void {
             }
           })
         ),
-        deps.fetchQuotaSnapshotHook().catch(() => [])
+        readQuotaSnapshots()
       ])
 
       const providers: unknown[] = entries.filter(

@@ -211,8 +211,11 @@ function parseResetAt(text: string | null, refreshedAt: string): string | null {
 }
 
 function parsePlanLabel(text: string): string | null {
+  if (/\b(?:the\s+)?x\s+subscription\b/i.test(text)) return 'The X Subscription'
   const sup = text.match(/((?:Free\s*credits\s*with\s*)?SuperGrok(?:\s*Heavy)?)/i)
   if (sup) return sup[1].replace(/\s+/g, ' ').trim()
+  const premium = text.match(/\bX\s+Premium(?:\+|\s+Plus)?/i)
+  if (premium) return premium[0]
   return null
 }
 

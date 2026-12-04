@@ -465,6 +465,30 @@ export function normalizeKimiUsageSnapshot(payload: unknown): NormalizedProvider
     const weekly = kimiQuotaWindow('kimi-weekly', 'Weekly', usage)
     if (weekly) windows.push(weekly)
   }
+  const explicit = usageRecord(record?.usages)
+  if (explicit) {
+    const oldWindows = windows.splice(0)
+    const definitions = [
+      ['limit_5h', 'kimi-5h', '5H', 'session', 5 * 3600],
+      ['limit_7d', 'kimi-weekly', 'Weekly', 'weekly', 7 * 86400],
+      ['limit_month_total', 'kimi-monthly', 'Monthly', 'monthly', 30 * 86400]
+    ] as const
+    for (const [key, id, label, windowKind, limitWindowSeconds] of definitions) {
+      const detail = usageRecord(explicit[key])
+      const ratio = numericUsageValue(detail?.used_ratio ?? detail?.usedRatio)
+      if (ratio === undefined) continue
+      const resetAt = parseIsoDate(detail?.reset_time ?? detail?.resetTime)
+      const legacy = oldWindows.find((window) => window.label === label)
+      const legacyPercent = resetAt && legacy?.resetAt === resetAt ? legacy.usedPercent : 0
+      const usedPercent = Math.max(clampPercent(ratio * 100), legacyPercent)
+      const remainingPercent = 100 - usedPercent
+      windows.push({
+        id, label, windowKind, limitWindowSeconds, resetAt,
+        runs: 0, totalTokens: 0, trackingOnly: false, usedPercent, remainingPercent,
+        limitLabel: `${Math.round(remainingPercent)}% remaining`
+      })
+    }
+  }
   const totalQuota = usageRecord(record?.totalQuota ?? record?.total_quota)
   const totalRemaining = numericUsageValue(totalQuota?.remaining)
   if (totalRemaining !== undefined) {
@@ -486,6 +510,23 @@ export function normalizeKimiUsageSnapshot(payload: unknown): NormalizedProvider
     fetchedAt: new Date().toISOString(),
     windows,
     balances
+  }
+}
+
+export function mergeKimiUsageSnapshots(
+  code: NormalizedProviderUsageSnapshot,
+  web: NormalizedProviderUsageSnapshot
+): NormalizedProviderUsageSnapshot {
+  const codeWindows = code.windows ?? []
+  const webWindows = web.windows ?? []
+  const hasFreshMonthly = !code.stale && codeWindows.some((window) => window.id === 'kimi-monthly')
+  const windows = hasFreshMonthly || !webWindows.length
+    ? codeWindows
+    : [...codeWindows.filter((window) => window.id !== 'kimi-monthly'), ...webWindows]
+  return {
+    ...code, windows, configured: code.configured || web.configured,
+    stale: Boolean(code.stale || web.stale && !hasFreshMonthly && webWindows.length),
+    error: windows.length ? undefined : code.error || web.error
   }
 }
 

@@ -86,12 +86,14 @@ function isBillingConfigEntry(value: unknown): value is BillingLogEntry {
 function priorUsageInSamePeriod(
   entries: readonly BillingLogEntry[],
   before: number,
-  target: BillingConfig
+  target: BillingConfig,
+  planLabel: string | null
 ): number | null {
   for (let index = before - 1; index >= 0; index -= 1) {
     const candidate = entries[index]
     const config = candidate.ctx?.config
     if (!config || !sameBillingPeriod(config, target)) continue
+    if (nonEmptyString(candidate.ctx?.subscriptionTier) !== planLabel) continue
     const usage = finitePercent(config.creditUsagePercent)
     if (usage !== null) return usage
   }
@@ -111,21 +113,7 @@ function snapshotFromEntry(
   const isWeekly =
     periodType.includes('WEEKLY') ||
     (durationSeconds !== null && durationSeconds * 1000 <= WEEKLY_MAX_DURATION_MS)
-  const startMs = bounds.start ? Date.parse(bounds.start) : Number.NaN
-  const endMs = bounds.end ? Date.parse(bounds.end) : Number.NaN
-  const isActive =
-    Number.isFinite(startMs) &&
-    Number.isFinite(endMs) &&
-    startMs <= now.getTime() + ACTIVE_PERIOD_SKEW_MS &&
-    endMs > now.getTime() - ACTIVE_PERIOD_SKEW_MS
-  const reportedUsage = finitePercent(config.creditUsagePercent)
-  const used =
-    reportedUsage ??
-    priorUsage ??
-    // During an X Premium ↔ SuperGrok transition the first metadata row for
-    // the newly-active weekly period can omit creditUsagePercent. Its dated
-    // active period is authoritative evidence of a reset, not “unavailable”.
-    (isWeekly && isActive ? 0 : null)
+  const used = finitePercent(config.creditUsagePercent) ?? priorUsage
   if (used === null) return null
 
   const refreshedAt = isoDate(entry.ts) ?? now.toISOString()
@@ -172,14 +160,13 @@ export function parseGrokBillingLogUsage(
       }
     })
 
-  for (let index = entries.length - 1; index >= 0; index -= 1) {
-    const entry = entries[index]
-    const config = entry.ctx?.config
-    if (!config) continue
-    const snapshot = snapshotFromEntry(entry, priorUsageInSamePeriod(entries, index, config), now)
-    if (snapshot) return snapshot
-  }
-  return null
+  const entry = entries.at(-1)
+  const config = entry?.ctx?.config
+  if (!entry || !config) return null
+  const priorUsage = priorUsageInSamePeriod(
+    entries, entries.length - 1, config, nonEmptyString(entry.ctx?.subscriptionTier)
+  )
+  return snapshotFromEntry(entry, priorUsage, now)
 }
 
 function activePeriodScore(snapshot: GrokUsageSnapshot, now: number): number {

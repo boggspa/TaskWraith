@@ -136,10 +136,10 @@ describe('GrokCreditsMeterView', () => {
     expect(html).not.toContain('Pay as you go')
   })
 
-  it('falls back to SuperGrok for an observed weekly screen without a plan line', () => {
+  it('shows observed usage without guessing an absent plan name', () => {
     const html = render({ snapshot: snap('Weekly limit: 25%') })
-    expect(html).toContain('model-usage-tier-badge')
-    expect(html).toContain('>SuperGrok<')
+    expect(html).toContain('25%')
+    expect(html).not.toContain('model-usage-tier-badge')
   })
 
   it('preserves an explicit SuperGrok Heavy plan', () => {

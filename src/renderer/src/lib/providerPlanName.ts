@@ -87,8 +87,16 @@ export function providerPlanNameFromSnapshot(
   snapshot: unknown
 ): string | undefined {
   const value = snapshot && typeof snapshot === 'object' ? (snapshot as Record<string, any>) : null
-  return providerPlanName(
-    provider,
-    value?.planName ?? value?.planType ?? value?.subscriptionType ?? value?.planLabel
-  )
+  const raw = value?.planName ?? value?.planType ?? value?.subscriptionType ?? value?.planLabel
+  if (provider === 'kimi' && typeof raw === 'string' && Array.isArray(value?.windows)) {
+    const windows = value.windows as Array<{ id?: string } | null>
+    const hasNewWindows =
+      windows.some((window) => window?.id === 'kimi-monthly') &&
+      !windows.some((window) => window?.id === 'kimi-weekly')
+    const tier = raw.trim().replace(/^(?:LEVEL|TYPE)_/i, '').toLowerCase()
+    if (hasNewWindows && ['go', 'plus', 'pro', 'max', 'ultra'].includes(tier)) {
+      return humaniseRawPlan(tier)
+    }
+  }
+  return providerPlanName(provider, raw)
 }

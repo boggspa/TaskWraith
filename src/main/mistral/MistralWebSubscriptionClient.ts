@@ -1,25 +1,11 @@
-/**
- * Reads the two usage bars off admin.mistral.ai/subscription using an imported
- * web-session cookie header (see MistralWebSessionStore).
- *
- * This is an HTML scrape of an authenticated page, same contract as Limit
- * Counter's `parseSubscriptionHTML` — but hardened past it, because LC's
- * raw-markup scan was observed HALF-PARSING the live page (2026-08-18): API
- * extracted, Vibe deterministically nil. The console is a Next.js app, so the
- * server HTML is not the rendered DOM — landmarks are duplicated into the RSC
- * flight payload inside <script> tags, React emits `<!-- -->` separators
- * inside interpolated text (splitting `€` from its digits), and tooltip copy
- * ("Pay-as-you-go for Vibe Code…") renders inline where LC used it as a chunk
- * boundary, clipping the Vibe amounts out of their own section.
- *
- * So this parser (1) reduces the page to its VISIBLE TEXT first — scripts,
- * styles, comments, and tags stripped — which removes the RSC duplicates and
- * rejoins split amounts; (2) slices at the "API usage" / "Vibe Code usage"
- * headings with boundaries scoped after the section start; and (3) prefers
- * the exact `<spent> of <allowance>` currency pair the bar renders, which
- * tooltip prose and the pay-as-you-go block's own figures never match. It
- * still fails closed to null rather than guessing.
- */
+import {
+  mergeUsageWebSessionCookieHeader,
+  normalizedRenderedPageText,
+  normalizedScriptPayloadText,
+  readSetCookieValues
+} from '../providers/UsageWebSessionClient'
+
+/** Subscription-page meters, with rendered text preferred over the Next.js payload. */
 
 export interface MistralWebSubscriptionResult {
   planName?: string
@@ -28,10 +14,12 @@ export interface MistralWebSubscriptionResult {
   vibeSpent?: number
   vibeAllowance?: number
   currency: string
+  apiCurrency?: string
   periodEnd?: Date
 }
 
 const FETCH_TIMEOUT_MS = 15_000
+export const MISTRAL_SUBSCRIPTION_URL = 'https://admin.mistral.ai/subscription'
 
 const BROWSER_HEADERS = {
   'User-Agent':
@@ -39,37 +27,35 @@ const BROWSER_HEADERS = {
   Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8'
 } as const
 
-/**
- * Server HTML → the visible text a browser would render, near enough for
- * landmark and amount scanning. Comments are removed WITHOUT padding (React's
- * `<!-- -->` separators sit inside amounts); tags become single spaces.
- */
-function htmlToVisibleText(html: string): string {
-  return html
-    .replace(/<script[\s\S]*?<\/script[^>]*>/gi, ' ')
-    .replace(/<style[\s\S]*?<\/style[^>]*>/gi, ' ')
-    .replace(/<!--[\s\S]*?-->/g, '')
-    .replace(/<[^>]+>/g, ' ')
-    .replace(/&nbsp;|&#160;/gi, ' ')
-    .replace(/&amp;/gi, '&')
-    .replace(/\s+/g, ' ')
-}
+const API_HEADING = /\b(?:included )?api usage\b/gi
+const VIBE_HEADING = /\b(?:included vibe(?: code)? usage|vibe (?:&|and) studio(?: usage)?|vibe code usage)\b/gi
+const SECTION_END = /\b(?:pay-as-you-go\s*(?:&\s*spending limit|(?=[€$£]))|estimated price|estimated total|current plan)/i
+const CURRENCY_AMOUNT = /(€|\$|£|EUR|USD|GBP)\s*([0-9][0-9,]*(?:\.[0-9]+)?)/gi
 
-const CURRENCY_AMOUNT = /(?:€|\$|£|EUR|USD|GBP)\s*([0-9]+(?:\.[0-9]+)?)/gi
-/** The bar's own text: "€21.30 of €255.00". Tooltip prose and the
- *  pay-as-you-go block's standalone figures never form this pair. */
-const CURRENCY_PAIR =
-  /(?:€|\$|£|EUR|USD|GBP)\s*([0-9]+(?:\.[0-9]+)?)\s+of\s+(?:€|\$|£|EUR|USD|GBP)\s*([0-9]+(?:\.[0-9]+)?)/i
-
-function extractCurrencyAmounts(chunk: string): number[] {
-  const pair = chunk.match(CURRENCY_PAIR)
-  if (pair) {
-    const spent = Number(pair[1])
-    const allowance = Number(pair[2])
-    if (Number.isFinite(spent) && Number.isFinite(allowance)) return [spent, allowance]
+function readMeter(text: string, heading: RegExp, nextHeading: RegExp, now: Date) {
+  for (const match of text.matchAll(heading)) {
+    const start = match.index + match[0].length
+    const block = text.slice(start, start + 800).split(nextHeading)[0].split(SECTION_END)[0]
+    const amounts = [...block.matchAll(CURRENCY_AMOUNT)].filter((amount) =>
+      Number.isFinite(Number(amount[2].replaceAll(',', '')))
+    )
+    // Prefer the bar's explicit pair over standalone tooltip amounts.
+    const pairIndex = amounts.findIndex((amount, index) => {
+      const next = amounts[index + 1]
+      return next && /^\s+of\s+$/i.test(block.slice(amount.index + amount[0].length, next.index))
+    })
+    const first = amounts[Math.max(0, pairIndex)]
+    if (!first) continue
+    const symbol = first[1].toUpperCase()
+    const second = amounts[Math.max(0, pairIndex) + 1]
+    return {
+      spent: Number(first[2].replaceAll(',', '')),
+      allowance: second && Number(second[2].replaceAll(',', '')),
+      currency: symbol === '€' ? 'EUR' : symbol === '£' ? 'GBP' : symbol === '$' ? 'USD' : symbol,
+      reset: extractResetDate(block, now)
+    }
   }
-  const matches = [...chunk.matchAll(CURRENCY_AMOUNT)]
-  return matches.map((m) => Number(m[1])).filter((n) => Number.isFinite(n))
+  return null
 }
 
 function extractResetDate(chunk: string, now: Date): Date | undefined {
@@ -92,108 +78,58 @@ export function parseMistralSubscriptionHtml(
   html: string,
   now = new Date()
 ): MistralWebSubscriptionResult | null {
-  // The login-wall heuristics run on the RAW markup: '/login' lives in href
-  // attributes, which the visible-text reduction strips.
-  if (
-    html.includes('Sign in to your account') ||
-    (html.includes('/login') && !html.includes('API usage'))
-  ) {
-    return null
-  }
+  const unbrokenHtml = html.replace(/<!--[\s\S]*?-->/g, '')
+  const text = normalizedRenderedPageText(unbrokenHtml).replace(/\s+/g, ' ')
+  if (/sign in to your account/i.test(text)) return null
 
-  const text = htmlToVisibleText(html)
-  const lowerText = text.toLowerCase()
+  const payloadText = normalizedScriptPayloadText(unbrokenHtml)
+  const api = readMeter(text, API_HEADING, VIBE_HEADING, now) ??
+    readMeter(payloadText, API_HEADING, VIBE_HEADING, now)
+  const vibe = readMeter(text, VIBE_HEADING, API_HEADING, now) ??
+    readMeter(payloadText, VIBE_HEADING, API_HEADING, now)
+  if (!api && !vibe) return null
 
-  let currency = 'EUR'
-  if (text.includes('€')) currency = 'EUR'
-  else if (text.includes('$')) currency = 'USD'
-  else if (text.includes('£')) currency = 'GBP'
-
-  let planName: string | undefined = undefined
-  const planMatch = text.match(/CURRENT PLAN[\s\S]*?(Pro|Team|Enterprise|Free)/i)
-  if (planMatch) {
-    planName = planMatch[1]
-  } else if (/Pro/i.test(text)) {
-    planName = 'Pro'
-  }
-
-  let apiSpent: number | undefined = undefined
-  let apiAllowance: number | undefined = undefined
-  let apiResetDate: Date | undefined = undefined
-
-  const apiIdx = lowerText.indexOf('api usage')
-  if (apiIdx !== -1) {
-    const start = apiIdx
-    const vibeIdx = lowerText.indexOf('vibe code usage', start)
-    const endLimit = vibeIdx !== -1 ? vibeIdx : Math.min(text.length, start + 1200)
-    const chunk = text.slice(start, endLimit)
-    const amounts = extractCurrencyAmounts(chunk)
-    if (amounts.length >= 2) {
-      apiSpent = amounts[0]
-      apiAllowance = amounts[1]
-    } else if (amounts.length === 1) {
-      apiSpent = amounts[0]
-    }
-    apiResetDate = extractResetDate(chunk, now)
-  }
-
-  let vibeSpent: number | undefined = undefined
-  let vibeAllowance: number | undefined = undefined
-  let vibeResetDate: Date | undefined = undefined
-
-  const vibeIdx = lowerText.indexOf('vibe code usage')
-  if (vibeIdx !== -1) {
-    const start = vibeIdx
-    // Boundary: the estimated-price block only. LC also cut at
-    // 'pay-as-you-go', and the tooltip mentioning it mid-section is exactly
-    // what clipped the Vibe amounts on the live page; the pair-first
-    // extraction keeps the pay-as-you-go block's own figures out instead.
-    const estIdx = lowerText.indexOf('estimated price', start)
-    const endLimit = estIdx !== -1 ? estIdx : Math.min(text.length, start + 1200)
-
-    const chunk = text.slice(start, endLimit)
-    const amounts = extractCurrencyAmounts(chunk)
-    if (amounts.length >= 2) {
-      vibeSpent = amounts[0]
-      vibeAllowance = amounts[1]
-    } else if (amounts.length === 1) {
-      vibeSpent = amounts[0]
-    }
-    vibeResetDate = extractResetDate(chunk, now)
-  }
-
-  if (apiSpent === undefined && vibeSpent === undefined) return null
+  const planPattern = /\bcurrent plan\s+(pro|team|enterprise|free)\b|\b(pro|team|enterprise|free)\s+active\b/i
+  const planMatch = text.match(planPattern) ?? payloadText.match(planPattern)
+  const currency = vibe?.currency ?? api?.currency ?? 'EUR'
 
   return {
-    planName,
-    apiSpent,
-    apiAllowance,
-    vibeSpent,
-    vibeAllowance,
+    planName: planMatch?.[1] ?? planMatch?.[2],
+    apiSpent: api?.spent,
+    apiAllowance: api?.allowance,
+    vibeSpent: vibe?.spent,
+    vibeAllowance: vibe?.allowance,
     currency,
-    periodEnd: vibeResetDate ?? apiResetDate
+    ...(api && api.currency !== currency ? { apiCurrency: api.currency } : {}),
+    periodEnd: vibe?.reset ?? api?.reset
   }
 }
 
 export async function fetchMistralWebSubscription(
   cookieHeader: string,
-  now = new Date()
+  now = new Date(),
+  onCookieRotation?: (header: string) => void
 ): Promise<MistralWebSubscriptionResult | null> {
   try {
-    const res = await fetch('https://admin.mistral.ai/subscription', {
+    const res = await fetch(MISTRAL_SUBSCRIPTION_URL, {
       headers: { Cookie: cookieHeader, ...BROWSER_HEADERS },
+      redirect: 'manual',
       signal: AbortSignal.timeout(FETCH_TIMEOUT_MS)
     })
     if (!res.ok) return null
-    // A signed-out session bounces to the login page; treat the redirect
-    // itself as "not signed in" rather than parsing the login markup.
-    try {
-      if (new URL(res.url).pathname.includes('/login')) return null
-    } catch {
-      // An unparseable final URL is not by itself a failure; the body check
-      // below still guards the signed-out case.
+    const html = await res.text()
+    if (/sign in to your account/i.test(normalizedRenderedPageText(html))) return null
+    if (onCookieRotation) {
+      const rotated = mergeUsageWebSessionCookieHeader(
+        cookieHeader,
+        readSetCookieValues(res.headers),
+        MISTRAL_SUBSCRIPTION_URL,
+        ['mistral.ai'],
+        now.getTime()
+      )
+      if (rotated) onCookieRotation(rotated)
     }
-    return parseMistralSubscriptionHtml(await res.text(), now)
+    return parseMistralSubscriptionHtml(html, now)
   } catch {
     return null
   }

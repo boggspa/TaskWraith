@@ -22,6 +22,7 @@ import {
 } from '../ProviderQuotaSnapshots'
 import {
   CURSOR_ACCESS_TOKEN_KEY,
+  CURSOR_DASHBOARD_ENDPOINT,
   CURSOR_USAGE_ENDPOINT,
   cursorStateDbCandidates,
   loadCursorUsageSnapshot,
@@ -925,7 +926,7 @@ export function usageSnapshotWithPersistedFallback(
 ): NormalizedProviderUsageSnapshot {
   const cached = AppStore.getProviderUsageSnapshot(provider)
   if (hasProviderUsageSnapshotContent(cached)) {
-    const projected = projectStaleSnapshotForward(cached)
+    const projected = provider === 'kimi' ? cached : projectStaleSnapshotForward(cached)
     return {
       ...projected,
       provider,
@@ -1000,7 +1001,7 @@ function readPersistedStaleUsageSnapshot(
 ): NormalizedProviderUsageSnapshot | null {
   const cached = AppStore.getProviderUsageSnapshot(provider)
   if (!hasProviderUsageSnapshotContent(cached)) return null
-  const projected = projectStaleSnapshotForward(cached)
+  const projected = provider === 'kimi' ? cached : projectStaleSnapshotForward(cached)
   return {
     ...projected,
     provider,
@@ -1455,7 +1456,7 @@ export async function fetchKimiUsageSnapshot(
 const CURSOR_USAGE_FRESH_TTL_MS = 10 * 60_000
 const CURSOR_USAGE_STALE_TTL_MS = 4 * 60 * 60_000
 const CURSOR_SQLITE_TIMEOUT_MS = 3_000
-let cursorUsageCache: { snapshot: CursorUsageSnapshot; fetchedAt: number } | null = null
+let cursorUsageCache: { snapshot: CursorUsageSnapshot; token: string | null; fetchedAt: number } | null = null
 let cursorUsageInFlight: Promise<CursorUsageSnapshot> | null = null
 
 function runCursorSqliteScalar(dbPath: string, query: string): Promise<string | null> {
@@ -1538,9 +1539,10 @@ export async function readCursorEditorPlanType(): Promise<string | null> {
   return null
 }
 
-export async function fetchCursorUsageRpc(token: string): Promise<unknown> {
-  const response = await fetchUsageEndpoint(CURSOR_USAGE_ENDPOINT, {
+async function fetchCursorDashboardRpc(token: string, endpoint: string): Promise<unknown> {
+  const response = await fetchUsageEndpoint(endpoint, {
     method: 'POST',
+    redirect: 'error',
     headers: {
       Authorization: `Bearer ${token}`,
       'Content-Type': 'application/json',
@@ -1554,51 +1556,31 @@ export async function fetchCursorUsageRpc(token: string): Promise<unknown> {
   return response.json()
 }
 
-function cursorSnapshotFromPersisted(
-  persisted: NormalizedProviderUsageSnapshot,
-  error?: string
-): CursorUsageSnapshot {
-  return {
-    provider: 'cursor',
-    source: String(persisted.source || 'cursor-dashboard-usage'),
-    windows: Array.isArray(persisted.windows)
-      ? (persisted.windows as CursorUsageSnapshot['windows'])
-      : [],
-    balances: Array.isArray(persisted.balances)
-      ? (persisted.balances as CursorUsageSnapshot['balances'])
-      : [],
-    configured: true,
-    stale: true,
-    ...(error ? { error } : {}),
-    fetchedAt:
-      typeof persisted.fetchedAt === 'string' ? persisted.fetchedAt : new Date().toISOString(),
-    ...(typeof (persisted as { planType?: unknown }).planType === 'string'
-      ? { planType: (persisted as { planType: string }).planType }
-      : {})
-  }
+export function fetchCursorUsageRpc(token: string): Promise<unknown> {
+  return fetchCursorDashboardRpc(token, CURSOR_USAGE_ENDPOINT)
 }
 
 async function loadCursorUsageSnapshotLive(): Promise<CursorUsageSnapshot> {
   if (cursorUsageInFlight) return cursorUsageInFlight
   const pending = (async (): Promise<CursorUsageSnapshot> => {
+    const token = await readCursorEditorAccessToken().catch(() => null)
     const snapshot = await loadCursorUsageSnapshot({
-      readAccessToken: readCursorEditorAccessToken,
+      readAccessToken: async () => token,
       readPlanType: readCursorEditorPlanType,
       fetchUsageRpc: fetchCursorUsageRpc,
-      now: () => Date.now()
+      fetchPlanRpc: (token) =>
+        fetchCursorDashboardRpc(token, `${CURSOR_DASHBOARD_ENDPOINT}/GetPlanInfo`),
+      fetchBotRpc: (token) =>
+        fetchCursorDashboardRpc(token, `${CURSOR_DASHBOARD_ENDPOINT}/GetSandUsageStatus`)
     })
-    if (snapshot.configured && !snapshot.error) {
-      cursorUsageCache = { snapshot, fetchedAt: Date.now() }
-      cacheProviderUsageSnapshot('cursor', snapshot)
-      return snapshot
-    }
     const now = Date.now()
-    if (cursorUsageCache && now - cursorUsageCache.fetchedAt < CURSOR_USAGE_STALE_TTL_MS) {
-      return { ...cursorUsageCache.snapshot, stale: true, error: snapshot.error }
-    }
-    const persisted = readPersistedStaleUsageSnapshot('cursor')
-    if (persisted) return cursorSnapshotFromPersisted(persisted, snapshot.error)
-    return snapshot
+    const previous = cursorUsageCache?.token === token ? cursorUsageCache.snapshot : null
+    const served = snapshot.error && previous?.planFamily &&
+      now - Date.parse(previous.fetchedAt) < CURSOR_USAGE_STALE_TTL_MS
+      ? { ...previous, stale: true, error: snapshot.error }
+      : snapshot
+    cursorUsageCache = { snapshot: served, token, fetchedAt: now }
+    return served
   })()
   cursorUsageInFlight = pending
   try {
@@ -1610,31 +1592,11 @@ async function loadCursorUsageSnapshotLive(): Promise<CursorUsageSnapshot> {
 
 export async function fetchCursorUsageSnapshot(
   options: ProviderUsageSnapshotOptions = {}
-): Promise<CursorUsageSnapshot | null> {
-  const now = Date.now()
-  const serve = decideUsageSnapshotServe({
-    force: options.force === true,
-    nowMs: now,
-    memoryFetchedAtMs: cursorUsageCache?.fetchedAt ?? null,
-    freshTtlMs: CURSOR_USAGE_FRESH_TTL_MS,
-    staleTtlMs: CURSOR_USAGE_STALE_TTL_MS,
-    hasMemoryContent: hasProviderUsageSnapshotContent(cursorUsageCache?.snapshot),
-    hasPersistedContent: hasProviderUsageSnapshotContent(
-      AppStore.getProviderUsageSnapshot('cursor')
-    )
-  })
-  if (serve.action === 'return-fresh' && cursorUsageCache) {
+): Promise<CursorUsageSnapshot> {
+  if (!options.force && cursorUsageCache &&
+      Date.now() - cursorUsageCache.fetchedAt < CURSOR_USAGE_FRESH_TTL_MS) {
     return cursorUsageCache.snapshot
   }
-  if (serve.action === 'return-stale-and-revalidate') {
-    void loadCursorUsageSnapshotLive().catch(() => {})
-    if (hasProviderUsageSnapshotContent(cursorUsageCache?.snapshot) && cursorUsageCache) {
-      return { ...cursorUsageCache.snapshot, stale: true }
-    }
-    const persisted = readPersistedStaleUsageSnapshot('cursor')
-    if (persisted) return cursorSnapshotFromPersisted(persisted)
-  }
-
   return loadCursorUsageSnapshotLive()
 }
 

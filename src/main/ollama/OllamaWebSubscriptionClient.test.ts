@@ -5,6 +5,14 @@ import { parseOllamaSettingsHtml } from './OllamaWebSubscriptionClient'
  *  the limit-reached rules are the whole contract (ported from Limit
  *  Counter's parser; see the module header). */
 describe('parseOllamaSettingsHtml', () => {
+  it.each(['Monthly usage', 'Free usage', 'Included usage'])('reads the dollar pool under %s', (label) => {
+    const page = `<h3>${label}</h3><div>$<!-- -->12.50 of <span>$</span>60 used</div>
+      <p>Resets in 7 days</p><h3>Weekly usage</h3><p>87% used</p>`
+    expect(parseOllamaSettingsHtml(page)).toEqual({
+      monthly: { usedUsd: 12.5, totalUsd: 60, resetDescription: 'Resets in 7d' }
+    })
+  })
+
   it('reads both windows from aria-label percents', () => {
     const page = `
       <h3>Session usage</h3>

@@ -561,209 +561,49 @@ const EXTERNALLY_SCANNED_PROVIDERS: ReadonlySet<ProviderId> = new Set<ProviderId
   'grok'
 ])
 
-/**
- * Providers whose TaskWraith-internal records are always folded into the table
- * when External Usage is ON. Codex's TaskWraith-owned sessions live outside
- * the shared home scanned for external activity; Kimi's scan retains legacy
- * provider-wide usage but has no model identity; Grok is never scanned
- * externally. Cursor is additive for reporting: IDE-native Composer activity
- * comes from the external scanner while historical TaskWraith Cursor records
- * stay visible.
- *
- * The tail is DERIVED, not hand-listed: every roster provider the scanner
- * cannot see must fall back to its internal records or it vanishes from the
- * whole tab the moment the toggle flips on. Pre-fix this was the literal trio
- * above, so antigravity / pi / mistral — the three newest seats, none of which
- * has an external scanner lane — had all of their usage silently dropped while
- * External Usage was ON (the persisted default for this tab). They were not
- * missing from the roster; they were being filtered out after aggregation.
- * Deriving the tail means a future seat is covered the day it is added.
- */
-const ALWAYS_SUPPLEMENT_WHEN_EXTERNAL: ProviderId[] = [
-  'codex',
-  'kimi',
-  'grok',
-  'cursor',
-  ...MODEL_USAGE_PROVIDER_ORDER.filter((provider) => !EXTERNALLY_SCANNED_PROVIDERS.has(provider))
-]
-
-/** Cursor's IDE activity scanner exposes input + output but no cache split. Match
- * historical internal Cursor rows on that same fresh-input + output basis; display
- * aggregation remains cache-inclusive through `usageRecordInputTokens`. */
-function cursorDedupeTokens(record: UsageRecord): number {
-  return toNonNegative(record.inputTokens) + toNonNegative(record.outputTokens)
-}
-
-function cursorRecordsLikelyOverlap(internal: UsageRecord, external: UsageRecord): boolean {
-  const internalTokens = cursorDedupeTokens(internal)
-  const externalTokens = cursorDedupeTokens(external)
-  if (internalTokens <= 0 || externalTokens <= 0) return false
-  if (Math.abs(internal.timestamp - external.timestamp) > 120_000) return false
-  const ratio = internalTokens / externalTokens
-  return ratio >= 0.75 && ratio <= 1.33
-}
-
-/** Drop external Cursor rows that likely duplicate an internal TaskWraith
- * Cursor record (same ~2m window and similar token total). */
-function dedupeCursorExternalAgainstInternal(
+/** Match a singleton native record to one local run while retaining aggregated
+ * buckets whose underlying turns can no longer be matched individually. */
+function externalActivityWithoutLocalDuplicates(
   internalRecords: UsageRecord[],
   externalRecords: UsageRecord[]
 ): UsageRecord[] {
-  const internalCursor = internalRecords.filter(
-    (record) =>
-      record?.provider === 'cursor' &&
-      record.usageKind !== 'reset_hint' &&
-      cursorDedupeTokens(record) > 0
-  )
-  if (internalCursor.length === 0) return externalRecords
-
-  return externalRecords.filter((record) => {
-    if (record?.provider !== 'cursor' || record.usageKind === 'reset_hint') return true
-    if (cursorDedupeTokens(record) <= 0) return false
-    const duplicate = internalCursor.some((inner) => cursorRecordsLikelyOverlap(inner, record))
-    return !duplicate
-  })
-}
-
-/** Merge two provider groups that share the same provider id, combining model rows
- * by canonical model key and re-rolling provider totals. */
-function mergeModelUsageProviderGroups(
-  primary: ModelUsageProviderGroup,
-  secondary: ModelUsageProviderGroup,
-  currency: DisplayCurrency,
-  overestimatePercent: number,
-  locale: string | undefined
-): ModelUsageProviderGroup {
-  const byModel = new Map<string, Record<ModelUsageWindowKey, UsageAccumulator>>()
-
-  const ingest = (group: ModelUsageProviderGroup) => {
-    for (const row of group.models) {
-      const key = canonicalModelIdForProvider(group.provider, row.model) || row.model
-      let accSet = byModel.get(key)
-      if (!accSet) {
-        accSet = emptyWindowSet()
-        byModel.set(key, accSet)
-      }
-      for (const windowKey of MODEL_USAGE_WINDOW_ORDER) {
-        const window = row.windows[windowKey]
-        accSet[windowKey].tokensIn += window.tokensIn
-        accSet[windowKey].tokensOut += window.tokensOut
-        accSet[windowKey].runs += window.runs
-        accSet[windowKey].costUsd += window.costUsd
-      }
-    }
+  const nearbyRuns = new Map<string, UsageRecord[]>()
+  const matchWindowMs = 120_000
+  const bucketKey = (provider: string, bucket: number): string => `${provider}:${bucket}`
+  for (const record of internalRecords) {
+    const provider = record?.provider
+    if ((provider !== 'cursor' && provider !== 'grok') || record.usageKind === 'reset_hint' ||
+        !Number.isFinite(record.timestamp)) continue
+    const key = bucketKey(provider, Math.floor(record.timestamp / matchWindowMs))
+    const bucket = nearbyRuns.get(key) ?? []
+    bucket.push(record)
+    nearbyRuns.set(key, bucket)
   }
-
-  ingest(primary)
-  ingest(secondary)
-
-  const models: ModelUsageModelRow[] = []
-  const providerTotals = emptyWindowSet()
-  for (const [model, windowSet] of byModel.entries()) {
-    models.push({
-      model,
-      windows: finalizeWindowSet(windowSet, currency, overestimatePercent, locale)
+  const matched = new Set<UsageRecord>()
+  return externalRecords.filter((external) => {
+    const provider = external?.provider
+    if ((provider !== 'cursor' && provider !== 'grok') || external.usageKind === 'reset_hint' ||
+        usageRecordRunCount(external) !== 1 || !Number.isFinite(external.timestamp)) return true
+    const bucket = Math.floor(external.timestamp / matchWindowMs)
+    const candidates = [-1, 0, 1].flatMap((offset) => nearbyRuns.get(bucketKey(provider, bucket + offset)) ?? [])
+    const match = candidates.find((local) => {
+      if (matched.has(local) || Math.abs(local.timestamp - external.timestamp) > matchWindowMs) return false
+      if (provider === 'cursor') {
+        // Cursor IDE events omit cached input. Compare only the components both report.
+        const localTokens = toNonNegative(local.inputTokens) + toNonNegative(local.outputTokens)
+        const externalTokens = toNonNegative(external.inputTokens) + toNonNegative(external.outputTokens)
+        const ratio = localTokens / externalTokens
+        return externalTokens > 0 && ratio >= 0.75 && ratio <= 1.33
+      }
+      const input = usageRecordInputTokens(external)
+      const output = toNonNegative(external.outputTokens)
+      return input + output > 0 && input === usageRecordInputTokens(local) &&
+        output === toNonNegative(local.outputTokens)
     })
-    for (const key of MODEL_USAGE_WINDOW_ORDER) {
-      providerTotals[key].tokensIn += windowSet[key].tokensIn
-      providerTotals[key].tokensOut += windowSet[key].tokensOut
-      providerTotals[key].runs += windowSet[key].runs
-      providerTotals[key].costUsd += windowSet[key].costUsd
-    }
-  }
-
-  models.sort(
-    (a, b) =>
-      b.windows.d90.totalTokens - a.windows.d90.totalTokens || a.model.localeCompare(b.model)
-  )
-
-  return {
-    provider: primary.provider,
-    models,
-    totals: finalizeWindowSet(providerTotals, currency, overestimatePercent, locale)
-  }
-}
-
-/**
- * Settings-table entry point. When External Usage is OFF this is identical to
- * {@link buildModelUsageTable}. When ON it uses the provider-wide external
- * dataset for CLI providers, always folds in TaskWraith-internal Grok runs,
- * and additively merges historical internal + external Cursor usage with fuzzy
- * dedup for overlapping records. It does not imply Cursor dispatch availability.
- */
-export function buildModelUsageTableForSettings(
-  internalRecords: UsageRecord[],
-  externalRecords: UsageRecord[],
-  rates: RendererProviderRates,
-  options: ModelUsageTableOptions = {},
-  now: number = Date.now()
-): ModelUsageProviderGroup[] {
-  if (options.includeExternal !== true) {
-    return buildModelUsageTable(internalRecords, externalRecords, rates, options, now)
-  }
-
-  const currency: DisplayCurrency = options.currency ?? 'USD'
-  const overestimatePercent = Number.isFinite(options.overestimatePercent)
-    ? (options.overestimatePercent as number)
-    : 0
-  const locale = options.locale
-
-  const filteredExternal = dedupeCursorExternalAgainstInternal(internalRecords, externalRecords)
-
-  const externalGroups = buildModelUsageTable(
-    internalRecords,
-    filteredExternal,
-    rates,
-    { ...options, includeExternal: true },
-    now
-  )
-  const internalGroups = buildModelUsageTable(
-    internalRecords,
-    [],
-    rates,
-    { ...options, includeExternal: false },
-    now
-  )
-
-  const externalByProvider = new Map(externalGroups.map((group) => [group.provider, group]))
-  const internalByProvider = new Map(internalGroups.map((group) => [group.provider, group]))
-
-  const byProvider = new Map<ProviderId, ModelUsageProviderGroup>()
-  for (const group of externalGroups) {
-    byProvider.set(group.provider, group)
-  }
-
-  for (const provider of ALWAYS_SUPPLEMENT_WHEN_EXTERNAL) {
-    const internalGroup = internalByProvider.get(provider)
-    if (!internalGroup) continue
-    const existing = byProvider.get(provider)
-    if (!existing) {
-      byProvider.set(provider, internalGroup)
-      continue
-    }
-    if (provider === 'codex' || provider === 'cursor' || provider === 'kimi') {
-      byProvider.set(
-        provider,
-        mergeModelUsageProviderGroups(
-          existing,
-          internalGroup,
-          currency,
-          overestimatePercent,
-          locale
-        )
-      )
-    } else {
-      byProvider.set(provider, internalGroup)
-    }
-  }
-
-  // Internal-only providers are no longer dropped here: the loop above admits
-  // every provider the scanner cannot see, so `byProvider` is already complete.
-  void externalByProvider
-
-  return MODEL_USAGE_PROVIDER_ORDER.map((provider) => byProvider.get(provider)).filter(
-    (group): group is ModelUsageProviderGroup => Boolean(group)
-  )
+    if (!match) return true
+    matched.add(match)
+    return false
+  })
 }
 
 function modelUsageRecordsForSettingsMatrix(
@@ -772,26 +612,24 @@ function modelUsageRecordsForSettingsMatrix(
   options: ModelUsageTableOptions
 ): UsageRecord[] {
   if (options.includeExternal !== true) return internalRecords
-  const filteredExternal = dedupeCursorExternalAgainstInternal(internalRecords, externalRecords)
-  // Mirrors ALWAYS_SUPPLEMENT_WHEN_EXTERNAL — the workspace matrix has to keep
-  // the same provider coverage as the table above it, or a provider shows in
-  // one and not the other. Cursor is the only case needing dedup work: it is
-  // the sole provider that can appear on BOTH sides for the same run.
+  const external = externalActivityWithoutLocalDuplicates(internalRecords, externalRecords)
   const supplemental = internalRecords.filter((record) => {
     const provider = record?.provider
-    if (!provider) return false
-    if (provider === 'cursor') {
-      return !filteredExternal.some((external) => {
-        if (external?.provider !== 'cursor') return false
-        return cursorRecordsLikelyOverlap(record, external)
-      })
-    }
-    if (provider === 'codex' || provider === 'kimi' || provider === 'grok') return true
-    // Anything the scanner cannot see (antigravity, pi, mistral, …) is
-    // internal-only and cannot double-count.
-    return !EXTERNALLY_SCANNED_PROVIDERS.has(provider)
+    return provider && (provider === 'codex' || provider === 'kimi' || provider === 'cursor' ||
+      provider === 'grok' || !EXTERNALLY_SCANNED_PROVIDERS.has(provider))
   })
-  return [...filteredExternal, ...supplemental]
+  return [...external, ...supplemental]
+}
+
+export function buildModelUsageTableForSettings(
+  internalRecords: UsageRecord[],
+  externalRecords: UsageRecord[],
+  rates: RendererProviderRates,
+  options: ModelUsageTableOptions = {},
+  now: number = Date.now()
+): ModelUsageProviderGroup[] {
+  const records = modelUsageRecordsForSettingsMatrix(internalRecords, externalRecords, options)
+  return buildModelUsageTable(records, [], rates, { ...options, includeExternal: false }, now)
 }
 
 export function buildModelUsageWorkspaceMatrix(
@@ -831,10 +669,11 @@ export function buildModelUsageWorkspaceMatrix(
 
     const workspaceId = workspaceKeyFor(record)
     const changedFiles = diffByRun.get(`${record.chatId}:${record.runId}`) ?? 0
+    const runCount = usageRecordRunCount(record)
     const apply = (acc: UsageAccumulator & { changedFiles: number }) => {
       acc.tokensIn += tokensIn
       acc.tokensOut += tokensOut
-      acc.runs += 1
+      acc.runs += runCount
       acc.costUsd += costUsd
       acc.changedFiles += changedFiles
     }

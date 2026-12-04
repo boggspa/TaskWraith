@@ -59,7 +59,7 @@ describe('parseGrokBillingLogUsage', () => {
     })
   })
 
-  it('treats an omitted percentage in a newly-active upgrade period as zero', () => {
+  it('leaves a newly active upgrade meter unavailable when the percentage is omitted', () => {
     const snapshot = parseGrokBillingLogUsage(
       [
         row({
@@ -79,9 +79,7 @@ describe('parseGrokBillingLogUsage', () => {
       new Date('2026-08-20T18:00:00Z')
     )
 
-    expect(snapshot?.creditsUsedPercent).toBe(0)
-    expect(snapshot?.planLabel).toBe('X Premium')
-    expect(snapshot?.periodStartAt).toBe('2026-08-20T17:04:15.000Z')
+    expect(snapshot).toBeNull()
   })
 
   it('does not borrow usage across conflicting billing periods', () => {
@@ -105,8 +103,7 @@ describe('parseGrokBillingLogUsage', () => {
       new Date('2026-10-02T00:00:00Z')
     )
 
-    expect(snapshot?.creditsUsedPercent).toBe(99)
-    expect(snapshot?.periodStartAt).toBe('2026-08-13T17:04:15.000Z')
+    expect(snapshot).toBeNull()
   })
 
   it('ignores malformed and unrelated log rows', () => {
@@ -141,11 +138,12 @@ describe('readGrokBillingLogUsage', () => {
 })
 
 describe('coalesceGrokUsageToActivePeriod', () => {
-  it('uses the newer active log period when the TUI is unavailable during an upgrade', () => {
+  it('uses a measured active log period when the TUI is unavailable during an upgrade', () => {
     const tui = parseGrokUsage('', '2026-08-20T17:30:00Z')
     const log = parseGrokBillingLogUsage(
       row({
         ts: '2026-08-20T17:27:36Z',
+        used: 7,
         start: '2026-08-20T17:04:15Z',
         end: '2026-08-27T17:04:15Z',
         tier: 'X Premium'
@@ -155,7 +153,7 @@ describe('coalesceGrokUsageToActivePeriod', () => {
 
     expect(
       coalesceGrokUsageToActivePeriod(tui, log, new Date('2026-08-20T18:00:00Z'))
-    ).toMatchObject({ confidence: 'observed', creditsUsedPercent: 0, planLabel: 'X Premium' })
+    ).toMatchObject({ confidence: 'observed', creditsUsedPercent: 7, planLabel: 'X Premium' })
   })
 
   it('keeps a live TUI reading when the log belongs to an expired period', () => {

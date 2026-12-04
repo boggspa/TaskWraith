@@ -12,6 +12,7 @@ import {
   PeriodicModelUsageList,
   UsageCreditsSection,
   expandedQuotaTone,
+  grokUsageMatchesSharedPool,
   orderExpandedUsageProviders,
   type ModelUsageApiSpendOptions
 } from './ModelUsageCard'
@@ -674,12 +675,13 @@ describe('ModelUsageCard', () => {
       'antigravity',
       'cerebras',
       'cursor',
+      'x',
       'grok',
       'claude'
     ] as const
 
     expect(orderExpandedUsageProviders(scrambled)).toEqual(
-      EXPANDED_USAGE_PROVIDER_ORDER.slice(0, 13)
+      EXPANDED_USAGE_PROVIDER_ORDER.slice(0, 14)
     )
   })
 
@@ -741,11 +743,7 @@ describe('ModelUsageCard', () => {
     expect(html).not.toContain('200 / 200 remaining')
   })
 
-  it('renders the four fixture providers and does NOT add a Grok meter when Grok is unavailable', () => {
-    // Regression for 1.0.6-GU: the gated Grok subscription-credit meter
-    // must not leak into the card. Under SSR the availability effect never
-    // runs, so `grokAvailable` stays false and the meter is absent — exactly
-    // the gate-off behaviour. The four token/quota meters render unchanged.
+  it('omits the retired Gemini meter and unavailable Grok meter', () => {
     const summary = [
       quotaEntry({ provider: 'gemini' }),
       quotaEntry({ provider: 'codex' }),
@@ -754,12 +752,27 @@ describe('ModelUsageCard', () => {
     ]
     const html = renderToStaticMarkup(<ModelUsageCard usageSummary={summary} />)
 
-    expect(html).toContain('Gemini')
+    expect(html).not.toContain('Gemini')
     expect(html).toContain('Codex')
     expect(html).toContain('Claude')
     expect(html).toContain('Kimi')
     // Grok credits meter stays out unless the gated adapter is registered.
     expect(html).not.toContain('Subscription credits')
+  })
+
+  it('recognizes an X plan duplicate while preserving a separately measured legacy plan', () => {
+    const shared = {
+      ...quotaEntry({ provider: 'x' }).windows![0],
+      resetAt: '2026-12-07T00:00:00Z',
+      usedPercent: 15
+    }
+    const grok = parseGrokUsage('The X Subscription\nWeekly limit: 15%')
+    expect(grokUsageMatchesSharedPool(grok, shared)).toBe(true)
+    expect(grokUsageMatchesSharedPool({ ...grok, planLabel: 'SuperGrok', resetAt: shared.resetAt }, shared)).toBe(false)
+    const html = renderToStaticMarkup(<CompactModelUsageGrid quotaEntries={[]} grokUsage={{
+      snapshot: grok, loading: false, errored: false, stale: false
+    }} />)
+    expect(html).toContain('X Subscription Weekly limit: 15%')
   })
 
   it('starts the sidebar model usage section collapsed', () => {

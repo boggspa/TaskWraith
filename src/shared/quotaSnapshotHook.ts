@@ -13,7 +13,9 @@ export const QUOTA_SNAPSHOT_HOOK_PROVIDER_IDS = [
   'mimo',
   'qwen',
   'openrouter',
-  'devin'
+  'devin',
+  'x',
+  'minimax'
 ] as const
 
 export type QuotaSnapshotHookProviderId = (typeof QUOTA_SNAPSHOT_HOOK_PROVIDER_IDS)[number]
@@ -66,9 +68,10 @@ export type QuotaSnapshotHookSource =
   | 'chatgpt-wham'
   | 'anthropic-admin-usage'
   | 'openai-admin-usage'
+  | 'cursor-dashboard-usage'
 
 export interface QuotaSnapshotHookSnapshot {
-  provider: QuotaSnapshotHookProviderId | QuotaSnapshotHookAccountProviderId
+  provider: QuotaSnapshotHookProviderId | QuotaSnapshotHookAccountProviderId | 'cursor'
   source: QuotaSnapshotHookSource
   /** Set only for a secondary provider account; absent for the native lanes. */
   accountId?: string

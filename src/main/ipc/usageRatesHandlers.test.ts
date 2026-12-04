@@ -134,6 +134,25 @@ describe('registerUsageRatesHandlers', () => {
     expect(deps.registerRemoteFirstLaunchStateTrigger).toHaveBeenCalledOnce()
   })
 
+  it('returns credential-free X and legacy projections through the existing quota hook', async () => {
+    const { deps } = createDeps()
+    registerUsageRatesHandlers({
+      ...deps,
+      fetchCursorUsageSnapshot: async () => ({
+        provider: 'cursor', source: 'cursor-dashboard-usage', configured: true,
+        planFamily: 'x', fetchedAt: '2026-12-04T00:00:00Z', balances: [],
+        windows: [{
+          id: 'x-shared-weekly', label: 'Shared Weekly', limitLabel: 'Shared pool',
+          usedPercent: 10, windowKind: 'weekly'
+        }]
+      })
+    })
+    await expect(handlerFor('quota-snapshot-hook:get')({})).resolves.toMatchObject([
+      { provider: 'x', configured: true, windows: [{ remainingPercent: 90 }] },
+      { provider: 'cursor', configured: false, windows: [] }
+    ])
+  })
+
   it('forwards record usage and triggers local usage-changed notifications', () => {
     const { deps } = createDeps()
     registerUsageRatesHandlers(deps)

@@ -661,6 +661,14 @@
   --compact-quota-color: var(--provider-grok-color);
 }
 
+.model-usage-compact-cell.provider-x {
+  --compact-quota-color: var(--provider-x-color);
+}
+
+.model-usage-compact-cell.provider-minimax {
+  --compact-quota-color: var(--provider-minimax-color);
+}
+
 .model-usage-compact-cell.provider-ollama {
   --compact-quota-color: var(--provider-ollama-color);
 }

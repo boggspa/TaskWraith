@@ -24,6 +24,7 @@ import type { MuseSubscriptionUsageReading } from '../muse/MuseSubscriptionUsage
 import { loadDevinUsageSnapshot, type DevinUsageSnapshot } from '../devin/DevinUsage'
 import { defaultDevinPlanInfoRows } from '../devin/DevinPlanInfoRows'
 import { readUsageWebSessionReading } from '../providers/UsageWebSessionClient'
+import { createMiniMaxQuotaReader } from './MiniMaxQuotaUsage'
 
 const DEEPSEEK_BALANCE_URL = 'https://api.deepseek.com/user/balance'
 const DEEPSEEK_RESPONSE_LIMIT_BYTES = 1024 * 1024
@@ -1040,6 +1041,7 @@ export function createTaskWraithQuotaSnapshotHook(
   const now = () => dependencies.now?.() ?? Date.now()
   const readWebSession = dependencies.readUsageWebSession ?? readUsageWebSessionReading
   const fetchImpl = dependencies.fetchImpl ?? globalThis.fetch
+  const readMiniMaxQuota = createMiniMaxQuotaReader(fetchImpl)
   const successTtlMs = Math.max(0, dependencies.deepSeekCacheTtlMs ?? DEEPSEEK_CACHE_TTL_MS)
   const failureRetryMs = Math.max(
     0,
@@ -1116,7 +1118,7 @@ export function createTaskWraithQuotaSnapshotHook(
 
   return async () => {
     const readAt = now()
-    let keys: Partial<Record<'deepseek' | 'cerebras' | 'openrouter', string>> = {}
+    let keys: Partial<Record<'deepseek' | 'cerebras' | 'openrouter' | 'minimax', string>> = {}
     try {
       const loaded = dependencies.loadPiKeys()
       if (loaded?.status === 'ok') keys = loaded.keys
@@ -1197,7 +1199,7 @@ export function createTaskWraithQuotaSnapshotHook(
             .then(() => dependencies.readApiUsageReports!())
             .catch(() => [])
         : Promise.resolve([])
-    const [deepSeek, museConfigured, [cerebrasWeb, metaWeb, museWeb, qwenWeb, mimoWeb], devinUsage] =
+    const [deepSeek, museConfigured, [cerebrasWeb, metaWeb, museWeb, qwenWeb, mimoWeb], devinUsage, minimax] =
       await Promise.all([
         deepSeekKey
           ? readDeepSeek(deepSeekKey, apiUsageBilling.deepseek, readAt)
@@ -1226,7 +1228,8 @@ export function createTaskWraithQuotaSnapshotHook(
           readPlanInfoRows: devinReader,
           now: () => readAt,
           platform: devinPlatform
-        }).catch(() => null)
+        }).catch(() => null),
+        readMiniMaxQuota(keys.minimax)
       ])
 
     const metaAnchorValue = metaWeb?.capturedAt ?? apiUsageBilling.meta?.anchorUpdatedAt
@@ -1284,6 +1287,7 @@ export function createTaskWraithQuotaSnapshotHook(
           )
         : emptySnapshot('openrouter', readAt, false),
       devinUsage ? devinSnapshot(devinUsage) : emptySnapshot('devin', readAt, false),
+      ...(minimax ? [minimax] : []),
       ...(museWeb || hasMuseSubscriptionCliMeters(museCliReading)
         ? [museSubscriptionSnapshot(museWeb, readAt, museCliReading)]
         : []),

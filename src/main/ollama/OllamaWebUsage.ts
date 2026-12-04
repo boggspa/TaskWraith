@@ -69,7 +69,18 @@ export function buildOllamaWebUsageSnapshot(
   now: Date
 ): NormalizedProviderUsageSnapshot {
   const windows: NonNullable<NormalizedProviderUsageSnapshot['windows']> = []
-  if (typeof result.sessionUsedPercent === 'number') {
+  if (result.monthly) {
+    const { usedUsd, totalUsd, resetDescription } = result.monthly
+    const resetAt = resetDescriptionToIso(resetDescription, now)
+    const usedPercent = Math.min(100, (usedUsd / totalUsd) * 100)
+    windows.push({
+      id: 'ollama-monthly', label: 'Monthly usage', runs: 0, totalTokens: 0,
+      limitLabel: `$${usedUsd.toFixed(2)} of $${totalUsd.toFixed(2)} used`,
+      ...(resetAt ? { resetAt } : {}), trackingOnly: false, usedPercent,
+      remainingPercent: 100 - usedPercent, windowKind: 'monthly', limitWindowSeconds: 30 * 86400
+    })
+  }
+  if (!result.monthly && typeof result.sessionUsedPercent === 'number') {
     const resetAt = resetDescriptionToIso(result.sessionResetDescription, now)
     windows.push({
       id: 'ollama-session-5h',
@@ -86,7 +97,7 @@ export function buildOllamaWebUsageSnapshot(
       windowKind: 'session'
     })
   }
-  if (typeof result.weeklyUsedPercent === 'number') {
+  if (!result.monthly && typeof result.weeklyUsedPercent === 'number') {
     const resetAt = resetDescriptionToIso(result.weeklyResetDescription, now)
     windows.push({
       id: 'ollama-weekly',

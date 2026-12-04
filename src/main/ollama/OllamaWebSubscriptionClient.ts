@@ -1,5 +1,7 @@
+import { normalizedRenderedPageText } from '../providers/UsageWebSessionClient'
+
 /**
- * Reads the account's Session (5-hour) and Weekly usage meters off
+ * Reads the account's monthly cloud budget or legacy usage meters off
  * https://ollama.com/settings using an imported web-session cookie
  * (see OllamaWebSessionStore; the cookie is `__Secure-session`).
  *
@@ -23,6 +25,7 @@
  */
 
 export interface OllamaWebSubscriptionResult {
+  monthly?: { usedUsd: number; totalUsd: number; resetDescription?: string }
   sessionUsedPercent?: number
   sessionResetDescription?: string
   weeklyUsedPercent?: number
@@ -56,7 +59,7 @@ function extractUsedPercent(chunk: string, role: 'session' | 'weekly'): number |
   return undefined
 }
 
-function extractResetDescription(chunk: string, role: 'session' | 'weekly'): string | undefined {
+function extractResetDescription(chunk: string, role: 'session' | 'weekly' | 'monthly'): string | undefined {
   const resume = chunk.match(/sessions?\s+resume\s+in\s+(\d+)\s*(days?|hours?)/i)
   if (resume) {
     return `Resumes in ${resume[1]}${resume[2].toLowerCase().startsWith('d') ? 'd' : 'h'}`
@@ -77,12 +80,23 @@ function sectionIndex(lowerHtml: string, primary: string, fallback: string): num
 /** Pure parser half, exported for fixture tests. Null = signed out or the
  *  page no longer carries either usage section. */
 export function parseOllamaSettingsHtml(html: string): OllamaWebSubscriptionResult | null {
-  if (
-    html.includes('Sign in to Ollama') ||
-    (html.includes('/login') && !html.includes('Session usage') && !html.includes('Weekly usage'))
-  ) {
-    return null
+  const rendered = normalizedRenderedPageText(html.replace(/<!--[\s\S]*?-->/g, ''))
+  if (/sign in to ollama/i.test(rendered)) return null
+
+  const monthlyHeading = /(?:^|\n|\s)(?:monthly usage|free usage|included usage)(?=\s*(?:\n|:|\$))/gi
+  for (const heading of rendered.matchAll(monthlyHeading)) {
+    const start = heading.index + heading[0].length
+    const block = rendered.slice(start, start + 800)
+      .split(/\b(?:purchased credits|usage credit balance|models used|weekly usage|session usage)\b/i)[0]
+    const money = block.match(/\$\s*([\d,]+(?:\.\d+)?)\s+of\s+\$\s*([\d,]+(?:\.\d+)?)/i)
+    if (!money) continue
+    const usedUsd = Number(money[1].replaceAll(',', ''))
+    const totalUsd = Number(money[2].replaceAll(',', ''))
+    if (Number.isFinite(usedUsd) && Number.isFinite(totalUsd) && totalUsd > 0) {
+      return { monthly: { usedUsd, totalUsd, resetDescription: extractResetDescription(block, 'monthly') } }
+    }
   }
+  if (/\/login/i.test(html) && !/session usage|weekly usage/i.test(html)) return null
 
   const lower = html.toLowerCase()
   const sessionIdx = sectionIndex(lower, 'session usage', 'session')

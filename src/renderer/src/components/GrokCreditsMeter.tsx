@@ -55,6 +55,10 @@ export interface GrokCreditsMeterProps {
   refreshKey?: number
 }
 
+export function isGrokSharedSubscription(snapshot: GrokUsageSnapshot | null): boolean {
+  return /\bx[\s_-]+subscription\b/i.test(snapshot?.planLabel ?? '')
+}
+
 /** Pure presentational meter — no IPC, no state. Mirrors the Model Usage
  * Card's provider/quota markup so it inherits the same styling. */
 export function GrokCreditsMeterView({
@@ -65,6 +69,9 @@ export function GrokCreditsMeterView({
   inlineProvider = false
 }: GrokCreditsMeterViewProps): React.ReactElement {
   const observed = snapshot?.confidence === 'observed'
+  const shared = isGrokSharedSubscription(snapshot)
+  const provider = shared ? 'x' : 'grok'
+  const providerName = shared ? 'X Subscription' : 'Grok'
   const percent = snapshot?.creditsUsedPercent ?? null
   // xAI moved SuperGrok CLI auth from a monthly credit pool to a weekly limit
   // (mid-2026); the snapshot says which generation the /usage screen showed.
@@ -83,10 +90,7 @@ export function GrokCreditsMeterView({
         ? Math.max(0, Math.min(1, Number(bandFloor[1]) / 100))
         : 0
   const display = snapshot?.creditsUsedDisplay || '0%'
-  const planName = providerPlanName(
-    'grok',
-    snapshot?.planLabel || (observed ? 'SuperGrok' : undefined)
-  )
+  const planName = shared ? undefined : providerPlanName('grok', snapshot?.planLabel ?? undefined)
   const metaText = stale ? `${kindText} · stale` : kindText
   const pace =
     snapshot?.resetAt && snapshot.limitWindowSeconds && percent != null
@@ -105,7 +109,7 @@ export function GrokCreditsMeterView({
   // monthly credit pool into 4 week-ticks. Routed through the shared mapper
   // rather than hardcoded here so every provider's divisions keep ONE source of
   // truth — this meter is bespoke, but its bar must not disagree with the card.
-  const segmentCount = quotaSegmentCount('grok', {
+  const segmentCount = quotaSegmentCount(provider, {
     id: 'grok-credits',
     label: windowLabel,
     windowKind: weekly ? 'weekly' : 'monthly',
@@ -114,13 +118,13 @@ export function GrokCreditsMeterView({
 
   return (
     <div
-      className={`model-usage-item provider-grok quota-only${inlineProvider ? ' model-usage-period-row' : ''}`}
+      className={`model-usage-item provider-${provider} quota-only${inlineProvider ? ' model-usage-period-row' : ''}`}
     >
       {!inlineProvider && (
         <div className="model-usage-provider-heading">
-          <span className="sidebar-provider-label provider-grok">
-            <ProviderLogoTile provider="grok" />
-            <span className="model-usage-provider-name">Grok</span>
+          <span className={`sidebar-provider-label provider-${provider}`}>
+            <ProviderLogoTile provider={provider} />
+            <span className="model-usage-provider-name">{providerName}</span>
             {planName ? <span className="model-usage-tier-badge">{planName}</span> : null}
           </span>
         </div>
@@ -129,14 +133,14 @@ export function GrokCreditsMeterView({
         {observed ? (
           <div
             className="model-usage-window"
-            title={`Grok ${kindText.toLowerCase()}${inlineProvider && planName ? ` · ${planName}` : ''}${stale ? ' · stale' : ''}`}
+            title={`${providerName} ${kindText.toLowerCase()}${inlineProvider && planName ? ` · ${planName}` : ''}${stale ? ' · stale' : ''}`}
           >
             <div className="model-usage-window-row">
               <span className="model-usage-window-label">
                 {inlineProvider ? (
                   <>
-                    <ProviderLogoTile provider="grok" size={12} />
-                    <span className="model-usage-period-label-text">Grok {windowLabel}</span>
+                    <ProviderLogoTile provider={provider} size={12} />
+                    <span className="model-usage-period-label-text">{providerName} {windowLabel}</span>
                   </>
                 ) : (
                   windowLabel
@@ -151,7 +155,7 @@ export function GrokCreditsMeterView({
             </div>
             <QuotaProgressBar
               fraction={fraction}
-              accent="var(--provider-grok-color)"
+              accent={`var(--provider-${provider}-color)`}
               pace={pace}
               segmentCount={segmentCount}
             />
