@@ -1,3 +1,4 @@
+import { isKimiManagedRuntimeModelId } from '../../../shared/kimiModels'
 import { isPreviewModelPlaceholder } from '../../../shared/previewModelCatalog'
 import { activeCodexModelRows } from '../../../shared/codexModelLifecycle'
 import { activePiModelRows } from '../../../shared/piModelLifecycle'
@@ -1105,7 +1106,8 @@ const isClaudeModelId = (modelId: string): boolean =>
   // a directly-selectable Claude model — dispatch normalizes it to the default.
   !normalizeProviderModelKey(modelId).startsWith('preview:') &&
   (CLAUDE_MODEL_IDS.has(modelId) || modelId.includes('claude'))
-const isKimiModelId = (modelId: string): boolean => KIMI_MODEL_IDS.has(modelId)
+const isKimiModelId = (modelId: string): boolean =>
+  KIMI_MODEL_IDS.has(modelId) || isKimiManagedRuntimeModelId(modelId)
 const isOllamaModelId = (modelId: string): boolean =>
   OLLAMA_MODEL_IDS.has(modelId) || modelId.includes(':')
 const normalizeProviderModelKey = (model?: string | null): string =>

@@ -2,6 +2,8 @@ import { promises as fs } from 'node:fs'
 import { join } from 'node:path'
 
 import {
+  isKimiManagedRuntimeModelId,
+  isKimiK3Model,
   KIMI_256K_CONTEXT_WINDOW,
   KIMI_HIGHSPEED_CLI_MODEL,
   KIMI_K27_HIGHSPEED_MODEL_ID,
@@ -49,11 +51,6 @@ interface ParsedKimiModelAlias {
 // Kimi Code still configures `kimi-code/k3` and `kimi-code/k3-256k`, but both
 // left TaskWraith's pickers for K3.1 Pro on 2026-10-27 (user decision), so they
 // are deliberately not read: the live projection must not resurrect them.
-const MANAGED_KIMI_ALIASES = new Set([
-  KIMI_STANDARD_CLI_MODEL,
-  KIMI_HIGHSPEED_CLI_MODEL,
-  KIMI_K31_PRO_CLI_MODEL
-])
 const EXPECTED_UPSTREAM_MODEL = new Map([
   [KIMI_STANDARD_CLI_MODEL, 'kimi-for-coding'],
   [KIMI_HIGHSPEED_CLI_MODEL, 'kimi-for-coding-highspeed'],
@@ -83,7 +80,7 @@ function stringArrayAssignment(line: string, key: string): string[] | undefined 
 }
 
 /**
- * Read only the three offered managed model tables from Kimi's config. Provider tables,
+ * Read only offered Kimi Code managed model tables from Kimi's config. Provider tables,
  * OAuth data, API keys, and all unrelated settings are deliberately ignored.
  */
 export function parseKimiManagedModelAliases(
@@ -98,14 +95,15 @@ export function parseKimiManagedModelAliases(
       if (
         section &&
         !section.override &&
-        MANAGED_KIMI_ALIASES.has(section.alias) &&
+        isKimiManagedRuntimeModelId(section.alias) &&
+        !isKimiK3Model(section.alias) &&
         !aliases.has(section.alias)
       ) {
         aliases.set(section.alias, { alias: section.alias })
       }
       continue
     }
-    if (!section || section.override || !MANAGED_KIMI_ALIASES.has(section.alias)) continue
+    if (!section || section.override) continue
     const alias = aliases.get(section.alias)
     if (!alias) continue
 
@@ -121,7 +119,7 @@ export function parseKimiManagedModelAliases(
 
   for (const [aliasId, alias] of aliases) {
     const expected = EXPECTED_UPSTREAM_MODEL.get(aliasId)
-    if (alias.modelId && alias.modelId !== expected) aliases.delete(aliasId)
+    if (expected && alias.modelId && alias.modelId !== expected) aliases.delete(aliasId)
   }
   for (const alias of aliases.values()) {
     alias.maxContextSize = effectiveKimiModelContextWindow(configBody, alias.alias)

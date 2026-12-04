@@ -28,10 +28,8 @@ import {
   hostProviderKimiOffers,
   hostProviderOffers
 } from '../host-shared/HostProviderCatalog'
-import {
-  discoverKimiManagedModelRows,
-  type KimiManagedModelRow
-} from '../host-shared/kimi/KimiManagedModelCatalog'
+import { type KimiManagedModelRow } from '../host-shared/kimi/KimiManagedModelCatalog'
+import { createKimiRuntimeModelCatalog } from '../host-shared/kimi/KimiRuntimeModelCatalog'
 import { kimiExplicitCliModelAlias } from '../shared/kimiModels'
 import { kimiOAuthCredentialFileName } from '../shared/kimiOAuthCredentialSlot'
 import { buildHostToolPresentation } from '../shared/hostToolPresentation'
@@ -270,16 +268,22 @@ class HostNodeKimiProviderInstance implements HostNodeProviderInstance {
     this.liveOffers = offers
   }
 
+  private readonly readModelCatalog = createKimiRuntimeModelCatalog()
+
   async getOffers(): Promise<HostProviderOffersProjection> {
     const fallback = hostKimiManagedFallbackRows()
     let discovered: KimiManagedModelRow[] | null = null
     try {
       discovered = this.options.discoverManagedModels
         ? await this.options.discoverManagedModels(fallback)
-        : await discoverKimiManagedModelRows(
-            this.options.kimiHome ?? join(homedir(), '.kimi-code'),
+        : await this.readModelCatalog({
+            binary: (await this.resources.resolveBinary()).binaryPath,
+            home:
+              this.options.kimiHome ?? process.env.KIMI_CODE_HOME ?? join(homedir(), '.kimi-code'),
+            env: { ...process.env, FORCE_COLOR: '0', NO_COLOR: '1' },
+            clientVersion: 'node-host-v1',
             fallback
-          )
+          })
     } catch {
       discovered = null
     }

@@ -1,3 +1,7 @@
+import {
+  normalizeCliProviderModel,
+  kimiAcpModelConfigValue
+} from '../providers/StaticProviderModels'
 import { join } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
 
@@ -7,6 +11,9 @@ import {
   parseKimiManagedModelAliases,
   projectKimiManagedModelRows
 } from './KimiModelCatalog'
+
+import { projectKimiRuntimeModels } from '../../host-shared/kimi/KimiRuntimeModelCatalog'
+import { readAcpAdvertisedModels } from '../../host-shared/AcpModelDiscovery'
 
 const FULL_CONFIG = `
 default_model = "kimi-code/kimi-for-coding"
@@ -200,4 +207,45 @@ max_context_size = 1048576
       })
     ).resolves.toBeNull()
   })
+})
+
+it('exposes a newly advertised managed alias and still filters retired routes', () => {
+  const config =
+    FULL_CONFIG +
+    `
+[models."kimi-code/k3.1-pro-highspeed"]
+model = "k3.1-pro-highspeed"
+support_efforts = ["low", "high", "max"]
+default_effort = "high"
+max_context_size = 1048576
+`
+  const models = readAcpAdvertisedModels({
+    configOptions: [
+      {
+        id: 'model',
+        currentValue: 'kimi-code/k3.1-pro-highspeed',
+        options: [
+          { value: 'kimi-code/k3.1-pro-highspeed', name: 'K3.1 Pro Highspeed' },
+          { value: 'kimi-code/k3', name: 'Retired K3' },
+          { value: 'custom/kimi', name: 'Different credential lane' }
+        ]
+      }
+    ]
+  })
+  const rows = projectKimiRuntimeModels(models, config, fallbackRows())
+  expect(rows).toEqual([
+    expect.objectContaining({
+      id: 'kimi-code/k3.1-pro-highspeed',
+      isDefault: true,
+      contextWindow: 1_048_576,
+      defaultReasoningEffort: 'high',
+      supportedReasoningEfforts: [
+        { reasoningEffort: 'low' },
+        { reasoningEffort: 'high' },
+        { reasoningEffort: 'max' }
+      ]
+    })
+  ])
+  expect(normalizeCliProviderModel('kimi', rows[0].id)).toBe(rows[0].id)
+  expect(kimiAcpModelConfigValue(rows[0].id, 'fast')).toBe(rows[0].id)
 })

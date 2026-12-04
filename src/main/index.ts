@@ -162,7 +162,8 @@ import { runKimiAcpTurn } from './kimi/KimiAcpClient'
 import { resolveKimiNativeToolPolicy } from './kimi/KimiNativeFullAccess'
 import { createKimiRuntimeRecovery } from './kimi/KimiRuntimeRecovery'
 import { readKimiRunCapabilityReceipt } from './kimi/KimiRunCapabilityStore'
-import { discoverKimiManagedModelRows } from './kimi/KimiModelCatalog'
+import { createKimiRuntimeModelCatalog } from '../host-shared/kimi/KimiRuntimeModelCatalog'
+import { isKimiManagedRuntimeModelId } from '../shared/kimiModels'
 import {
   KIMI_ACP_PRODUCTION_POSTURE_VERSION,
   assertKimiSpawnAuthority,
@@ -28176,10 +28177,8 @@ async function runKimiAcpProvider(
                 configId: 'model',
                 value: kimiModelConfig
               },
-              {
-                configId: 'thinking',
-                value: kimiThinkingConfig
-              }
+              ...(!isKimiManagedRuntimeModelId(model) || kimiThinkingConfig !== 'on'
+                ? [{ configId: 'thinking', value: kimiThinkingConfig }] : [])
             ],
             cwd: production.cwd,
             initializeParams: production.initializeParams,
@@ -61917,6 +61916,7 @@ if (isGeminiMcpBridgeProcess) {
 
     const codexModelCatalog = new RuntimeModelCatalog<CodexRuntimeModel[]>()
     const readClaudeModelCatalog = createClaudeRuntimeCatalog(cliProviderRuntimeDeps)
+    const readKimiModelCatalog = createKimiRuntimeModelCatalog()
     // Single source for per-provider model catalogs: the renderer's picker
     // (get-agent-models IPC) and the paired-device broadcast both call this,
     // so the phone's hierarchical picker can never drift from the desktop's.
@@ -61956,10 +61956,11 @@ if (isGeminiMcpBridgeProcess) {
         }
       }
       if (provider === 'kimi') {
-        const discovered = await discoverKimiManagedModelRows(
-          join(os.homedir(), '.kimi-code'),
-          staticFallback
-        )
+        const { binaryPath } = await resolveCliProviderBinary('kimi')
+        const discovered = await readKimiModelCatalog({
+          binary: binaryPath, home: join(os.homedir(), '.kimi-code'),
+          env: createCliEnv({}, binaryPath), clientVersion: app.getVersion(), fallback: staticFallback
+        })
         return discovered ? publishLiveModels(discovered) : staticFallback
       }
       if (provider === 'mistral') {

@@ -1,3 +1,4 @@
+import { isKimiManagedRuntimeModelId } from '../../shared/kimiModels'
 import { claudeRuntimeWireModelId } from '../../shared/claudeRuntimeModelId'
 import type { ProviderId } from '../store/types'
 import { ANTIGRAVITY_GEMINI_API_MODEL_PREFIX } from '../antigravity/AntigravityGeminiApiModelDiscovery'
@@ -1679,7 +1680,8 @@ export function normalizeKimiReasoningEffort(
   model?: string | null,
   effort?: string | null
 ): KimiK3ReasoningEffort | null {
-  if (!kimiModelSupportsReasoningEfforts(model)) return null
+  const runtimeModel = isKimiManagedRuntimeModelId(model)
+  if (!runtimeModel && !kimiModelSupportsReasoningEfforts(model)) return null
   const normalized = String(effort || '')
     .trim()
     .toLowerCase()
@@ -1687,7 +1689,7 @@ export function normalizeKimiReasoningEffort(
     normalized as KimiK3ReasoningEffort
   )
     ? (normalized as KimiK3ReasoningEffort)
-    : 'max'
+    : runtimeModel ? null : 'max'
 }
 
 /** Value exposed by Kimi Code's ACP `thinking` session config option. */
@@ -1791,7 +1793,7 @@ export function normalizeCliProviderModel(provider: ProviderId, model?: string |
     if (!lowered) return KIMI_DEFAULT_MODEL
     const alias = KIMI_CLI_MODEL_ALIASES.get(lowered)
     if (alias) return alias
-    if (KIMI_CLI_MODEL_IDS.has(lowered)) return lowered
+    if (KIMI_CLI_MODEL_IDS.has(lowered) || isKimiManagedRuntimeModelId(trimmed)) return trimmed
     return KIMI_DEFAULT_MODEL
   }
   if (provider === 'ollama') {

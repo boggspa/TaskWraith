@@ -94,6 +94,10 @@ const KIMI_K31_PRO_ROUTE_IDS = new Set([
   KIMI_K31_PRO_CLI_MODEL
 ])
 
+export function isKimiManagedRuntimeModelId(value: unknown): value is string {
+  return typeof value === 'string' && /^kimi-code\/[a-z0-9][a-z0-9._-]{0,127}$/.test(value)
+}
+
 function normalizedKimiModelId(model?: string | null): string {
   return String(model || '')
     .trim()
@@ -191,6 +195,7 @@ export function kimiCliModelAlias(model: string, serviceTier?: string | null): s
   if (canonical === KIMI_K27_HIGHSPEED_MODEL_ID) return KIMI_HIGHSPEED_CLI_MODEL
   if (canonical === KIMI_K28_MODEL_ID) return KIMI_STANDARD_CLI_MODEL
 
+  if (isKimiManagedRuntimeModelId(trimmed)) return trimmed
   if (serviceTier === 'fast') return KIMI_HIGHSPEED_CLI_MODEL
   if (serviceTier === 'standard') return KIMI_STANDARD_CLI_MODEL
   if (!normalized || normalized === 'default') return null

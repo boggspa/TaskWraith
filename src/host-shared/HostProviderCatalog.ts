@@ -733,17 +733,24 @@ export function hostProviderKimiOffers(
   if (!base) return null
   if (discovered == null) return base
 
-  const byId = new Map(discovered.map((row) => [row.id, row]))
-  const models = base.models.flatMap((model) => {
-    const row = byId.get(model.modelId)
-    if (!row || row.disabled) return []
+  const byId = new Map(base.models.map((model) => [model.modelId, model]))
+  const models = discovered.flatMap((row) => {
+    if (row.disabled) return []
+    const model = byId.get(row.id)
+    const reasoning = model
+      ? kimiReasoningOffers(model, row)
+      : derivedReasoning(
+          (row.supportedReasoningEfforts ?? [])
+            .filter((effort) => !effort.disabled)
+            .map((effort) => effort.reasoningEffort)
+        )
     return [
       {
-        modelId: model.modelId,
-        label: row.label || model.label,
-        available: model.available && available,
+        modelId: row.id,
+        label: row.label || model?.label || row.id,
+        available: (model?.available ?? true) && available,
         ...(row.isDefault === true ? { default: true as const } : {}),
-        reasoning: kimiReasoningOffers(model, row).map((option) => ({
+        reasoning: reasoning.map((option) => ({
           ...option,
           available: option.available && available
         })),
