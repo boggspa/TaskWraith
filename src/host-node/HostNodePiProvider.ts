@@ -63,6 +63,7 @@ import {
 } from '../host-shared/pi/PiModelPolicy'
 import { writePiOpenRouterModelRegistration } from '../host-shared/pi/PiOpenRouterModelRegistration'
 import { writePiCerebrasModelRegistration } from '../host-shared/pi/PiCerebrasModelRegistration'
+import { writePiMiniMaxModelRegistration } from '../host-shared/pi/PiMiniMaxModelRegistration'
 import {
   isPiXiaomiTokenPlanUpstream,
   writePiXiaomiModelRegistration
@@ -546,6 +547,10 @@ export class HostNodePiProvider implements HostNodeProviderInstance {
 
       if (upstream === 'cerebras') {
         writePiCerebrasModelRegistration({ isolatedHomeDir: lease.path, modelId })
+      }
+
+      if (upstream === 'minimax') {
+        writePiMiniMaxModelRegistration({ isolatedHomeDir: lease.path, modelId })
       }
 
       if (isPiXiaomiTokenPlanUpstream(upstream)) {

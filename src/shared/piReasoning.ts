@@ -104,6 +104,7 @@ const PI_MODEL_REASONING: Readonly<Record<string, PiReasoningSupport>> = {
 
   // MiniMax M3 takes adaptive/disabled. M2.x documents that thinking stays on
   // whatever the flag says.
+  'minimax/MiniMax-M4': ladder(['low', 'medium', 'high', 'xhigh', 'max'], 'max', false),
   'minimax/MiniMax-M3': BOOLEAN,
   'minimax/MiniMax-M2.7': ALWAYS_ON,
   'minimax/MiniMax-M2.7-highspeed': ALWAYS_ON,

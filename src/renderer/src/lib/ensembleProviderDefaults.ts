@@ -510,6 +510,7 @@ const PI_MODEL_ROWS: CombinedModelPickerModelOption[] = [
   { id: 'qwen-token-plan/qwen3.7-max', label: 'Qwen3.7 Max' },
   { id: 'qwen-token-plan/qwen3.7-plus', label: 'Qwen3.7 Plus' },
   { id: 'qwen-token-plan/qwen3.8-max', label: 'Qwen3.8 Max' },
+  { id: 'minimax/MiniMax-M4', label: 'M4' },
   { id: 'minimax/MiniMax-M3', label: 'M3' },
   { id: 'minimax/MiniMax-M2.7', label: 'M2.7' },
   { id: 'minimax/MiniMax-M2.7-highspeed', label: 'M2.7 Highspeed' },

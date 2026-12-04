@@ -55,6 +55,7 @@ const CONTEXT_WINDOWS_BY_MODEL: Record<string, number> = {
   'qwen-token-plan/qwen3.8-max': 1_000_000,
   // Historical persisted id; dispatch canonicalizes it to the GA row above.
   'qwen-token-plan/qwen3.8-max-preview': 1_000_000,
+  'minimax/MiniMax-M4': 1_000_000,
   'minimax/MiniMax-M3': 1_000_000,
   'minimax/MiniMax-M2.7': 204_800,
   'minimax/MiniMax-M2.7-highspeed': 204_800,

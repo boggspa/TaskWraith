@@ -1975,6 +1975,7 @@ import {
   writePiCerebrasCompletionCapOverride
 } from './pi/PiCerebrasCompletionCap'
 import { writePiMistralModelRegistration } from './pi/PiMistralModelRegistration'
+import { writePiMiniMaxModelRegistration } from '../host-shared/pi/PiMiniMaxModelRegistration'
 import { writePiOpenRouterModelRegistration } from './pi/PiOpenRouterModelRegistration'
 import {
   isPiXiaomiTokenPlanUpstream,
@@ -24345,16 +24346,15 @@ async function runPiProvider(event: Electron.IpcMainInvokeEvent, payload: AgentR
     }
   }
 
-  if (upstream === 'mistral') {
+  if (upstream === 'mistral' || upstream === 'minimax') {
     try {
-      writePiMistralModelRegistration({
-        isolatedHomeDir: isolatedHomeLease.path,
-        modelId: split.modelId
-      })
+      const registerModel =
+        upstream === 'minimax' ? writePiMiniMaxModelRegistration : writePiMistralModelRegistration
+      registerModel({ isolatedHomeDir: isolatedHomeLease.path, modelId: split.modelId })
     } catch (error) {
       isolatedHomeLease.cleanup()
       failFast(
-        `Could not prepare Pi's Mistral model registration: ${
+        `Could not prepare Pi's ${PI_UPSTREAM_LABELS[upstream]} model registration: ${
           error instanceof Error ? error.message : String(error)
         }`,
         false

@@ -97,6 +97,7 @@ public enum PiBrandTable {
         "qwen-token-plan/qwen3.7-max": "Qwen3.7 Max",
         "qwen-token-plan/qwen3.7-plus": "Qwen3.7 Plus",
         "qwen-token-plan/qwen3.8-max": "Qwen3.8 Max",
+        "minimax/MiniMax-M4": "M4",
         "minimax/MiniMax-M3": "M3",
         "minimax/MiniMax-M2.7": "M2.7",
         "minimax/MiniMax-M2.7-highspeed": "M2.7 Highspeed",

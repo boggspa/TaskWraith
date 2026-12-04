@@ -114,6 +114,7 @@ public enum ModelContextLengths {
                 (id: "deepseek/deepseek-v4-pro",    label: "V4 Pro"),
                 (id: "zai/glm-5.2",                 label: "GLM-5.2"),
                 (id: "qwen-token-plan/qwen3.7-max", label: "Qwen3.7 Max"),
+                (id: "minimax/MiniMax-M4",          label: "M4"),
                 (id: "minimax/MiniMax-M3",          label: "M3"),
                 (id: "xiaomi-token-plan-sgp/mimo-v2.6-pro", label: "MiMo V2.6 Pro (SGP)"),
                 (id: "mistral/devstral-2512",       label: "Devstral 2"),

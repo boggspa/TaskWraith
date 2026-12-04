@@ -130,6 +130,16 @@ export const PI_STATIC_MODELS: readonly PiModelDefinition[] = [
   },
   // MiniMax
   {
+    wireId: 'minimax/MiniMax-M4',
+    upstream: 'minimax',
+    modelId: 'MiniMax-M4',
+    label: 'M4',
+    contextWindow: 1_000_000,
+    maxOutputTokens: 262_144,
+    thinking: true,
+    images: true
+  },
+  {
     wireId: 'minimax/MiniMax-M3',
     upstream: 'minimax',
     modelId: 'MiniMax-M3',

@@ -1614,6 +1614,14 @@ export const BAKED_IN_RATES: Record<ProviderId, ProviderRateTable> = {
           'MiniMax model ids are CASE-SENSITIVE. Input/output are 2x standard M2.7; cache reads remain $0.06/MTok. Official pay-as-you-go row verified 2026-10-06.'
       },
       {
+        modelId: 'minimax/MiniMax-M4',
+        inputUsdPerMillion: 0.8,
+        outputUsdPerMillion: 3.1,
+        cachedInputUsdPerMillion: 0.05,
+        sourceUrl: 'https://platform.minimax.io/docs/pricing/overview',
+        lastVerified: '2026-12-04'
+      },
+      {
         modelId: 'minimax/MiniMax-M3',
         inputUsdPerMillion: 0.3,
         outputUsdPerMillion: 1.2,
