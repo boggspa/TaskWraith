@@ -5,6 +5,8 @@ import {
   filterCodexDiscoverableModelRows
 } from '../shared/codexReserveModel'
 
+const MODEL_TEXT_CONTROL_CHARACTERS = new RegExp(String.raw`[\u0000-\u001f\u007f]`, 'g')
+
 export type ModelDiscoveryRequest = (
   method: string,
   params: Record<string, unknown>
@@ -29,7 +31,7 @@ function record(value: unknown): Record<string, unknown> | undefined {
 
 function text(value: unknown): string | undefined {
   if (typeof value !== 'string') return undefined
-  const stripped = value.replace(/[\u0000-\u001f\u007f]/g, ' ').trim()
+  const stripped = value.replace(MODEL_TEXT_CONTROL_CHARACTERS, ' ').trim()
   return stripped ? stripped.slice(0, 512) : undefined
 }
 

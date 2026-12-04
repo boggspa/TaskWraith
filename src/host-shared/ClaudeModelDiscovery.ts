@@ -46,6 +46,7 @@ export async function discoverClaudeRuntimeModels(input: {
   const inputOpen = new Promise<void>((resolve) => {
     finishInput = resolve
   })
+  // eslint-disable-next-line require-yield -- The SDK needs an open input stream without a prompt.
   async function* noPrompt() {
     await inputOpen
   }

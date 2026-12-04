@@ -196,6 +196,7 @@ export async function discoverAuthenticatedAntigravityCombinedModels(
       ? Math.floor(deps.timeoutMs!)
       : DEFAULT_LANE_TIMEOUT_MS
   let liveAgyRows: readonly AntigravityCombinedCatalogModel[] | undefined
+  // eslint-disable-next-line prefer-const -- Probes can deliver rows before the publisher is ready.
   let publishLiveAgyRows: (() => void) | undefined
   const receiveLiveAgyRows = (rows: readonly AntigravityCombinedCatalogModel[]): void => {
     if (rows.length === 0 || deps.isCurrent?.() === false) return
