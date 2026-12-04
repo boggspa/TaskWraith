@@ -7,6 +7,7 @@ import {
 } from './AntigravityAgyStaticModels'
 import { parseAgyModels } from './AntigravityCli'
 import { isAntigravityGeminiApiModelCandidate } from './AntigravityCombinedModeDispatch'
+import { groupAntigravityModelRows } from '../../shared/antigravityAgyModelGrouping'
 
 describe('antigravityAgyStaticModels', () => {
   it('offers Gemini and third-party families now that CLAUDE/GPT fallback IDs are supported', () => {
@@ -52,6 +53,19 @@ describe('antigravityAgyStaticModels', () => {
       'claude-sonnet-4-6',
       'gpt-oss-120b-medium'
     ])
+  })
+
+  it('groups the current Gemini fallback families with their documented efforts', () => {
+    const rows = groupAntigravityModelRows(antigravityAgyStaticModels())
+    for (const [name, efforts] of [
+      ['Neon', ['low', 'medium', 'high', 'xhigh']],
+      ['Carbon', ['low', 'medium', 'high']],
+      ['Hydrogen', ['low', 'medium', 'high', 'xhigh']]
+    ] as const) {
+      const family = rows.filter((row) => row.label === `Gemini 4 ${name}`)
+      expect(family).toHaveLength(1)
+      expect(family[0].antigravityVariants?.map((variant) => variant.effort)).toEqual(efforts)
+    }
   })
 
   it('uses each exact wire id as the deterministic fallback label', () => {

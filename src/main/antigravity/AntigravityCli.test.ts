@@ -144,6 +144,23 @@ describe('Antigravity argv builders', () => {
     ])
   })
 
+  it('passes Extra High from the picker to AGY alongside the selected model tag', () => {
+    const args = buildAgyReadOnlyPrintArgs({
+      prompt: 'Inspect the workspace.',
+      model: 'gemini-4-neon-xhigh',
+      reasoningEffort: 'xhigh'
+    })
+
+    expect(args.slice(-6)).toEqual([
+      '--model',
+      'gemini-4-neon-xhigh',
+      '--effort',
+      'xhigh',
+      '-p',
+      'Inspect the workspace.'
+    ])
+  })
+
   it('never combines project creation with conversation resumption', () => {
     expect(() =>
       buildAgyReadOnlyPrintArgs({

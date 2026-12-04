@@ -14,6 +14,9 @@ import {
   withExactWorkspaceLockOwnerEnv
 } from '../WorkspaceLockExecutionIdentity'
 import { AGY_PRINT_TIMEOUT } from '../../shared/antigravityPrintTimeout'
+import { normalizeAgyReasoningEffort } from '../../shared/antigravityAgyModelGrouping'
+
+export { normalizeAgyReasoningEffort }
 
 export const AGY_BINARY_NAME = 'agy'
 export const AGY_MODEL_DISCOVERY_ARGS = ['models'] as const
@@ -51,7 +54,6 @@ export const AGY_STRIPPED_CREDENTIAL_ENV_KEYS = [
 ] as const
 
 const AGY_STRIPPED_CREDENTIAL_ENV_KEY_SET = new Set<string>(AGY_STRIPPED_CREDENTIAL_ENV_KEYS)
-const AGY_REASONING_EFFORTS = new Set(['low', 'medium', 'high'])
 /** agy's canonical conversation id form; matching is case-insensitive. */
 const AGY_CONVERSATION_UUID_RE =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
@@ -232,11 +234,6 @@ export function normalizeAgyConversationId(value: unknown): string | null {
   if (typeof value !== 'string') return null
   const normalized = value.trim()
   return AGY_CONVERSATION_UUID_RE.test(normalized) ? normalized : null
-}
-
-export function normalizeAgyReasoningEffort(value: string | null | undefined): string | null {
-  const normalized = normalizeAgyArg(value)?.toLowerCase() || null
-  return normalized && AGY_REASONING_EFFORTS.has(normalized) ? normalized : null
 }
 
 /**

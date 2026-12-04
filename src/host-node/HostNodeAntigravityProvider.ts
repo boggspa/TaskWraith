@@ -1,6 +1,9 @@
 import { spawn as nodeSpawn } from 'node:child_process'
 
-import { antigravityVariantGroupForModel } from '../shared/antigravityAgyModelGrouping'
+import {
+  antigravityVariantGroupForModel,
+  normalizeAgyReasoningEffort
+} from '../shared/antigravityAgyModelGrouping'
 import { AGY_PRINT_TIMEOUT } from '../shared/antigravityPrintTimeout'
 import { ANTIGRAVITY_PROVIDER_ID } from '../shared/retiredProviders'
 import {
@@ -151,9 +154,8 @@ function buildPlanArgs(
   if (conversationId) args.push('--conversation', conversationId)
   else args.push('--new-project')
   args.push('--model', modelId)
-  if (reasoningId && ['low', 'medium', 'high'].includes(reasoningId)) {
-    args.push('--effort', reasoningId)
-  }
+  const effort = normalizeAgyReasoningEffort(reasoningId)
+  if (effort) args.push('--effort', effort)
   args.push('-p', prompt)
   return args
 }

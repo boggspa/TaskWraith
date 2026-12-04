@@ -310,6 +310,44 @@ describe('HostNodeAntigravityProvider run path', () => {
     expect(runPort.transcripts[1]?.text).toContain('token=[redacted]')
   })
 
+  it('dispatches the discovered Extra High tag and effort from a grouped family', async () => {
+    const runPort = new RunPort()
+    const modelId = 'gemini-4-hydrogen-high'
+    const extraHighModelId = 'gemini-4-hydrogen-xhigh'
+    runPort.thread = thread({ modelId, reasoningId: 'xhigh' })
+    const spawn = vi.fn(() => ({
+      kill: vi.fn(),
+      exit: Promise.resolve({ code: 0, signal: null })
+    }))
+    const provider = instance({
+      runPort,
+      spawn,
+      captureModels: capture([
+        { id: modelId, label: modelId },
+        { id: extraHighModelId, label: extraHighModelId }
+      ])
+    })
+    const offers = await provider.getOffers()
+    expect(offers.models).toEqual([
+      expect.objectContaining({
+        modelId,
+        label: 'Gemini 4 Hydrogen',
+        reasoning: [
+          expect.objectContaining({ reasoningId: 'high', label: 'High' }),
+          expect.objectContaining({ reasoningId: 'xhigh', label: 'Extra High' })
+        ]
+      })
+    ])
+
+    await provider.run({ runId: 'run-1', threadId: 'thread-1', prompt: 'inspect', target: TARGET })
+
+    expect(spawn).toHaveBeenCalledWith(
+      expect.objectContaining({
+        args: expect.arrayContaining(['--model', extraHighModelId, '--effort', 'xhigh'])
+      })
+    )
+  })
+
   it('records stderr as a bounded warning rather than transcript text on a completed run', async () => {
     const runPort = new RunPort()
     const spawn = (input: HostNodeAntigravitySpawnInput): HostNodeAntigravitySpawnHandle => {

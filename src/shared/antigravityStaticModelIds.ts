@@ -15,6 +15,17 @@ export const ANTIGRAVITY_ARGON_GEMINI_API_MODEL_ID = 'gemini-4-argon'
 
 export const ANTIGRAVITY_AGY_STATIC_MODEL_IDS = [
   ...ANTIGRAVITY_ARGON_AGY_MODEL_IDS,
+  'gemini-4-neon-high',
+  'gemini-4-neon-xhigh',
+  'gemini-4-neon-medium',
+  'gemini-4-neon-low',
+  'gemini-4-carbon-medium',
+  'gemini-4-carbon-high',
+  'gemini-4-carbon-low',
+  'gemini-4-hydrogen-high',
+  'gemini-4-hydrogen-xhigh',
+  'gemini-4-hydrogen-medium',
+  'gemini-4-hydrogen-low',
   'gemini-3.8-flash-high',
   'gemini-3.8-flash-medium',
   'gemini-3.8-flash-low',
@@ -44,6 +55,9 @@ export const ANTIGRAVITY_AGY_STATIC_MODEL_IDS = [
 /** Bare Gemini model ids; the persisted/API wire namespace adds `gemini-api:`. */
 export const ANTIGRAVITY_GEMINI_API_STATIC_MODEL_IDS = [
   ANTIGRAVITY_ARGON_GEMINI_API_MODEL_ID,
+  'gemini-4-neon',
+  'gemini-4-carbon',
+  'gemini-4-hydrogen',
   'gemini-3.6-flash',
   'gemini-3.5-flash',
   'gemini-3.1-pro-preview',

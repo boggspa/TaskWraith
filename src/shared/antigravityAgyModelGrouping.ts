@@ -48,6 +48,14 @@ export const ANTIGRAVITY_EFFORT_ORDER: readonly AntigravityEffort[] = [
   'xhigh'
 ]
 
+export function normalizeAgyReasoningEffort(
+  value: string | null | undefined
+): AntigravityEffort | null {
+  if (typeof value !== 'string') return null
+  const normalized = value.trim().toLowerCase()
+  return ANTIGRAVITY_EFFORT_ORDER.find((effort) => effort === normalized) ?? null
+}
+
 const VARIANT_EFFORT_SUFFIX = /-(xhigh|high|medium|low)$/
 export const FAST_MODEL_IDS = new Set(['flash-3.7', 'flash-3.6', 'flash-3.5'])
 

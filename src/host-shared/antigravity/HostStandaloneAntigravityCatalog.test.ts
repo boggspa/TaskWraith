@@ -44,13 +44,19 @@ describe('readHostStandaloneAntigravityInventory', () => {
 
     const rows = readHostStandaloneAntigravityInventory(path, { agyBinaryAvailable: true })
 
-    expect(rows).toHaveLength(32)
+    expect(rows).toHaveLength(46)
     expect(rows.map((row) => row.modelId)).toEqual(
       expect.arrayContaining([
         'gemini-4-argon-high',
         'gemini-4-argon-medium',
         'gemini-4-argon-low',
         'gemini-api:gemini-4-argon',
+        'gemini-4-neon-xhigh',
+        'gemini-4-carbon-high',
+        'gemini-4-hydrogen-xhigh',
+        'gemini-api:gemini-4-neon',
+        'gemini-api:gemini-4-carbon',
+        'gemini-api:gemini-4-hydrogen',
         'gemini-3.8-flash-high',
         'gemini-3.8-flash-medium',
         'gemini-3.8-flash-low',
