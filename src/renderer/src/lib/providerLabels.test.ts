@@ -8,9 +8,9 @@ describe('getProviderOfferUnavailableReason', () => {
     )
   })
 
-  it('describes the conditional AntiGravity setup wall', () => {
+  it('explains the two AntiGravity setup routes', () => {
     expect(getProviderOfferUnavailableReason('antigravity')).toBe(
-      'AntiGravity needs its consent or Gemini API setup before new runs.'
+      'Set up the official AntiGravity CLI or a Gemini API key before running.'
     )
   })
 

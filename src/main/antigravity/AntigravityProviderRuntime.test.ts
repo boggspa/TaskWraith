@@ -628,11 +628,6 @@ describe('prepareAntigravityProviderLaunch', () => {
   })
 })
 
-// The Desktop agy send reads this with the live settings immediately before it
-// spawns agy, after every wait that follows preparing the launch.
-describe('antigravityLaunchConsentRefusal', () => {
-})
-
 describe('composeAntigravityLaunchPrompt', () => {
   it('reproduces exactly the prompt prepare places after -p on a cold launch', async () => {
     const launch = await prepareAntigravityProviderLaunch(
