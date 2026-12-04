@@ -8,6 +8,8 @@
 
 export const MISTRAL_DEVSTRAL_SMALL_MODEL_ID = 'devstral-small'
 export const MISTRAL_MEDIUM_35_MODEL_ID = 'mistral-medium-3.5'
+export const MISTRAL_GLM_54_MODEL_ID = 'zai-glm-5-4'
+export const MISTRAL_GLM_54_REASONING_EFFORTS = ['off', 'high'] as const
 
 /**
  * Mistral Large 4 on the API-key lane — the row that existed before the Vibe
@@ -82,6 +84,7 @@ export const MISTRAL_THINKING_CAPABLE_MODEL_IDS = new Set<string>([
   'glm-5-2',
   // Hosted GLM-5.3 (Vibe subscription, added 2026-09-21) — same ladder as 5.2.
   'glm-5-3',
+  MISTRAL_GLM_54_MODEL_ID,
   // Mistral Large 4 (API key, added 2026-10-06). docs.mistral.ai lists it with
   // adjustable `reasoning_effort`; Vibe maps this ladder onto its none/high.
   MISTRAL_LARGE_4_MODEL_ID,
@@ -140,7 +143,8 @@ const NATIVE_LEVELS_BY_MODEL = new Map<string, readonly MistralThinkingLevel[]>(
   ['mistral-large-4', LARGE_4_LEVELS],
   ['mistral-large-4-hosted', LARGE_4_LEVELS],
   ['glm-5-3', GLM_53_LEVELS],
-  ['zai-glm-5-3', GLM_53_LEVELS]
+  ['zai-glm-5-3', GLM_53_LEVELS],
+  [MISTRAL_GLM_54_MODEL_ID, MISTRAL_GLM_54_REASONING_EFFORTS]
 ])
 
 export function mistralNativeThinkingLevels(

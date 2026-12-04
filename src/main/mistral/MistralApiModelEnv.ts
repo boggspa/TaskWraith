@@ -23,6 +23,7 @@
 import { modelRequiresApiKey } from '../../shared/apiKeyModelIndicator'
 import {
   isMistralThinkingCapableModel,
+  MISTRAL_GLM_54_MODEL_ID,
   mistralNativeThinkingLevels,
   normalizeMistralNativeThinkingLevel
 } from '../../shared/mistralModels'
@@ -32,6 +33,7 @@ import { mistralModelRate } from './MistralUsage'
 
 export const VIBE_MODELS_ENV = 'VIBE_MODELS'
 export const VIBE_ACTIVE_MODEL_ENV = 'VIBE_ACTIVE_MODEL'
+export const VIBE_PROVIDERS_ENV = 'VIBE_PROVIDERS'
 
 /**
  * Image input for each key-marked seat model. Vibe refuses an image turn on a
@@ -43,6 +45,7 @@ export const VIBE_ACTIVE_MODEL_ENV = 'VIBE_ACTIVE_MODEL'
 export const MISTRAL_API_MODEL_IMAGE_INPUT: Readonly<Record<string, boolean>> = {
   'mistral-large-4': true,
   'zai-glm-5-3': false,
+  'zai-glm-5-4': true,
   'mistral-large-2512': true,
   'zai-glm-5-2': false,
   'codestral-2508': false,
@@ -63,7 +66,8 @@ export const MISTRAL_API_MODEL_IMAGE_INPUT: Readonly<Record<string, boolean>> = 
 const MISTRAL_API_DEFAULT_THINKING: MistralThinkingLevel = 'high'
 
 export interface MistralApiModelVibeConfig {
-  env: Record<typeof VIBE_MODELS_ENV | typeof VIBE_ACTIVE_MODEL_ENV, string>
+  env: Record<typeof VIBE_MODELS_ENV | typeof VIBE_ACTIVE_MODEL_ENV, string> &
+    Partial<Record<typeof VIBE_PROVIDERS_ENV, string>>
   /** The level the session opens at, and so the only one it can be asked for. */
   thinkingLevel: MistralThinkingLevel
 }
@@ -90,6 +94,7 @@ export function mistralApiModelVibeConfig(
       ? normalizeMistralNativeThinkingLevel(alias, requestedThinking ?? defaultThinking)
       : 'off'
   const rate = mistralModelRate(alias)
+  const useEuEndpoint = alias === MISTRAL_GLM_54_MODEL_ID
   const entry = {
     name: alias,
     provider: 'mistral',
@@ -99,12 +104,27 @@ export function mistralApiModelVibeConfig(
     output_price: rate.outputUsdPerMillion,
     thinking: thinkingLevel,
     ...(nativeLevels ? { thinking_levels: nativeLevels } : {}),
-    supports_images: MISTRAL_API_MODEL_IMAGE_INPUT[alias] === true
+    supports_images: MISTRAL_API_MODEL_IMAGE_INPUT[alias] === true,
+    ...(useEuEndpoint ? { max_context_length: 1_000_000 } : {})
   }
   return {
     env: {
       [VIBE_MODELS_ENV]: JSON.stringify([entry]),
-      [VIBE_ACTIVE_MODEL_ENV]: alias
+      [VIBE_ACTIVE_MODEL_ENV]: alias,
+      // Mistral launched this deployment on its EU regional endpoint.
+      ...(useEuEndpoint
+        ? {
+            [VIBE_PROVIDERS_ENV]: JSON.stringify([
+              {
+                name: 'mistral',
+                api_base: 'https://api.eu.mistral.ai/v1',
+                api_key_env_var: 'MISTRAL_API_KEY',
+                backend: 'mistral',
+                preserve_api_base: true
+              }
+            ])
+          }
+        : {})
     },
     thinkingLevel
   }

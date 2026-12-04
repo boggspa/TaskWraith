@@ -8,6 +8,8 @@
  * `ultra` tier, so keep it available while adding Max to the Wonder routes.
  */
 
+export const MUSE_EMBER_MODEL_ID = 'muse-ember-1.0'
+
 export const MUSE_META_REASONING_EFFORTS = [
   'minimal',
   'low',
@@ -43,6 +45,7 @@ const MUSE_META_REASONING_EFFORTS_WITHOUT_MAX: readonly MuseMetaReasoningEffort[
 export const MUSE_MAX_REASONING_MODEL_IDS = [
   'muse-wonder-1.0',
   'muse-wonder-full-1.0',
+  MUSE_EMBER_MODEL_ID,
   'muse-spark-1.3'
 ] as const
 

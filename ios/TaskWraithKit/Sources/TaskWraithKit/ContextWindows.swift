@@ -22,6 +22,17 @@ public enum ContextWindows {
         // Argon shares this window across input, thinking, and output.
         "gemini-4-argon": 1_048_576,
         "gemini-api:gemini-4-argon": 1_048_576,
+        "gemini-api:gemini-4-neon": 1_048_576,
+        "gemini-api:gemini-4-carbon": 1_048_576,
+        "gemini-api:gemini-4-hydrogen": 1_048_576,
+        "gemini-4-neon-high": 524_288,
+        "gemini-4-neon-medium": 524_288,
+        "gemini-4-neon-low": 524_288,
+        "gemini-4-neon-xhigh": 524_288,
+        "antigravity-acp:gemini-4-neon-high": 524_288,
+        "antigravity-acp:gemini-4-neon-medium": 524_288,
+        "antigravity-acp:gemini-4-neon-low": 524_288,
+        "antigravity-acp:gemini-4-neon-xhigh": 524_288,
         "gemini-4-argon-high": 1_048_576,
         "gemini-4-argon-medium": 1_048_576,
         "gemini-4-argon-low": 1_048_576,
@@ -101,6 +112,7 @@ public enum ContextWindows {
         "qwen-token-plan/qwen3.7-max": 1_000_000,
         "qwen-token-plan/qwen3.7-plus": 1_000_000,
         "qwen-token-plan/qwen3.8-max": 1_000_000,
+        "qwen-token-plan/qwen4-max": 1_000_000,
         // Historical persisted id; desktop dispatch canonicalizes it to GA.
         "qwen-token-plan/qwen3.8-max-preview": 1_000_000,
         "minimax/MiniMax-M4": 1_000_000,
@@ -158,6 +170,7 @@ public enum ContextWindows {
         // across providers, and a plain `glm-5-3` would also capture Devin's
         // own GLM-5.3. Mirrors shared/contextWindows.ts.
         "zai-glm-5-3": 1_000_000,
+        "zai-glm-5-4": 1_000_000,
         "glm-5-3": 1_000_000,
         "codestral-2508": 131_072,
         "mistral-small-2603": 256_000,
@@ -171,6 +184,7 @@ public enum ContextWindows {
         "ministral-3b-2512": 262_144,
         // Wonder windows from the Muse Code provider catalogue, verified 2026-10-13.
         "muse-wonder-1.0": 1_007_997,
+        "muse-ember-1.0": 1_007_997,
         "muse-wonder-full-1.0": 1_007_997,
         // Existing Spark models retain their conservative opaque-seat fallback.
         "muse-spark-1.3": 200_000,

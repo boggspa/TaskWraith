@@ -64,6 +64,7 @@ import {
 import { writePiOpenRouterModelRegistration } from '../host-shared/pi/PiOpenRouterModelRegistration'
 import { writePiCerebrasModelRegistration } from '../host-shared/pi/PiCerebrasModelRegistration'
 import { writePiMiniMaxModelRegistration } from '../host-shared/pi/PiMiniMaxModelRegistration'
+import { writePiQwenTokenPlanModelRegistration } from '../host-shared/pi/PiQwenTokenPlanModelRegistration'
 import {
   isPiXiaomiTokenPlanUpstream,
   writePiXiaomiModelRegistration
@@ -551,6 +552,10 @@ export class HostNodePiProvider implements HostNodeProviderInstance {
 
       if (upstream === 'minimax') {
         writePiMiniMaxModelRegistration({ isolatedHomeDir: lease.path, modelId })
+      }
+
+      if (upstream === 'qwen-token-plan') {
+        writePiQwenTokenPlanModelRegistration({ isolatedHomeDir: lease.path, modelId })
       }
 
       if (isPiXiaomiTokenPlanUpstream(upstream)) {

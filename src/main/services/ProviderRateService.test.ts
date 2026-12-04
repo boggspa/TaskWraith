@@ -91,10 +91,10 @@ describe('BAKED_IN_RATES', () => {
   it('prices Argon API explicitly and distinguishes its subscription transports', () => {
     const rates = BAKED_IN_RATES.antigravity.models
     expect(rates.find((row) => row.modelId === 'gemini-api:gemini-4-argon')).toMatchObject({
-      inputUsdPerMillion: 2,
-      outputUsdPerMillion: 10,
-      cachedInputUsdPerMillion: 0.1,
-      lastVerified: '2026-10-13'
+      inputUsdPerMillion: 4,
+      outputUsdPerMillion: 20,
+      cachedInputUsdPerMillion: 0.2,
+      lastVerified: '2026-12-04'
     })
     for (const modelId of ['gemini-4-argon', 'antigravity-acp:gemini-4-argon']) {
       expect(rates.find((row) => row.modelId === modelId)).toMatchObject({
@@ -104,6 +104,25 @@ describe('BAKED_IN_RATES', () => {
       })
     }
     expect(rates.find((row) => row.isFallback)?.modelId).toBe('gemini-api:gemini-2.5-flash')
+  })
+
+  it.each([
+    ['neon', 3, 15, 0.15],
+    ['carbon', 4, 20, 0.2],
+    ['hydrogen', 1.5, 7.5, 0.075]
+  ])('prices Gemini 4 %s API separately from AGY and ACP plan quota', (name, input, output, cached) => {
+    const rates = BAKED_IN_RATES.antigravity.models
+    const family = `gemini-4-${name}`
+    expect(rates.find((row) => row.modelId === `gemini-api:${family}`)).toMatchObject({
+      inputUsdPerMillion: input,
+      outputUsdPerMillion: output,
+      cachedInputUsdPerMillion: cached
+    })
+    for (const id of [family, `antigravity-acp:${family}`]) {
+      expect(rates.find((row) => row.modelId === id)).toMatchObject({
+        subscriptionLane: true
+      })
+    }
   })
 
   it('has an entry for every provider', () => {

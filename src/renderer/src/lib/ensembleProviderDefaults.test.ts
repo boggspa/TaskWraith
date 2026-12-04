@@ -1345,11 +1345,12 @@ describe('getEnsembleModelDefaults (existing helper)', () => {
 })
 
 describe('muse reasoning options', () => {
-  it('offers both Wonder models ahead of Spark without changing the standard default', () => {
+  it('offers Wonder and Ember ahead of Spark without changing the standard default', () => {
     const defaults = getEnsembleModelDefaults('muse')
     expect(defaults.modelOptions.map(({ id, label }) => ({ id, label }))).toEqual([
       { id: 'muse-wonder-1.0', label: 'Muse Wonder 1.0' },
       { id: 'muse-wonder-full-1.0', label: 'Muse Wonder Full 1.0' },
+      { id: 'muse-ember-1.0', label: 'Muse Ember 1.0' },
       { id: 'muse-spark-1.3', label: 'Muse Spark 1.3' },
       { id: 'muse-spark-1.3-contributor', label: 'Muse Contributor Spark 1.3' },
       { id: 'muse-spark-1.2', label: 'Muse Spark 1.2' },
@@ -1361,8 +1362,13 @@ describe('muse reasoning options', () => {
     expect(defaults.defaultModelId).toBe('muse-spark-1.2')
   })
 
-  it('offers Max on both Wonder models and Spark 1.3 while preserving every existing tier', () => {
-    for (const modelId of ['muse-wonder-1.0', 'muse-wonder-full-1.0', 'muse-spark-1.3']) {
+  it('offers Max on the Wonder models, Ember and Spark 1.3', () => {
+    for (const modelId of [
+      'muse-wonder-1.0',
+      'muse-wonder-full-1.0',
+      'muse-ember-1.0',
+      'muse-spark-1.3'
+    ]) {
       expect(getEnsembleReasoningOptions('muse', modelId).map((option) => option.value)).toEqual([
         'minimal',
         'low',
@@ -1418,6 +1424,7 @@ describe('mistral configurable reasoning support', () => {
     expect(values('zai/glm-5.1')).toEqual(['off', 'high'])
     // Qwen has no ladder at all — a boolean plus a token budget.
     expect(values('qwen-token-plan/qwen3.8-max')).toEqual(['off', 'high'])
+    expect(values('qwen-token-plan/qwen4-max')).toEqual(['off', 'low', 'high', 'xhigh'])
     // OpenRouter's GLM copy advertises a DIFFERENT pair from Z.ai's own.
     expect(values('openrouter/z-ai/glm-5.2')).toEqual(['off', 'high', 'xhigh'])
     // Space Bunny Alpha's reasoning is mandatory: its five enumerated efforts

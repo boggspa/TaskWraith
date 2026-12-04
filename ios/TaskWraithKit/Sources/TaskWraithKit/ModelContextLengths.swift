@@ -113,6 +113,7 @@ public enum ModelContextLengths {
                 (id: "deepseek/deepseek-v4-flash",  label: "V4 Flash"),
                 (id: "deepseek/deepseek-v4-pro",    label: "V4 Pro"),
                 (id: "zai/glm-5.2",                 label: "GLM-5.2"),
+                (id: "qwen-token-plan/qwen4-max",  label: "Qwen4 Max"),
                 (id: "qwen-token-plan/qwen3.7-max", label: "Qwen3.7 Max"),
                 (id: "minimax/MiniMax-M4",          label: "M4"),
                 (id: "minimax/MiniMax-M3",          label: "M3"),
@@ -158,6 +159,9 @@ public enum ModelContextLengths {
             // contextWindows registrations.
             return [
                 (id: "gemini-api:gemini-4-argon",         label: "4 Argon"),
+                (id: "gemini-api:gemini-4-neon",          label: "4 Neon"),
+                (id: "gemini-api:gemini-4-carbon",        label: "4 Carbon"),
+                (id: "gemini-api:gemini-4-hydrogen",      label: "4 Hydrogen"),
                 (id: "gemini-api:gemini-2.5-pro",         label: "Gemini 2.5 Pro (API)"),
                 (id: "gemini-api:gemini-2.5-flash",       label: "Gemini 2.5 Flash (API)"),
                 (id: "gemini-api:gemini-2.5-flash-lite",  label: "Gemini 2.5 Flash Lite (API)"),
@@ -174,6 +178,7 @@ public enum ModelContextLengths {
                 (id: "glm-5-3",             label: "GLM-5.3 (Mistral Hosted)"),
                 (id: "mistral-large-4",     label: "Mistral Large 4"),
                 (id: "zai-glm-5-3",         label: "GLM-5.3 (via Mistral)"),
+                (id: "zai-glm-5-4",         label: "GLM-5.4 (via Mistral)"),
             ]
         case "ollama":
             return [

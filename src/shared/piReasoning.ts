@@ -101,6 +101,8 @@ const PI_MODEL_REASONING: Readonly<Record<string, PiReasoningSupport>> = {
   'qwen-token-plan/qwen3.7-max': BOOLEAN,
   'qwen-token-plan/qwen3.7-plus': BOOLEAN,
   'qwen-token-plan/qwen3.8-max': BOOLEAN,
+  // Qwen4-Max adds named effort levels alongside the thinking toggle.
+  'qwen-token-plan/qwen4-max': ladder(['low', 'high', 'xhigh'], 'high'),
 
   // MiniMax M3 takes adaptive/disabled. M2.x documents that thinking stays on
   // whatever the flag says.

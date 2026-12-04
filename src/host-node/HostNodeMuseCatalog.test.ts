@@ -1,5 +1,6 @@
 import { expect, it } from 'vitest'
 import { MUSE_DEFAULT_MODEL, MUSE_REASONING_EFFORTS } from '../main/muse/MuseCliArgs'
+import { MUSE_EMBER_MODEL_ID } from '../shared/museReasoning'
 import {
   HOST_NODE_MUSE_CONTRIBUTOR_MODEL_ID,
   HOST_NODE_MUSE_MODEL_ID,
@@ -12,7 +13,7 @@ import {
   hostNodeMuseOffers
 } from './HostNodeMuseCatalog'
 
-it('offers Wonder and Spark routes with the exact reasoning and posture catalog', () => {
+it('offers Wonder, Ember and Spark with the exact reasoning and posture catalog', () => {
   const offers = hostNodeMuseOffers()
   expect(
     offers.models.map(({ modelId, label, default: isDefault }) => ({
@@ -27,6 +28,7 @@ it('offers Wonder and Spark routes with the exact reasoning and posture catalog'
       label: 'Muse Wonder Full 1.0',
       isDefault: false
     },
+    { modelId: MUSE_EMBER_MODEL_ID, label: 'Muse Ember 1.0', isDefault: false },
     { modelId: HOST_NODE_MUSE_SPARK_1_3_MODEL_ID, label: 'Muse Spark 1.3', isDefault: false },
     {
       modelId: HOST_NODE_MUSE_SPARK_1_3_CONTRIBUTOR_MODEL_ID,
@@ -43,13 +45,14 @@ it('offers Wonder and Spark routes with the exact reasoning and posture catalog'
   expect(offers.models[0]?.detail).toBeUndefined()
   expect(offers.models[1]?.detail).toBeUndefined()
   expect(offers.models[2]?.detail).toBeUndefined()
-  expect(offers.models[3]?.detail).toMatch(/content.*product improvement/i)
-  expect(offers.models[4]?.detail).toBeUndefined()
-  expect(offers.models[5]?.detail).toMatch(/content.*product improvement/i)
-  for (const model of offers.models.slice(0, 3)) {
+  expect(offers.models[3]?.detail).toBeUndefined()
+  expect(offers.models[4]?.detail).toMatch(/content.*product improvement/i)
+  expect(offers.models[5]?.detail).toBeUndefined()
+  expect(offers.models[6]?.detail).toMatch(/content.*product improvement/i)
+  for (const model of offers.models.slice(0, 4)) {
     expect(model.reasoning.map((item) => item.reasoningId)).toEqual(HOST_NODE_MUSE_REASONING)
   }
-  for (const model of offers.models.slice(3)) {
+  for (const model of offers.models.slice(4)) {
     expect(model.reasoning.map((item) => item.reasoningId)).toEqual([
       'minimal',
       'low',
@@ -91,6 +94,7 @@ it('offers Wonder and Spark routes with the exact reasoning and posture catalog'
       modelLabel: 'Muse Wonder Full 1.0',
       available: true
     },
+    { modelId: MUSE_EMBER_MODEL_ID, modelLabel: 'Muse Ember 1.0', available: true },
     { modelId: HOST_NODE_MUSE_SPARK_1_3_MODEL_ID, modelLabel: 'Muse Spark 1.3', available: true },
     {
       modelId: HOST_NODE_MUSE_SPARK_1_3_CONTRIBUTOR_MODEL_ID,

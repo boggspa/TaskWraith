@@ -5,7 +5,8 @@ import {
   MISTRAL_API_MODEL_IMAGE_INPUT,
   mistralApiModelVibeConfig,
   VIBE_ACTIVE_MODEL_ENV,
-  VIBE_MODELS_ENV
+  VIBE_MODELS_ENV,
+  VIBE_PROVIDERS_ENV
 } from './MistralApiModelEnv'
 import { MISTRAL_SEAT_MODELS } from './MistralCliArgs'
 
@@ -54,6 +55,27 @@ describe('mistralApiModelVibeConfig', () => {
   it('opens a thinking-capable model at high when the run names no level', () => {
     expect(vibeModels('mistral-large-4', null).config.thinkingLevel).toBe('high')
     expect(vibeModels('mistral-small-2603', undefined).entries[0]?.thinking).toBe('high')
+  })
+
+  it('pins GLM-5.4 to the published EU API deployment with image input', () => {
+    const { config, entries } = vibeModels('zai-glm-5-4', null)
+    expect(config.env[VIBE_ACTIVE_MODEL_ENV]).toBe('zai-glm-5-4')
+    expect(JSON.parse(config.env[VIBE_PROVIDERS_ENV]!)).toEqual([
+      {
+        name: 'mistral',
+        api_base: 'https://api.eu.mistral.ai/v1',
+        api_key_env_var: 'MISTRAL_API_KEY',
+        backend: 'mistral',
+        preserve_api_base: true
+      }
+    ])
+    expect(entries[0]).toMatchObject({
+      thinking: 'high',
+      thinking_levels: ['off', 'high'],
+      supports_images: true,
+      max_context_length: 1_000_000
+    })
+    expect(vibeModels('zai-glm-5-3', 'high').config.env[VIBE_PROVIDERS_ENV]).toBeUndefined()
   })
 
   it('opens a model without a thinking ladder at off, whatever the run carried over', () => {

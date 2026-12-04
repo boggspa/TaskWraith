@@ -1976,6 +1976,7 @@ import {
 } from './pi/PiCerebrasCompletionCap'
 import { writePiMistralModelRegistration } from './pi/PiMistralModelRegistration'
 import { writePiMiniMaxModelRegistration } from '../host-shared/pi/PiMiniMaxModelRegistration'
+import { writePiQwenTokenPlanModelRegistration } from '../host-shared/pi/PiQwenTokenPlanModelRegistration'
 import { writePiOpenRouterModelRegistration } from './pi/PiOpenRouterModelRegistration'
 import {
   isPiXiaomiTokenPlanUpstream,
@@ -24357,10 +24358,13 @@ async function runPiProvider(event: Electron.IpcMainInvokeEvent, payload: AgentR
     }
   }
 
-  if (upstream === 'mistral' || upstream === 'minimax') {
+  if (upstream === 'mistral' || upstream === 'minimax' || upstream === 'qwen-token-plan') {
     try {
-      const registerModel =
-        upstream === 'minimax' ? writePiMiniMaxModelRegistration : writePiMistralModelRegistration
+      const registerModel = {
+        mistral: writePiMistralModelRegistration,
+        minimax: writePiMiniMaxModelRegistration,
+        'qwen-token-plan': writePiQwenTokenPlanModelRegistration
+      }[upstream]
       registerModel({ isolatedHomeDir: isolatedHomeLease.path, modelId: split.modelId })
     } catch (error) {
       isolatedHomeLease.cleanup()

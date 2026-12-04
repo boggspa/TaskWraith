@@ -31,7 +31,11 @@ import {
   claudeReasoningDisplayLabel,
   mistralReasoningDisplayLabel
 } from './composerChipFormat'
-import { isMistralThinkingCapableModel } from '../../../shared/mistralModels'
+import {
+  isMistralThinkingCapableModel,
+  MISTRAL_GLM_54_MODEL_ID,
+  MISTRAL_GLM_54_REASONING_EFFORTS
+} from '../../../shared/mistralModels'
 import {
   CLAUDE_DEFAULT_MODELS,
   CODEX_DEFAULT_MODELS,
@@ -72,6 +76,7 @@ import {
 } from '../../../shared/kimiModels'
 import { activePiModelRows } from '../../../shared/piModelLifecycle'
 import {
+  MUSE_EMBER_MODEL_ID,
   MUSE_META_REASONING_EFFORT_LABELS,
   museReasoningEffortsForModel
 } from '../../../shared/museReasoning'
@@ -258,6 +263,7 @@ function ollamaReasoningOptions(
 const MUSE_MODEL_ROWS: CombinedModelPickerModelOption[] = [
   { id: 'muse-wonder-1.0', label: 'Muse Wonder 1.0' },
   { id: 'muse-wonder-full-1.0', label: 'Muse Wonder Full 1.0' },
+  { id: MUSE_EMBER_MODEL_ID, label: 'Muse Ember 1.0' },
   { id: 'muse-spark-1.3', label: 'Muse Spark 1.3' },
   { id: 'muse-spark-1.3-contributor', label: 'Muse Contributor Spark 1.3' },
   { id: 'muse-spark-1.2', label: 'Muse Spark 1.2' },
@@ -442,6 +448,7 @@ const MISTRAL_MODEL_ROWS: CombinedModelPickerModelOption[] = [
   { id: 'glm-5-3', label: 'GLM-5.3 (Mistral Hosted)' },
   { id: 'mistral-large-4', label: 'Mistral Large 4' },
   { id: 'zai-glm-5-3', label: 'GLM-5.3 (via Mistral)' },
+  { id: MISTRAL_GLM_54_MODEL_ID, label: 'GLM-5.4 (via Mistral)' },
   { id: 'mistral-large-2512', label: 'Mistral Large 3' },
   { id: 'zai-glm-5-2', label: 'GLM-5.2 (via Mistral)' },
   { id: 'codestral-2508', label: 'Codestral (Aug 2025)' },
@@ -494,6 +501,7 @@ const PI_MODEL_ROWS: CombinedModelPickerModelOption[] = [
   { id: 'zai/glm-5.2', label: 'GLM-5.2' },
   { id: 'zai/glm-5.1', label: 'GLM-5.1' },
   { id: 'zai/glm-4.7', label: 'GLM-4.7' },
+  { id: 'qwen-token-plan/qwen4-max', label: 'Qwen4 Max' },
   { id: 'qwen-token-plan/qwen3.7-max', label: 'Qwen3.7 Max' },
   { id: 'qwen-token-plan/qwen3.7-plus', label: 'Qwen3.7 Plus' },
   { id: 'qwen-token-plan/qwen3.8-max', label: 'Qwen3.8 Max' },
@@ -776,6 +784,11 @@ export function getEnsembleReasoningOptions(
         : []
     }
     case 'mistral': {
+      if (modelId === MISTRAL_GLM_54_MODEL_ID) {
+        return MISTRAL_THINKING_REASONING.filter((option) =>
+          MISTRAL_GLM_54_REASONING_EFFORTS.some((effort) => effort === option.value)
+        )
+      }
       return isMistralThinkingCapableModel(modelId) ? MISTRAL_THINKING_REASONING : []
     }
     case 'pi':

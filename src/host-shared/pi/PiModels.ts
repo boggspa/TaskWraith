@@ -99,6 +99,17 @@ export const PI_STATIC_MODELS: readonly PiModelDefinition[] = [
   },
   // Qwen token plan (Alibaba) — native Qwen models only, no resold copies
   {
+    wireId: 'qwen-token-plan/qwen4-max',
+    upstream: 'qwen-token-plan',
+    modelId: 'qwen4-max',
+    label: 'Qwen4 Max',
+    contextWindow: 1_000_000,
+    // The larger combined thinking/output cap does not apply with thinking off.
+    maxOutputTokens: 131_072,
+    thinking: true,
+    images: true
+  },
+  {
     wireId: 'qwen-token-plan/qwen3.7-max',
     upstream: 'qwen-token-plan',
     modelId: 'qwen3.7-max',

@@ -218,6 +218,7 @@ export const MISTRAL_SEAT_MODELS = [
   'mistral-large-4-hosted',
   'mistral-large-2512',
   'zai-glm-5-3',
+  'zai-glm-5-4',
   'zai-glm-5-2',
   'codestral-2508',
   'mistral-small-2603',

@@ -19,13 +19,14 @@ describe('Muse model reasoning support', () => {
     ])
   })
 
-  it('offers Max on both Wonder models and regular Muse Spark 1.3', () => {
+  it('offers Max on both Wonder models, Ember and regular Muse Spark 1.3', () => {
     expect(MUSE_MAX_REASONING_MODEL_IDS).toEqual([
       'muse-wonder-1.0',
       'muse-wonder-full-1.0',
+      'muse-ember-1.0',
       'muse-spark-1.3'
     ])
-    for (const modelId of ['muse-wonder-1.0', 'muse-wonder-full-1.0']) {
+    for (const modelId of ['muse-wonder-1.0', 'muse-wonder-full-1.0', 'muse-ember-1.0']) {
       expect(museModelSupportsMaxReasoning(` ${modelId.toUpperCase()} `)).toBe(true)
       expect(museReasoningEffortsForModel(modelId)).toContain('max')
     }
@@ -48,6 +49,7 @@ describe('Muse model reasoning support', () => {
     for (const modelId of [
       'muse-wonder-1.0',
       'muse-wonder-full-1.0',
+      'muse-ember-1.0',
       'muse-spark-1.3',
       'muse-spark-1.3-contributor',
       'muse-spark-1.2',

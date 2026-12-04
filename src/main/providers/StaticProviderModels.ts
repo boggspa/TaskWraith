@@ -37,8 +37,11 @@ import {
 } from '../mistral/MistralCliArgs'
 import {
   MISTRAL_DEFAULT_REASONING_EFFORT,
+  MISTRAL_GLM_54_MODEL_ID,
+  MISTRAL_GLM_54_REASONING_EFFORTS,
   MISTRAL_REASONING_EFFORTS
 } from '../../shared/mistralModels'
+import { MUSE_EMBER_MODEL_ID } from '../../shared/museReasoning'
 import { PI_DEFAULT_MODEL_WIRE_ID, PI_STATIC_MODELS } from '../pi/PiModels'
 import { PI_UPSTREAM_LABELS } from '../pi/PiModelPolicy'
 import { canonicalPiWireModelId } from '../../shared/piBrandTable'
@@ -1425,6 +1428,16 @@ const MISTRAL_STATIC_MODELS = [
     ultraTaskSupported: true
   },
   {
+    id: MISTRAL_GLM_54_MODEL_ID,
+    label: 'GLM-5.4 (via Mistral)',
+    description: '1M context - image input - EU API',
+    supportedReasoningEfforts: MISTRAL_GLM_54_REASONING_EFFORTS.map((reasoningEffort) => ({
+      reasoningEffort
+    })),
+    defaultReasoningEffort: 'high',
+    ultraTaskSupported: true
+  },
+  {
     id: 'mistral-large-2512',
     label: 'Mistral Large 3',
     description: '262K context - flagship, $0.50/$1.50 per Mtok',
@@ -1522,6 +1535,12 @@ const MUSE_STATIC_MODELS = [
     id: 'muse-wonder-full-1.0',
     label: 'Muse Wonder Full 1.0',
     description: '1M context - advanced coding and long-running agents',
+    ultraTaskSupported: true
+  },
+  {
+    id: MUSE_EMBER_MODEL_ID,
+    label: 'Muse Ember 1.0',
+    description: '1M context - efficient coding and agent tasks',
     ultraTaskSupported: true
   },
   {

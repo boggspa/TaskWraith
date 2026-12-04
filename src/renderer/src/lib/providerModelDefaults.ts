@@ -1,6 +1,8 @@
 import { isPreviewModelPlaceholder } from '../../../shared/previewModelCatalog'
 import { activeCodexModelRows } from '../../../shared/codexModelLifecycle'
 import { activePiModelRows } from '../../../shared/piModelLifecycle'
+import { MISTRAL_GLM_54_MODEL_ID } from '../../../shared/mistralModels'
+import { MUSE_EMBER_MODEL_ID } from '../../../shared/museReasoning'
 import type { ProviderId } from '../../../main/store/types'
 import {
   GROK_45_DEFAULT_REASONING_EFFORT,
@@ -552,6 +554,11 @@ const MISTRAL_DEFAULT_MODEL_ROWS = [
     description: '1M context - $1.40/$4.40 per Mtok'
   },
   {
+    id: MISTRAL_GLM_54_MODEL_ID,
+    label: 'GLM-5.4 (via Mistral)',
+    description: '1M context - image input - EU API'
+  },
+  {
     id: 'mistral-large-2512',
     label: 'Mistral Large 3',
     description: '262K context - flagship'
@@ -628,6 +635,11 @@ const MUSE_DEFAULT_MODEL_ROWS = [
     id: 'muse-wonder-full-1.0',
     label: 'Muse Wonder Full 1.0',
     description: '1M context - advanced coding and long-running agents'
+  },
+  {
+    id: MUSE_EMBER_MODEL_ID,
+    label: 'Muse Ember 1.0',
+    description: '1M context - efficient coding and agent tasks'
   },
   {
     id: 'muse-spark-1.3',

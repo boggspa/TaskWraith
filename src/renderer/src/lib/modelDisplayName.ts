@@ -193,6 +193,7 @@ const KNOWN_MODEL_LABELS: Record<string, string> = {
   'glm-5-2': 'GLM-5.2 (Mistral Hosted)',
   'glm-5-3': 'GLM-5.3 (Mistral Hosted)',
   'zai-glm-5-3': 'GLM-5.3 (via Mistral)',
+  'zai-glm-5-4': 'GLM-5.4 (via Mistral)',
   'codestral-2508': 'Codestral (Aug 2025)',
   'mistral-small-2603': 'Mistral Small 4',
   'devstral-2512': 'Devstral 2',
@@ -206,6 +207,7 @@ const KNOWN_MODEL_LABELS: Record<string, string> = {
 
   // ── Muse (Meta Muse Code CLI) ─────────────────────────────
   'muse-wonder-1.0': 'Muse Wonder 1.0',
+  'muse-ember-1.0': 'Muse Ember 1.0',
   'muse-wonder-full-1.0': 'Muse Wonder Full 1.0',
   'muse-spark-1.3': 'Muse Spark 1.3',
   'muse-spark-1.3-contributor': 'Muse Contributor Spark 1.3',

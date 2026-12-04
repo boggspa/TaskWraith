@@ -9,6 +9,7 @@ import {
 } from '../shared/hostSetupProtocol'
 import type { HostProviderModelProjection } from '../shared/hostProtocol'
 import {
+  MUSE_EMBER_MODEL_ID,
   MUSE_META_REASONING_EFFORT_LABELS,
   MUSE_META_REASONING_EFFORTS,
   museReasoningEffortsForModel
@@ -70,6 +71,10 @@ const museModels = [
   {
     modelId: HOST_NODE_MUSE_WONDER_FULL_MODEL_ID,
     label: 'Muse Wonder Full 1.0'
+  },
+  {
+    modelId: MUSE_EMBER_MODEL_ID,
+    label: 'Muse Ember 1.0'
   },
   {
     modelId: HOST_NODE_MUSE_SPARK_1_3_MODEL_ID,

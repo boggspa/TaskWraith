@@ -12,6 +12,8 @@
 
 import { createHash } from 'node:crypto'
 import {
+  MISTRAL_GLM_54_MODEL_ID,
+  MISTRAL_GLM_54_REASONING_EFFORTS,
   MISTRAL_LARGE_4_MODEL_ID,
   MISTRAL_LARGE_4_VIBE_ALIAS,
   MISTRAL_LARGE_4_VIBE_ROW,
@@ -22,6 +24,7 @@ import { isPiModelRetired } from '../shared/piModelLifecycle'
 import { resolveOllamaReasoningSupport } from '../shared/ollamaReasoning'
 import { resolvePiReasoningSupport } from '../shared/piReasoning'
 import {
+  MUSE_EMBER_MODEL_ID,
   MUSE_META_REASONING_EFFORT_LABELS,
   museReasoningEffortsForModel
 } from '../shared/museReasoning'
@@ -391,6 +394,11 @@ const CATALOG: Readonly<Record<string, Omit<HostProviderCatalogEntry, 'providerI
         // API-key lane, so STANDARD_REASONING like zai-glm-5-2 rather than the
         // Vibe thinking ladder its 5.2 namesake gets.
         model('zai-glm-5-3', 'GLM-5.3 (via Mistral)', STANDARD_REASONING),
+        model(
+          MISTRAL_GLM_54_MODEL_ID,
+          'GLM-5.4 (via Mistral)',
+          derivedReasoning(MISTRAL_GLM_54_REASONING_EFFORTS)
+        ),
         model('mistral-large-2512', 'Mistral Large 3', STANDARD_REASONING),
         model('zai-glm-5-2', 'GLM-5.2 (via Mistral)', STANDARD_REASONING),
         model('codestral-2508', 'Codestral (Aug 2025)', STANDARD_REASONING),
@@ -416,6 +424,7 @@ const CATALOG: Readonly<Record<string, Omit<HostProviderCatalogEntry, 'providerI
           'Muse Wonder Full 1.0',
           museReasoning('muse-wonder-full-1.0')
         ),
+        model(MUSE_EMBER_MODEL_ID, 'Muse Ember 1.0', museReasoning(MUSE_EMBER_MODEL_ID)),
         model('muse-spark-1.3', 'Muse Spark 1.3', museReasoning('muse-spark-1.3')),
         {
           ...model(

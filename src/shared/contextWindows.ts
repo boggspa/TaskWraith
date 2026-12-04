@@ -30,6 +30,18 @@ const CONTEXT_WINDOWS_BY_MODEL: Record<string, number> = {
   // Argon shares this window across input, thinking, and output.
   'gemini-4-argon': 1_048_576,
   'gemini-api:gemini-4-argon': 1_048_576,
+  'gemini-api:gemini-4-neon': 1_048_576,
+  'gemini-api:gemini-4-carbon': 1_048_576,
+  'gemini-api:gemini-4-hydrogen': 1_048_576,
+  // Google documents a smaller Neon window in Antigravity than in the Gemini API.
+  'gemini-4-neon-high': 524_288,
+  'gemini-4-neon-medium': 524_288,
+  'gemini-4-neon-low': 524_288,
+  'gemini-4-neon-xhigh': 524_288,
+  'antigravity-acp:gemini-4-neon-high': 524_288,
+  'antigravity-acp:gemini-4-neon-medium': 524_288,
+  'antigravity-acp:gemini-4-neon-low': 524_288,
+  'antigravity-acp:gemini-4-neon-xhigh': 524_288,
   'gemini-4-argon-high': 1_048_576,
   'gemini-4-argon-medium': 1_048_576,
   'gemini-4-argon-low': 1_048_576,
@@ -53,6 +65,7 @@ const CONTEXT_WINDOWS_BY_MODEL: Record<string, number> = {
   'qwen-token-plan/qwen3.7-max': 1_000_000,
   'qwen-token-plan/qwen3.7-plus': 1_000_000,
   'qwen-token-plan/qwen3.8-max': 1_000_000,
+  'qwen-token-plan/qwen4-max': 1_000_000,
   // Historical persisted id; dispatch canonicalizes it to the GA row above.
   'qwen-token-plan/qwen3.8-max-preview': 1_000_000,
   'minimax/MiniMax-M4': 1_000_000,
@@ -113,6 +126,7 @@ const CONTEXT_WINDOWS_BY_MODEL: Record<string, number> = {
   // capture Devin's own GLM-5.3 (devinModelCatalog uses that exact id) and
   // silently widen it from the 262K devin fallback to 1M.
   'zai-glm-5-3': 1_000_000,
+  'zai-glm-5-4': 1_000_000,
   // Bare `glm-5-3` is the Vibe-subscription GLM-5.3 (added 2026-09-21), mirroring
   // the `glm-5-2` subscription extra. Window carried forward from 5.2. NOTE:
   // Devin owns the same bare id — PROVIDER_MODEL_CONTEXT_WINDOW_OVERRIDES keeps
@@ -131,6 +145,7 @@ const CONTEXT_WINDOWS_BY_MODEL: Record<string, number> = {
   // Wonder windows from the Muse Code provider catalogue, verified 2026-10-13.
   'muse-wonder-1.0': 1_007_997,
   'muse-wonder-full-1.0': 1_007_997,
+  'muse-ember-1.0': 1_007_997,
   // Existing Spark models retain their conservative opaque-seat fallback.
   'muse-spark-1.3': 200_000,
   'muse-spark-1.3-contributor': 200_000,

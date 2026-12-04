@@ -346,6 +346,7 @@ describe('HostProviderCatalog', () => {
     ).toEqual([
       { modelId: 'muse-wonder-1.0', label: 'Muse Wonder 1.0', isDefault: false },
       { modelId: 'muse-wonder-full-1.0', label: 'Muse Wonder Full 1.0', isDefault: false },
+      { modelId: 'muse-ember-1.0', label: 'Muse Ember 1.0', isDefault: false },
       { modelId: 'muse-spark-1.3', label: 'Muse Spark 1.3', isDefault: false },
       {
         modelId: 'muse-spark-1.3-contributor',
@@ -362,10 +363,11 @@ describe('HostProviderCatalog', () => {
     expect(entry!.models[0]?.detail).toBeUndefined()
     expect(entry!.models[1]?.detail).toBeUndefined()
     expect(entry!.models[2]?.detail).toBeUndefined()
-    expect(entry!.models[3]?.detail).toMatch(/content.*product improvement/i)
-    expect(entry!.models[4]?.detail).toBeUndefined()
-    expect(entry!.models[5]?.detail).toMatch(/content.*product improvement/i)
-    for (const model of entry!.models.slice(0, 3)) {
+    expect(entry!.models[3]?.detail).toBeUndefined()
+    expect(entry!.models[4]?.detail).toMatch(/content.*product improvement/i)
+    expect(entry!.models[5]?.detail).toBeUndefined()
+    expect(entry!.models[6]?.detail).toMatch(/content.*product improvement/i)
+    for (const model of entry!.models.slice(0, 4)) {
       expect(model.reasoning.map((r) => r.reasoningId)).toEqual([
         'minimal',
         'low',
@@ -376,7 +378,7 @@ describe('HostProviderCatalog', () => {
         'ultra'
       ])
     }
-    for (const model of entry!.models.slice(3)) {
+    for (const model of entry!.models.slice(4)) {
       expect(model.reasoning.map((r) => r.reasoningId)).toEqual([
         'minimal',
         'low',

@@ -390,8 +390,10 @@ struct ModelContextLengthsTests {
         // 2026-10-06, in the same slot as the desktop picker.
         #expect(models.map(\.modelId) == [
             "mistral-medium-3.5", "glm-5-2", "glm-5-3", "mistral-large-4", "zai-glm-5-3",
+            "zai-glm-5-4",
         ])
         #expect(!models.contains { $0.modelId.hasPrefix("mistral/") })
+        #expect(models.first { $0.modelId == "zai-glm-5-4" }?.contextWindow == 1_000_000)
     }
 
     @Test("mistral large 4 shows the API's 524_288 window: 524k")

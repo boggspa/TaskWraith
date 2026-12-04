@@ -1456,6 +1456,15 @@ export const BAKED_IN_RATES: Record<ProviderId, ProviderRateTable> = {
         lastVerified: RATE_TABLE_VERSION,
         notes: 'Qwen token plan — prepaid allowance, no per-token rate published.'
       },
+      {
+        modelId: 'qwen-token-plan/qwen4-max',
+        inputUsdPerMillion: 0,
+        outputUsdPerMillion: 0,
+        subscriptionLane: true,
+        sourceUrl: 'https://www.alibabacloud.com/help/en/model-studio/token-plan-product-updates',
+        lastVerified: '2026-12-04',
+        notes: 'Qwen Token Plan prepaid allowance. This row carries no per-token projection.'
+      },
       // Xiaomi token plan — three regional deployments of the SAME prepaid
       // MiMo catalog; pi publishes no per-token price, so 0 means "no
       // per-token projection", NOT "free" (same rule as Z.ai/Qwen above).
@@ -2011,14 +2020,49 @@ export const BAKED_IN_RATES: Record<ProviderId, ProviderRateTable> = {
     models: [
       {
         modelId: 'gemini-api:gemini-4-argon',
-        inputUsdPerMillion: 2,
-        outputUsdPerMillion: 10,
-        cachedInputUsdPerMillion: 0.1,
-        sourceUrl: 'https://ai.google.dev/gemini-api/docs/generate-content/latest-model',
-        lastVerified: '2026-10-13',
+        inputUsdPerMillion: 4,
+        outputUsdPerMillion: 20,
+        cachedInputUsdPerMillion: 0.2,
+        sourceUrl: 'https://aistudio.google.com/docs/pricing#gemini-4-argon',
+        lastVerified: '2026-12-04',
         notes:
-          'Gemini API introductory rate through 2026-11-30; $4/$20 per Mtok thereafter. Cached input receives a 95% discount. Re-verify the flat rate at the end of the introductory period.'
+          'Standard rates after the introductory discount. Google documents a redirect to Carbon at the same rates from December 15, 2026.'
       },
+      {
+        modelId: 'gemini-api:gemini-4-neon',
+        inputUsdPerMillion: 3,
+        outputUsdPerMillion: 15,
+        cachedInputUsdPerMillion: 0.15,
+        sourceUrl: 'https://aistudio.google.com/docs/pricing#gemini-4-neon',
+        lastVerified: '2026-12-04'
+      },
+      {
+        modelId: 'gemini-api:gemini-4-carbon',
+        inputUsdPerMillion: 4,
+        outputUsdPerMillion: 20,
+        cachedInputUsdPerMillion: 0.2,
+        sourceUrl: 'https://aistudio.google.com/docs/pricing#gemini-4-carbon',
+        lastVerified: '2026-12-04'
+      },
+      {
+        modelId: 'gemini-api:gemini-4-hydrogen',
+        inputUsdPerMillion: 1.5,
+        outputUsdPerMillion: 7.5,
+        cachedInputUsdPerMillion: 0.075,
+        sourceUrl: 'https://aistudio.google.com/docs/pricing#gemini-4-hydrogen',
+        lastVerified: '2026-12-04'
+      },
+      ...['gemini-4-neon', 'gemini-4-carbon', 'gemini-4-hydrogen'].flatMap((family) =>
+        [family, `antigravity-acp:${family}`].map((modelId) => ({
+          modelId,
+          inputUsdPerMillion: 0,
+          outputUsdPerMillion: 0,
+          subscriptionLane: true as const,
+          sourceUrl: 'https://antigravity.google/docs/models',
+          lastVerified: '2026-12-04',
+          notes: 'Antigravity plan quota. There is no per-token API billing on this route.'
+        }))
+      ),
       ...['gemini-4-argon', 'antigravity-acp:gemini-4-argon'].map((modelId) => ({
         modelId,
         inputUsdPerMillion: 0,
@@ -2232,6 +2276,15 @@ export const BAKED_IN_RATES: Record<ProviderId, ProviderRateTable> = {
           "Third-party Z.ai GLM-5.3 served by Mistral, added 2026-09-18. CARRIED FORWARD from the GLM-5.2 row above: Mistral has published no separate GLM-5.3 rate, and Z.ai prices its own GLM-5.3 identically to 5.2 (see devinModelCatalog, 1.4/4.4). The cached-input figure is 5.2's Mistral-docs 0.14, not Z.ai's own 0.26. Re-verify against Mistral's model docs when the 5.3 page lands — every offered model must carry a rate row (providerApiRatesTable guard), so this is a sourced-adjacent estimate rather than an omission."
       },
       {
+        modelId: 'zai-glm-5-4',
+        inputUsdPerMillion: 1.4,
+        outputUsdPerMillion: 4.4,
+        cachedInputUsdPerMillion: 0.14,
+        sourceUrl: 'https://mistral.ai/news/glm-5-4/',
+        lastVerified: '2026-12-04',
+        notes: 'Published list rates for Mistral-hosted GLM-5.4. Regional billing may differ.'
+      },
+      {
         modelId: 'glm-5-2',
         inputUsdPerMillion: 1.4,
         outputUsdPerMillion: 4.4,
@@ -2422,6 +2475,19 @@ export const BAKED_IN_RATES: Record<ProviderId, ProviderRateTable> = {
         lastVerified: '2026-10-13',
         notes:
           'Muse Wonder Full has no published API token pricing; re-verify when Meta publishes rates. Keep its estimate unpriced rather than borrowing Spark or Wonder rates; zero is a placeholder, not a free-model claim.'
+      },
+      {
+        modelId: 'muse-ember-1.0',
+        inputUsdPerMillion: 0.1,
+        outputUsdPerMillion: 0.5,
+        cachedInputUsdPerMillion: 0.004,
+        longContextThresholdTokens: 200_001,
+        longContextInputUsdPerMillion: 0.3,
+        longContextOutputUsdPerMillion: 1.5,
+        longContextCachedInputUsdPerMillion: 0.012,
+        sourceUrl: 'https://dev.meta.ai/docs/pricing-rate-limits#muse-ember',
+        lastVerified: '2026-12-04',
+        notes: 'Meta Model API rates. Prompts over 200K input tokens use the long-context tier in full.'
       }
     ]
   },

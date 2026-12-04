@@ -84,7 +84,7 @@ describe('getStaticProviderModels (Mistral hosted GLM-5.2 thinking correlation)'
 })
 
 describe('getStaticProviderModels (Muse catalogue)', () => {
-  it('offers both Wonder models ahead of Spark while keeping Spark 1.2 the default', () => {
+  it('offers Wonder and Ember ahead of Spark while keeping Spark 1.2 the default', () => {
     expect(getStaticProviderModels('muse')).toEqual([
       {
         id: 'muse-wonder-1.0',
@@ -96,6 +96,12 @@ describe('getStaticProviderModels (Muse catalogue)', () => {
         id: 'muse-wonder-full-1.0',
         label: 'Muse Wonder Full 1.0',
         description: '1M context - advanced coding and long-running agents',
+        ultraTaskSupported: true
+      },
+      {
+        id: 'muse-ember-1.0',
+        label: 'Muse Ember 1.0',
+        description: '1M context - efficient coding and agent tasks',
         ultraTaskSupported: true
       },
       {
