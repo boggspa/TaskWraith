@@ -1,3 +1,4 @@
+import { claudeRuntimeWireModelId } from '../../shared/claudeRuntimeModelId'
 import type { ProviderId } from '../store/types'
 import { ANTIGRAVITY_GEMINI_API_MODEL_PREFIX } from '../antigravity/AntigravityGeminiApiModelDiscovery'
 import { antigravityGeminiApiStaticModels } from '../antigravity/AntigravityGeminiApiStaticModels'
@@ -1859,6 +1860,7 @@ export function normalizeCliProviderModel(provider: ProviderId, model?: string |
     return trimmed
   }
   if (provider === 'claude') {
+    if (claudeRuntimeWireModelId(trimmed)) return trimmed
     if (
       !trimmed ||
       lowered === 'cli-default' ||

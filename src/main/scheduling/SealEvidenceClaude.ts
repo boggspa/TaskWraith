@@ -1,3 +1,4 @@
+import { claudeRuntimeWireModelId } from '../../shared/claudeRuntimeModelId'
 import { claudeSdkThinkingConfigForEffort } from '../providers/ClaudeThinkingConfig'
 import { normalizeClaudeEffortFlagForModel } from '../ClaudeCliArgs'
 import { claudePermissionModeForApproval } from '../providers/StaticProviderModels'
@@ -111,11 +112,12 @@ export async function buildClaudeSealEvidence(
     ? placeholdClaudeMcpServers(facts.mcpServers)
     : null
 
+  const wireModel = claudeRuntimeWireModelId(facts.model) ?? facts.model
   const invocationTemplate: CanonicalEvidenceValue = {
     schemaVersion: 1,
     transport: 'agent-sdk',
     options: {
-      model: facts.model === 'default' ? null : facts.model,
+      model: wireModel === 'default' ? null : wireModel,
       permissionMode,
       ...(fullAccess ? {} : { tools: [] }),
       includePartialMessages: true,

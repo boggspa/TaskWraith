@@ -447,7 +447,7 @@ import {
   LIVE_SELECTABLE_PROVIDER_IDS
 } from '../shared/retiredProviders'
 import { isAuthenticatedAntigravityConfiguredProvider } from './antigravity/AntigravityConfiguredProvider'
-import type { NormalizedProviderUsageSnapshot } from './ProviderQuotaSnapshots'
+import { mergeKimiUsageSnapshots, type NormalizedProviderUsageSnapshot } from './ProviderQuotaSnapshots'
 import { sanitizeRawProviderMediaRefs } from '../shared/transcriptMediaRefSanitize'
 import { transcriptMediaRefDedupKey } from '../shared/transcriptMediaGrouping'
 import {
@@ -1349,6 +1349,8 @@ import {
   previewModelAccessFlagEnabledForProvider,
   previewModelCatalogEnabledForProvider
 } from '../shared/previewModelCatalog'
+import { createClaudeRuntimeCatalog } from './providers/ClaudeRuntimeCatalog'
+import { claudeRuntimeWireModelId } from '../shared/claudeRuntimeModelId'
 import { discoverCodexRuntimeModels, type CodexRuntimeModel } from '../host-shared/CodexModelDiscovery'
 import { RuntimeModelCatalog, runtimeModelCatalogFileIdentity } from '../host-shared/RuntimeModelCatalog'
 import {
@@ -1425,6 +1427,7 @@ import {
   ensureGeminiAuthProfileMaterialized as ensureGeminiAuthProfileMaterializedViaProviderAuth,
   fetchClaudeUsageSnapshot,
   fetchCodexUsageSnapshot,
+  fetchCursorUsageSnapshot,
   fetchKimiUsageSnapshot,
   getDefaultGeminiAuthProfileId,
   getGeminiAuthProfiles,
@@ -22727,6 +22730,7 @@ async function tryRunClaudeSdk(
   const query = sdk?.query || sdk?.default?.query
   if (typeof query !== 'function') return false
   const model = normalizeCliProviderModel('claude', payload.model)
+  const wireModel = claudeRuntimeWireModelId(model) ?? model
   const pathToClaudeCodeExecutable = environmentAuthority.binaryPath || undefined
   if (!providerTransportLaunchAuthorized('claude', payload, route)) {
     settleDeniedProviderTransportLaunch(route)
@@ -22962,7 +22966,7 @@ async function tryRunClaudeSdk(
         prompt: claudePromptInput,
         options: {
           cwd: payload.workspace!,
-          model: model === 'default' ? undefined : model,
+          model: wireModel === 'default' ? undefined : wireModel,
           // Spike 8 (the staged fan-out design) —
           // Ask seats run in DEFAULT permission mode instead of
           // Claude Code's native plan mode: plan mode installs a plan-shaped
@@ -31208,6 +31212,7 @@ async function compactClaudeProviderContext(payload: {
   let nativeActivityStarted = false
   try {
     const model = normalizeCliProviderModel('claude', payload.model)
+    const wireModel = claudeRuntimeWireModelId(model) ?? model
     if (app.isPackaged) {
       const resolvedClaude = await resolveCliProviderBinary('claude', undefined)
       if (!resolvedClaude.binaryPath) {
@@ -31226,7 +31231,7 @@ async function compactClaudeProviderContext(payload: {
       prompt: '/compact',
       options: {
         cwd: chat.workspacePath || globalRunCwd(),
-        ...(model && model !== 'default' ? { model } : {}),
+        ...(wireModel && wireModel !== 'default' ? { model: wireModel } : {}),
         permissionMode: 'plan',
         resume: payload.providerSessionId,
         abortController: controller,
@@ -60210,6 +60215,7 @@ if (isGeminiMcpBridgeProcess) {
       fetchCodexUsageSnapshot,
       fetchClaudeUsageSnapshot,
       fetchKimiUsageSnapshot,
+      fetchCursorUsageSnapshot,
       fetchAntigravityUsageSnapshot: () =>
         antigravityUsageSnapshotFetcherRef?.() ?? Promise.resolve(null),
       fetchQuotaSnapshotHook: createTaskWraithQuotaSnapshotHook({
@@ -61043,21 +61049,11 @@ if (isGeminiMcpBridgeProcess) {
         const force = options?.force === true
         // gemini retired — no live account to meter (falls through to null below)
         if (provider === 'kimi') {
-          // Kimi can have both API-key meters (5H, Weekly) and web-session Monthly meter
-          const [apiKeySnapshot, webSnapshot] = await Promise.all([
+          const [code, web] = await Promise.all([
             fetchKimiUsageSnapshot({ force }),
             fetchKimiWebUsageSnapshot({ force })
           ])
-          // Merge windows from both sources
-          const mergedWindows = [...(apiKeySnapshot.windows || []), ...(webSnapshot.windows || [])]
-          return {
-            ...apiKeySnapshot,
-            windows: mergedWindows,
-            // Mark as configured if either source is configured
-            configured: apiKeySnapshot.configured || webSnapshot.configured,
-            // Preserve error from API key if it exists, otherwise from web
-            error: apiKeySnapshot.error || webSnapshot.error
-          }
+          return mergeKimiUsageSnapshots(code, web)
         }
         if (provider === 'claude') return fetchClaudeUsageSnapshot({ force })
         // Ollama's Session (5H) + Weekly meters come from the imported
@@ -61920,6 +61916,7 @@ if (isGeminiMcpBridgeProcess) {
     )
 
     const codexModelCatalog = new RuntimeModelCatalog<CodexRuntimeModel[]>()
+    const readClaudeModelCatalog = createClaudeRuntimeCatalog(cliProviderRuntimeDeps)
     // Single source for per-provider model catalogs: the renderer's picker
     // (get-agent-models IPC) and the paired-device broadcast both call this,
     // so the phone's hierarchical picker can never drift from the desktop's.
@@ -61937,6 +61934,14 @@ if (isGeminiMcpBridgeProcess) {
           provider,
           mergeUltraTaskCatalogCapabilityMetadata(models, staticFallback)
         )
+      if (provider === 'claude') {
+        const models = await readClaudeModelCatalog({
+          profiles: AppStore.getRuntimeProfiles('claude'),
+          accountConfigDir: resolveActiveProviderAccount(AppStore.getSettings(), 'claude')?.configDir,
+          apiKey: getClaudeRunApiKey()
+        })
+        return models ? publishLiveModels(models) : staticFallback
+      }
       if (provider === 'ollama') {
         try {
           const settings = AppStore.getSettings()

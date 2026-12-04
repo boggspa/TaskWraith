@@ -1,3 +1,4 @@
+import { claudeRuntimeWireModelId } from '../shared/claudeRuntimeModelId'
 // Pure helpers for building Claude CLI argv. Kept free of Electron / IPC / fs
 // imports so it can be unit-tested directly. The argv values match the flags
 // exposed by the installed Claude Code CLI (`claude --help`).
@@ -37,6 +38,7 @@ export function normalizeClaudeEffortFlagForModel(
 ): string | null {
   const normalized = normalizeClaudeEffortFlag(value)
   if (!normalized) return null
+  if (model && claudeRuntimeWireModelId(model)) return normalized
   const modelKey = String(model || '').toLowerCase()
   if (modelKey.includes('haiku') && !CLAUDE_HAIKU_5_FAMILY.test(modelKey)) return null
   // Sonnet 5 uses the full Opus-equivalent effort ladder; only the legacy
@@ -130,9 +132,8 @@ export function buildClaudeCliArgs(input: BuildClaudeCliArgsInput): string[] {
     const strictIdx = args.indexOf('--strict-mcp-config')
     args.splice(strictIdx, 0, '--setting-sources', '')
   }
-  if (input.model && input.model !== 'default') {
-    args.push('--model', input.model)
-  }
+  const model = claudeRuntimeWireModelId(input.model) ?? input.model
+  if (model && model !== 'default') args.push('--model', model)
   if (input.providerSessionId) {
     args.push('--resume', input.providerSessionId)
   }

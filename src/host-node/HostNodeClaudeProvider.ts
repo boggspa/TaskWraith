@@ -23,6 +23,18 @@
  * regex escapes so this source file stays free of literal control bytes.
  */
 
+import { homedir } from 'node:os'
+import { join } from 'node:path'
+import {
+  discoverClaudeRuntimeModels,
+  type ClaudeRuntimeModel
+} from '../host-shared/ClaudeModelDiscovery'
+import {
+  RuntimeModelCatalog,
+  runtimeModelCatalogFileIdentity
+} from '../host-shared/RuntimeModelCatalog'
+import { projectRuntimeModelOffers } from '../host-shared/RuntimeModelOffers'
+import { claudeRuntimeWireModelId } from '../shared/claudeRuntimeModelId'
 import { spawn as nodeSpawn } from 'node:child_process'
 
 import { hostProviderAuthFlows, hostProviderOffers } from '../host-shared/HostProviderCatalog'
@@ -302,6 +314,7 @@ export function buildHostNodeClaudeArgs(input: {
   readonly modelId: string
   readonly approvalMode: string
   readonly verifiedFullAccess?: boolean
+  readonly reasoningId?: string
   readonly providerSessionId?: string
 }): string[] {
   const permissionMode = claudePermissionModeFor(
@@ -315,10 +328,11 @@ export function buildHostNodeClaudeArgs(input: {
     'stream-json',
     '--verbose',
     '--model',
-    input.modelId,
+    claudeRuntimeWireModelId(input.modelId) ?? input.modelId,
     '--permission-mode',
     permissionMode
   ]
+  if (input.reasoningId) args.push('--effort', input.reasoningId)
   if (input.verifiedFullAccess === true) args.push('--dangerously-skip-permissions')
   if (isCanonicalIdentifier(input.providerSessionId)) {
     args.push('--resume', input.providerSessionId)
@@ -458,11 +472,13 @@ export interface HostNodeClaudeProviderOptions {
   readonly turnDeadlineMs?: number
   readonly terminalLauncher?: HostNodeProviderTerminalLauncher
   readonly probeAuth?: HostNodeClaudeAuthProbe
+  readonly discoverModels?: typeof discoverClaudeRuntimeModels
 }
 
 export class HostNodeClaudeProvider implements HostNodeProviderInstance {
   readonly providerId = CLAUDE_PROVIDER_ID
   private readonly activeRuns = new Map<string, ActiveClaudeRun>()
+  private readonly modelCatalog = new RuntimeModelCatalog<ClaudeRuntimeModel[]>()
   private readonly resources: HostNodeProviderResourcePort
   private readonly spawnProcess: HostNodeClaudeSpawn
   private readonly now: () => number
@@ -513,6 +529,20 @@ export class HostNodeClaudeProvider implements HostNodeProviderInstance {
       binaryAvailable,
       authState
     }
+  }
+
+  async getOffers(): Promise<HostProviderOffersProjection> {
+    const { binaryPath } = await this.resources.resolveBinary()
+    if (!binaryPath) return this.options.offers
+    const env = hostNodeProviderEnvironment(process.env, { FORCE_COLOR: '0', NO_COLOR: '1' })
+    const home = env.CLAUDE_CONFIG_DIR || join(homedir(), '.claude')
+    const identities = await Promise.all(
+      [binaryPath, join(home, '.credentials.json')].map(runtimeModelCatalogFileIdentity)
+    )
+    const rows = await this.modelCatalog.read(JSON.stringify(identities), () =>
+      (this.options.discoverModels ?? discoverClaudeRuntimeModels)({ binaryPath, env })
+    )
+    return rows?.length ? projectRuntimeModelOffers(this.options.offers, rows) : this.options.offers
   }
 
   /** A missing binary is a present `unavailable` row, never an omission. */
@@ -624,7 +654,7 @@ export class HostNodeClaudeProvider implements HostNodeProviderInstance {
       throw new HostNodeClaudePersistenceError('getThread')
     }
     if (!loaded) throw new HostNodeClaudeValidationError('Claude thread was not found.')
-    const thread = this.validateThread(loaded)
+    const thread = await this.validateThread(loaded)
 
     const startedAt = this.isoNow()
     const beginInput = normalizeHostProviderRunBegin({
@@ -726,6 +756,9 @@ export class HostNodeClaudeProvider implements HostNodeProviderInstance {
         args: buildHostNodeClaudeArgs({
           prompt,
           modelId: thread.modelId,
+          ...(this.options.offers.models.some((model) => model.modelId === thread.modelId)
+            ? {}
+            : { reasoningId: thread.reasoningId }),
           approvalMode: thread.posture.approvalMode,
           ...(thread.posture.postureId === 'full_access' &&
           thread.posture.requiresExplicitConsent === true &&
@@ -947,7 +980,7 @@ export class HostNodeClaudeProvider implements HostNodeProviderInstance {
   }
 
   /** Thread must be Claude-configured and its selection must exist in catalog offers. */
-  private validateThread(thread: HostProviderRunThread): HostProviderRunThread {
+  private async validateThread(thread: HostProviderRunThread): Promise<HostProviderRunThread> {
     const normalized = normalizeHostProviderRunThread(thread)
     if (!normalized) {
       throw new HostNodeClaudeValidationError('Claude thread configuration is invalid.')
@@ -955,7 +988,15 @@ export class HostNodeClaudeProvider implements HostNodeProviderInstance {
     if (normalized.providerId !== CLAUDE_PROVIDER_ID) {
       throw new HostNodeClaudeValidationError('Thread is not configured for Claude.')
     }
-    const model = this.options.offers.models.find((entry) => entry.modelId === normalized.modelId)
+    const staticModel = this.options.offers.models.find(
+      (entry) => entry.modelId === normalized.modelId
+    )
+    const model =
+      staticModel &&
+      (normalized.reasoningId === undefined ||
+        staticModel.reasoning.some((entry) => entry.reasoningId === normalized.reasoningId))
+        ? staticModel
+        : (await this.getOffers()).models.find((entry) => entry.modelId === normalized.modelId)
     if (!model) {
       throw new HostNodeClaudeValidationError('Claude model is not offered by the Host catalog.')
     }
@@ -1051,6 +1092,7 @@ export interface HostNodeClaudeProviderFactoryOptions {
   readonly now?: () => number
   readonly terminalLauncher?: HostNodeProviderTerminalLauncher
   readonly probeAuth?: HostNodeClaudeAuthProbe
+  readonly discoverModels?: typeof discoverClaudeRuntimeModels
 }
 
 /** Static Claude factory implementing the generic HostNodeProvider contract. */
@@ -1080,7 +1122,8 @@ export function createHostNodeClaudeProviderFactory(
         ...(options.spawn ? { spawn: options.spawn } : {}),
         ...(options.now ? { now: options.now } : {}),
         ...(options.terminalLauncher ? { terminalLauncher: options.terminalLauncher } : {}),
-        ...(options.probeAuth ? { probeAuth: options.probeAuth } : {})
+        ...(options.probeAuth ? { probeAuth: options.probeAuth } : {}),
+        ...(options.discoverModels ? { discoverModels: options.discoverModels } : {})
       })
     }
   }
