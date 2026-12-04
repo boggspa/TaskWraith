@@ -97,6 +97,11 @@ export default defineConfig(({ mode }) => {
     preload: {},
     renderer: {
       build: {
+        // electron-vite leaves the renderer unminified by default. The boot
+        // chunk is parsed and compiled on every window open (file:// scripts
+        // get no HTTP code cache), so ship it minified. keepNames preserves
+        // function/class names for error reports and name-based checks.
+        minify: 'esbuild',
         rollupOptions: {
           input: {
             index: resolve('src/renderer/index.html'),
@@ -115,6 +120,7 @@ export default defineConfig(({ mode }) => {
           '@renderer': resolve('src/renderer/src')
         }
       },
+      esbuild: { keepNames: true },
       plugins: [react()]
     }
   }
