@@ -17,40 +17,33 @@ export const MISTRAL_GLM_54_REASONING_EFFORTS = ['off', 'high'] as const
  */
 export const MISTRAL_LARGE_4_MODEL_ID = 'mistral-large-4'
 
-/**
- * Mistral Large 4 on the Vibe PLAN lane (2026-11-02): the same model, billed
- * against the user's Mistral Vibe quota instead of a per-token API key.
- *
- * A DISTINCT TaskWraith id, because the alias the user's `~/.vibe/config.toml`
- * carries is `mistral-large-4` — the same string as the API model id. Two
- * rows cannot share one id, so this row carries its own id and resolves to the
- * Vibe alias at dispatch (see `mistralVibeModelAlias`). The row is only
- * offered when the user's own Vibe config provides the model: Mistral enabled
- * Large 4 on the Vibe quota for the accounts whose config carries it, and
- * TaskWraith does not write that config on the user's behalf.
- */
+// Saved picker ids distinguish credential lanes even when Vibe uses the same alias.
 export const MISTRAL_LARGE_4_VIBE_MODEL_ID = 'mistral-large-4-hosted'
-
-/** The alias the user's `~/.vibe/config.toml` defines for Large 4. */
-export const MISTRAL_LARGE_4_VIBE_ALIAS = 'mistral-large-4'
-
-export const MISTRAL_LARGE_4_VIBE_MODEL_LABEL = 'Mistral Large 4 (Vibe Plan)'
-
-/**
- * The window api.mistral.ai/v1/models reports for Large 4 (524,288). Mistral's
- * model page publishes a 1M context, but the served window is the smaller
- * number, so this is what the context meter counts against.
- */
-export const MISTRAL_LARGE_4_CONTEXT_WINDOW = 524_288
-
-/**
- * The shared fields of the Vibe-plan row for Large 4, so the desktop picker,
- * the Host catalogue and the TUI all name it the same way.
- */
 export const MISTRAL_LARGE_4_VIBE_ROW = {
   id: MISTRAL_LARGE_4_VIBE_MODEL_ID,
-  label: MISTRAL_LARGE_4_VIBE_MODEL_LABEL,
-  description: 'Vibe plan quota - needs a mistral-large-4 entry in your ~/.vibe/config.toml',
+  label: 'Mistral Large 4 (Vibe Plan)',
+  description: '1M context - Vibe plan quota',
+  defaultReasoningEffort: 'high'
+} as const
+
+export const MISTRAL_DEEPSEEK_MODEL_ID = 'deepseek-v4-1-flash-1017'
+export const MISTRAL_DEEPSEEK_VIBE_MODEL_ID = 'deepseek-v4-1-flash-1017-hosted'
+export const MISTRAL_DEEPSEEK_CONTEXT_WINDOW = 1_048_576
+export const MISTRAL_DEEPSEEK_RATE = {
+  inputUsdPerMillion: 0.3,
+  cachedInputUsdPerMillion: 0.007,
+  outputUsdPerMillion: 1.2
+} as const
+export const MISTRAL_DEEPSEEK_API_ROW = {
+  id: MISTRAL_DEEPSEEK_MODEL_ID,
+  label: 'DeepSeek V4.1 Flash 1017 (via Mistral)',
+  description: '1M context - $0.30/$1.20 per Mtok',
+  defaultReasoningEffort: 'high'
+} as const
+export const MISTRAL_DEEPSEEK_VIBE_ROW = {
+  id: MISTRAL_DEEPSEEK_VIBE_MODEL_ID,
+  label: 'DeepSeek V4.1 Flash 1017 (Vibe Plan)',
+  description: '1M context - Vibe plan quota',
   defaultReasoningEffort: 'high'
 } as const
 
@@ -90,6 +83,8 @@ export const MISTRAL_THINKING_CAPABLE_MODEL_IDS = new Set<string>([
   MISTRAL_LARGE_4_MODEL_ID,
   // The same model on the Vibe plan: same ladder, different lane.
   MISTRAL_LARGE_4_VIBE_MODEL_ID,
+  MISTRAL_DEEPSEEK_MODEL_ID,
+  MISTRAL_DEEPSEEK_VIBE_MODEL_ID,
   'devstral-small-latest',
   'mistral-vibe-cli-latest',
   'mistral-small-2603',
@@ -138,10 +133,14 @@ type MistralThinkingLevel = (typeof MISTRAL_REASONING_EFFORTS)[number]['reasonin
 
 const LARGE_4_LEVELS = ['low', 'medium', 'high'] as const
 const GLM_53_LEVELS = ['low', 'high', 'max'] as const
+// These levels work with both the legacy and current Vibe ACP vocabularies.
+export const MISTRAL_DEEPSEEK_THINKING_LEVELS = ['off', 'low', 'high', 'max'] as const
 
 const NATIVE_LEVELS_BY_MODEL = new Map<string, readonly MistralThinkingLevel[]>([
-  ['mistral-large-4', LARGE_4_LEVELS],
-  ['mistral-large-4-hosted', LARGE_4_LEVELS],
+  [MISTRAL_LARGE_4_MODEL_ID, LARGE_4_LEVELS],
+  [MISTRAL_LARGE_4_VIBE_MODEL_ID, LARGE_4_LEVELS],
+  [MISTRAL_DEEPSEEK_MODEL_ID, MISTRAL_DEEPSEEK_THINKING_LEVELS],
+  [MISTRAL_DEEPSEEK_VIBE_MODEL_ID, MISTRAL_DEEPSEEK_THINKING_LEVELS],
   ['glm-5-3', GLM_53_LEVELS],
   ['zai-glm-5-3', GLM_53_LEVELS],
   [MISTRAL_GLM_54_MODEL_ID, MISTRAL_GLM_54_REASONING_EFFORTS]

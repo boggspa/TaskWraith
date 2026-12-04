@@ -74,6 +74,7 @@ describe('resolveMistralCredentialLaunch', () => {
 
   it.each([
     'mistral-large-2512',
+    'deepseek-v4-1-flash-1017',
     'zai-glm-5-2',
     'codestral-2508',
     'mistral-small-2603',
@@ -99,22 +100,30 @@ describe('resolveMistralCredentialLaunch', () => {
     expect(result.introductionChildEnv.MISTRAL_TOKEN).toBeUndefined()
   })
 
-  it('routes the Vibe-plan row for Large 4 through the subscription and pins the ALIAS', () => {
+  it.each([
+    ['mistral-large-4-hosted', 'mistral-large-4', 'high'],
+    ['deepseek-v4-1-flash-1017-hosted', 'deepseek-v4-1-flash-1017', 'max']
+  ])('pins %s on the subscription without API credentials', (model, alias, thinking) => {
     const result = resolveMistralCredentialLaunch({
-      model: 'mistral-large-4-hosted',
+      model,
       resolvedEnv: credentialEnv,
       storedApiKeyPresent: true,
       ambientApiKeyAllowed: true,
       thinkingLevel: 'max'
     })
     expect(result.lane).toBe('vibe-subscription')
-    // The plan lane scrubs the key even when one is available: a lingering
-    // key would silently bill the metered API account instead of the plan.
-    expect(result.childEnv.MISTRAL_API_KEY).toBeUndefined()
     expect(result.missingApiKey).toBe(false)
-    // Only an API-key-lane model is pinned through VIBE_MODELS — a plan model
-    // selects itself in Vibe, so there is no pin to speak of.
-    expect(result.childEnv.VIBE_ACTIVE_MODEL).toBeUndefined()
+    expect(result.thinkingLevel).toBe(thinking)
+    for (const env of [result.childEnv, result.introductionChildEnv]) {
+      expect(env.MISTRAL_API_KEY).toBeUndefined()
+      expect(env.MISTRAL_TOKEN).toBeUndefined()
+      expect(env.VIBE_ACTIVE_MODEL).toBe(alias)
+    }
+    expect(JSON.parse(String(result.childEnv.VIBE_MODELS))[0]).toMatchObject({ alias, thinking })
+    expect(JSON.parse(String(result.introductionChildEnv.VIBE_MODELS))[0]).toMatchObject({
+      alias,
+      thinking: 'off'
+    })
   })
 
   it('pins Large 4 for the working turn and pins the opening at thinking off', () => {

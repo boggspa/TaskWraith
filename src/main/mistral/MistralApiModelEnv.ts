@@ -1,5 +1,5 @@
 /**
- * Make a key-marked Mistral model the model Vibe actually runs.
+ * Pin a Mistral model into Vibe's launch environment.
  *
  * `vibe-acp` switches only to an alias in its own loaded model list
  * (`set_config_option model=` matches `config.models`). That list is Vibe's
@@ -23,12 +23,21 @@
 import { modelRequiresApiKey } from '../../shared/apiKeyModelIndicator'
 import {
   isMistralThinkingCapableModel,
+  MISTRAL_DEEPSEEK_CONTEXT_WINDOW,
+  MISTRAL_DEEPSEEK_MODEL_ID,
+  MISTRAL_DEEPSEEK_RATE,
+  MISTRAL_DEEPSEEK_VIBE_MODEL_ID,
   MISTRAL_GLM_54_MODEL_ID,
+  MISTRAL_LARGE_4_VIBE_MODEL_ID,
   mistralNativeThinkingLevels,
   normalizeMistralNativeThinkingLevel
 } from '../../shared/mistralModels'
 import { taskWraithModelLabel } from '../../shared/taskWraithProviderPresentation'
-import { MISTRAL_SEAT_MODELS, type MistralThinkingLevel } from './MistralCliArgs'
+import {
+  MISTRAL_SEAT_MODELS,
+  mistralVibeModelAlias,
+  type MistralThinkingLevel
+} from './MistralCliArgs'
 import { mistralModelRate } from './MistralUsage'
 
 export const VIBE_MODELS_ENV = 'VIBE_MODELS'
@@ -44,6 +53,7 @@ export const VIBE_PROVIDERS_ENV = 'VIBE_PROVIDERS'
  */
 export const MISTRAL_API_MODEL_IMAGE_INPUT: Readonly<Record<string, boolean>> = {
   'mistral-large-4': true,
+  [MISTRAL_DEEPSEEK_MODEL_ID]: true,
   'zai-glm-5-3': false,
   'zai-glm-5-4': true,
   'mistral-large-2512': true,
@@ -86,25 +96,54 @@ export function mistralApiModelVibeConfig(
   const alias = typeof model === 'string' ? model.trim() : ''
   if (!(MISTRAL_SEAT_MODELS as readonly string[]).includes(alias)) return null
   if (!modelRequiresApiKey('mistral', alias)) return null
-  const nativeLevels = mistralNativeThinkingLevels(alias)
-  const hasThinkingPicker = isMistralThinkingCapableModel(alias)
+  return pinnedModelConfig(alias, alias, requestedThinking)
+}
+
+/** Supply the model before ACP opens, even when Vibe's remote catalogue is cold. */
+export function mistralPlanModelVibeConfig(
+  model: string | null | undefined,
+  requestedThinking: MistralThinkingLevel | null | undefined
+): MistralApiModelVibeConfig | null {
+  if (model === MISTRAL_LARGE_4_VIBE_MODEL_ID) {
+    return pinnedModelConfig(model, 'mistral-large-4-0', requestedThinking)
+  }
+  if (model === MISTRAL_DEEPSEEK_VIBE_MODEL_ID) {
+    return pinnedModelConfig(model, MISTRAL_DEEPSEEK_MODEL_ID, requestedThinking)
+  }
+  return null
+}
+
+function pinnedModelConfig(
+  model: string,
+  name: string,
+  requestedThinking: MistralThinkingLevel | null | undefined
+): MistralApiModelVibeConfig {
+  const alias = mistralVibeModelAlias(model)
+  const nativeLevels = mistralNativeThinkingLevels(model)
+  const hasThinkingPicker = isMistralThinkingCapableModel(model)
   const defaultThinking = hasThinkingPicker ? MISTRAL_API_DEFAULT_THINKING : 'off'
   const thinkingLevel =
     nativeLevels || hasThinkingPicker
-      ? normalizeMistralNativeThinkingLevel(alias, requestedThinking ?? defaultThinking)
+      ? normalizeMistralNativeThinkingLevel(model, requestedThinking ?? defaultThinking)
       : 'off'
-  const rate = mistralModelRate(alias)
+  const rate = mistralModelRate(model)
   const useEuEndpoint = alias === MISTRAL_GLM_54_MODEL_ID
   const entry = {
-    name: alias,
+    name,
     provider: 'mistral',
     alias,
-    display_name: taskWraithModelLabel('mistral', alias) ?? alias,
+    display_name: taskWraithModelLabel('mistral', model) ?? alias,
     input_price: rate.inputUsdPerMillion,
     output_price: rate.outputUsdPerMillion,
     thinking: thinkingLevel,
     ...(nativeLevels ? { thinking_levels: nativeLevels } : {}),
     supports_images: MISTRAL_API_MODEL_IMAGE_INPUT[alias] === true,
+    ...(name === MISTRAL_DEEPSEEK_MODEL_ID
+      ? {
+          max_context_length: MISTRAL_DEEPSEEK_CONTEXT_WINDOW,
+          cached_input_price: MISTRAL_DEEPSEEK_RATE.cachedInputUsdPerMillion
+        }
+      : {}),
     ...(useEuEndpoint ? { max_context_length: 1_000_000 } : {})
   }
   return {

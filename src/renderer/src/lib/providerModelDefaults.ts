@@ -1,7 +1,12 @@
 import { isPreviewModelPlaceholder } from '../../../shared/previewModelCatalog'
 import { activeCodexModelRows } from '../../../shared/codexModelLifecycle'
 import { activePiModelRows } from '../../../shared/piModelLifecycle'
-import { MISTRAL_GLM_54_MODEL_ID } from '../../../shared/mistralModels'
+import {
+  MISTRAL_DEEPSEEK_API_ROW,
+  MISTRAL_DEEPSEEK_VIBE_ROW,
+  MISTRAL_GLM_54_MODEL_ID,
+  MISTRAL_LARGE_4_VIBE_ROW
+} from '../../../shared/mistralModels'
 import { MUSE_EMBER_MODEL_ID } from '../../../shared/museReasoning'
 import type { ProviderId } from '../../../main/store/types'
 import {
@@ -545,6 +550,9 @@ const MISTRAL_DEFAULT_MODEL_ROWS = [
     label: 'Mistral Large 4',
     description: '524K context - flagship, reasoning'
   },
+  MISTRAL_LARGE_4_VIBE_ROW,
+  MISTRAL_DEEPSEEK_API_ROW,
+  MISTRAL_DEEPSEEK_VIBE_ROW,
   {
     // API-key lane, unlike the `glm-5-3` subscription row above. Mirrors
     // main's MISTRAL_STATIC_MODELS; renamed `via Mistral` 2026-09-21 to match

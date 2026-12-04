@@ -1,18 +1,8 @@
 /**
  * The model tables in the user's own Mistral Vibe config.
  *
- * Vibe reads `~/.vibe/config.toml` and merges it into the model list it
- * advertises over ACP (`build_model_config` in vibe/acp/utils.py lists
- * `config.models`, which is the defaults + the user's file + the `VIBE_*`
- * environment layer). A `[[models]]` entry there is how a user puts a model
- * on their Vibe plan: Mistral enabled Mistral Large 4 for the Vibe quota for
- * accounts whose config carries it (2026-11-02), so the entry — not a
- * TaskWraith-side allow-list — is what decides whether the plan lane exists.
- *
- * TaskWraith only READS this file. It never writes it: a `set_config_option
- * thinking=` against a model Vibe does not know materialises a full
- * `[[models]]` entry in the user's real config, and the same is true of any
- * edit made here (see MistralApiModelEnv's header for the full reason).
+ * Vibe merges `~/.vibe/config.toml` into its own catalogue. TaskWraith reads
+ * the user-defined Large 4 context window for the desktop meter.
  *
  * The parse is a deliberately small TOML reader — only the `[[models]]`
  * array-of-tables and the scalar keys TaskWraith acts on. Anything else in
@@ -23,13 +13,7 @@ import { promises as fs } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 
-import {
-  MISTRAL_LARGE_4_CONTEXT_WINDOW,
-  MISTRAL_LARGE_4_MODEL_ID,
-  MISTRAL_LARGE_4_VIBE_ALIAS,
-  MISTRAL_LARGE_4_VIBE_ROW,
-  MISTRAL_REASONING_EFFORTS
-} from '../../shared/mistralModels'
+import { MISTRAL_LARGE_4_MODEL_ID, MISTRAL_LARGE_4_VIBE_MODEL_ID } from '../../shared/mistralModels'
 
 export interface MistralVibeConfigModel {
   /** The alias Vibe exposes the model under (`config.models[].alias`). */
@@ -46,12 +30,6 @@ export interface MistralVibeConfigModel {
   thinking?: string
   /** `supports_images` from the entry. */
   supportsImages?: boolean
-}
-
-export type MistralVibePlanRow = typeof MISTRAL_LARGE_4_VIBE_ROW & {
-  supportedReasoningEfforts: Array<(typeof MISTRAL_REASONING_EFFORTS)[number]>
-  ultraTaskSupported: true
-  contextWindow: number
 }
 
 const MODEL_TABLE_HEADER = /^\s*\[\[\s*models\s*\]\]\s*(?:#.*)?$/
@@ -182,25 +160,16 @@ export function mistralVibeConfigModelByAlias(
   return models.find((model) => model.alias.trim().toLowerCase() === wanted)
 }
 
-/**
- * The seat's rows with the Vibe-plan lane for Large 4 added directly after the
- * API-key row, when the user's own config carries the model. Without the entry
- * the rows come back untouched, so the row is never offered to an account that
- * could not run it.
- */
-export function withMistralVibePlanRow<T extends { id: string }>(
+/** Apply the Large 4 Vibe context override to the existing catalogue row. */
+export function withMistralVibeContextWindow<T extends { id: string }>(
   rows: readonly T[],
   vibeModels: readonly MistralVibeConfigModel[]
-): Array<T | MistralVibePlanRow> {
-  const configured = mistralVibeConfigModelByAlias(vibeModels, MISTRAL_LARGE_4_VIBE_ALIAS)
-  if (!configured) return [...rows]
-  const planRow: MistralVibePlanRow = {
-    ...MISTRAL_LARGE_4_VIBE_ROW,
-    supportedReasoningEfforts: [...MISTRAL_REASONING_EFFORTS],
-    ultraTaskSupported: true,
-    contextWindow: configured.contextWindow ?? MISTRAL_LARGE_4_CONTEXT_WINDOW
-  }
-  const apiRowIndex = rows.findIndex((row) => row.id === MISTRAL_LARGE_4_MODEL_ID)
-  const insertAt = apiRowIndex >= 0 ? apiRowIndex + 1 : rows.length
-  return [...rows.slice(0, insertAt), planRow, ...rows.slice(insertAt)]
+): Array<T | (T & { contextWindow: number })> {
+  const contextWindow = mistralVibeConfigModelByAlias(
+    vibeModels,
+    MISTRAL_LARGE_4_MODEL_ID
+  )?.contextWindow
+  return rows.map((row) =>
+    row.id === MISTRAL_LARGE_4_VIBE_MODEL_ID && contextWindow ? { ...row, contextWindow } : row
+  )
 }

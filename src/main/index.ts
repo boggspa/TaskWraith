@@ -1819,7 +1819,7 @@ import {
 import {
   mistralVibeHome,
   readMistralVibeConfigModels,
-  withMistralVibePlanRow
+  withMistralVibeContextWindow
 } from '../host-shared/mistral/MistralVibeConfigModels'
 import { resolveMistralCredentialLaunch } from './mistral/MistralCredentialLane'
 import { createMistralTurnAbortController, runMistralAcpTurn } from './mistral/MistralAcpClient'
@@ -25897,7 +25897,7 @@ async function runMistralAcpProvider(event: Electron.IpcMainInvokeEvent, payload
     return
   }
 
-  // The picker already divides this catalogue into two unkeyed Vibe-plan rows
+  // The picker already divides this catalogue into unkeyed Vibe-plan rows
   // and key-marked API rows. Resolve the child environment from that same
   // model predicate BEFORE registering the run, so credential presence can
   // never silently move a plan model onto BYOK and a keyless API model fails
@@ -25928,7 +25928,7 @@ async function runMistralAcpProvider(event: Electron.IpcMainInvokeEvent, payload
       sender: event.sender,
       provider: 'mistral',
       route,
-      message: `The selected Mistral model (${model}) uses the API-key lane, but no authorized Mistral API key is available. Add one in Settings → Providers → Mistral, or choose Mistral Medium 3.5 / GLM-5.2 (Mistral Hosted) to use your Vibe subscription.`,
+      message: `The selected Mistral model (${model}) uses the API-key lane, but no authorized Mistral API key is available. Add one in Settings → Providers → Mistral, or choose a Vibe plan model to use your subscription.`,
       setupRequired: true,
       fallback: false
     })
@@ -26257,9 +26257,7 @@ async function runMistralAcpProvider(event: Electron.IpcMainInvokeEvent, payload
     // Without this the run silently uses whatever `active_model` sits in the
     // user's global ~/.vibe/config.toml — a different model, a different price,
     // and a meter that is then measuring the wrong thing.
-    // The ALIAS Vibe knows the model by, not TaskWraith's row id: the
-    // Vibe-plan row for Large 4 carries its own id because the alias is
-    // already the API model's id.
+    // Vibe-plan rows use the upstream alias for ACP model selection.
     { configId: 'model', value: mistralVibeModelAlias(model) },
     // Omitted entirely when TaskWraith's effort vocabulary has no Vibe
     // equivalent: `set_config_option` rejects an unknown value and leaves the
@@ -26284,7 +26282,7 @@ async function runMistralAcpProvider(event: Electron.IpcMainInvokeEvent, payload
           severity: 'warning',
           title: 'Mistral API model selected',
           message:
-            'This key-marked model runs on your Mistral API key and is billed per token. Mistral Medium 3.5 and GLM-5.2 (Mistral Hosted) use your Vibe subscription instead.'
+            'This key-marked model runs on your Mistral API key and is billed per token. Choose a Vibe plan model to use your subscription.'
         },
         state
       )
@@ -61941,7 +61939,7 @@ if (isGeminiMcpBridgeProcess) {
         return discovered ? publishLiveModels(discovered) : staticFallback
       }
       if (provider === 'mistral') {
-        return withMistralVibePlanRow(
+        return withMistralVibeContextWindow(
           staticFallback,
           await readMistralVibeConfigModels(mistralVibeHome(process.env))
         )

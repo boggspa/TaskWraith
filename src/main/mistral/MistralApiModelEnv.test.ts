@@ -57,6 +57,19 @@ describe('mistralApiModelVibeConfig', () => {
     expect(vibeModels('mistral-small-2603', undefined).entries[0]?.thinking).toBe('high')
   })
 
+  it('pins DeepSeek on Mistral with its context, image input, and native thinking levels', () => {
+    const { config, entries } = vibeModels('deepseek-v4-1-flash-1017', 'medium')
+    expect(config.thinkingLevel).toBe('high')
+    expect(entries[0]).toMatchObject({
+      name: 'deepseek-v4-1-flash-1017',
+      provider: 'mistral',
+      thinking_levels: ['off', 'low', 'high', 'max'],
+      supports_images: true,
+      max_context_length: 1_048_576,
+      cached_input_price: 0.007
+    })
+  })
+
   it('pins GLM-5.4 to the published EU API deployment with image input', () => {
     const { config, entries } = vibeModels('zai-glm-5-4', null)
     expect(config.env[VIBE_ACTIVE_MODEL_ENV]).toBe('zai-glm-5-4')
@@ -89,6 +102,8 @@ describe('mistralApiModelVibeConfig', () => {
     'mistral-vibe-cli-latest',
     'glm-5-2',
     'glm-5-3',
+    'mistral-large-4-hosted',
+    'deepseek-v4-1-flash-1017-hosted',
     'mistral/mistral-large-2512',
     'devstral-2512',
     'not-a-mistral-model',

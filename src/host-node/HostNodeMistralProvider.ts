@@ -24,13 +24,8 @@ import {
 import {
   hostProviderAuthFlows,
   hostProviderCatalogEntry,
-  hostProviderMistralOffers,
   hostProviderOffers
 } from '../host-shared/HostProviderCatalog'
-import {
-  mistralVibeHome,
-  readMistralVibeConfigModels
-} from '../host-shared/mistral/MistralVibeConfigModels'
 import type {
   HostProviderAuthFlowProjection,
   HostProviderAuthStatusProjection,
@@ -103,14 +98,6 @@ export interface HostNodeMistralProviderOptions {
   readonly isConfigured?: () => boolean | Promise<boolean>
   /** Dependency-injected launch environment; production inherits process.env. */
   readonly environment?: NodeJS.ProcessEnv
-  /** Vibe home read for the user's own model tables. Defaults to ~/.vibe. */
-  readonly vibeHome?: string
-  /**
-   * Override Vibe-config discovery. `null` keeps the static Host fallback —
-   * the Vibe-plan lane for Large 4 is then not offered, exactly as it is for a
-   * user whose config does not carry the model.
-   */
-  readonly discoverVibeModels?: () => Promise<readonly string[] | null>
 }
 
 function mistralReadOnlySeat(posture: HostProviderRunThread['posture']): boolean {
@@ -124,7 +111,7 @@ function mistralReadOnlySeat(posture: HostProviderRunThread['posture']): boolean
 
 function mistralSessionConfigSelections(
   thread: HostProviderRunThread,
-  // From resolveMistralCredentialLaunch: an API-key model's level is the one
+  // From resolveMistralCredentialLaunch: a pinned model's level is the one
   // its VIBE_MODELS-pinned session opens at, so asking for it writes nothing.
   thinking: MistralThinkingLevel | null
 ): HostAcpSessionConfigSelection[] {
@@ -136,8 +123,7 @@ function mistralSessionConfigSelections(
       values: [mode, ...mistralSessionModeFallbacksForSeat(readOnly)]
     },
     ...hostAcpModelAndEffortSelections({
-      // The alias Vibe knows the model by — the Vibe-plan row for Large 4
-      // carries its own TaskWraith id because the alias is the API model's id.
+      // Vibe-plan rows use the upstream alias for ACP model selection.
       modelValue: mistralVibeModelAlias(normalizeMistralModel(thread.modelId)),
       ...(thinking ? { reasoningId: thinking } : {})
     })
@@ -264,27 +250,8 @@ class HostNodeMistralProviderInstance implements HostNodeProviderInstance {
     private readonly options: HostNodeMistralProviderOptions
   ) {}
 
-  /**
-   * The seat's offers, with the Vibe-plan lane for Large 4 added when the
-   * user's own `~/.vibe/config.toml` carries the model. Read on every call, so
-   * a config edited after the host started is picked up.
-   */
   async getOffers(): Promise<HostProviderOffersProjection> {
-    let vibeModelIds: readonly string[] | null = null
-    try {
-      if (this.options.discoverVibeModels) {
-        vibeModelIds = await this.options.discoverVibeModels()
-      } else {
-        const environment = this.options.environment ?? process.env
-        const vibeHome = this.options.vibeHome ?? mistralVibeHome(environment)
-        vibeModelIds = (await readMistralVibeConfigModels(vibeHome)).map((model) => model.alias)
-      }
-    } catch {
-      // An unreadable config is the same answer as one that carries no
-      // plan models: offer no Vibe-plan row.
-      vibeModelIds = []
-    }
-    return hostProviderMistralOffers(true, vibeModelIds) ?? this.offers
+    return this.offers
   }
 
   private get resources(): HostNodeProviderResourcePort {
@@ -365,14 +332,10 @@ class HostNodeMistralProviderInstance implements HostNodeProviderInstance {
       throw new Error(PROVIDER_DISPLAY_NAME + ' prompt must be bounded and control-free.')
     }
     const thread = normalizeHostProviderRunThread(this.runPort.getThread(request.threadId))
-    // The live offers carry the Vibe-plan lane for Large 4 when the user's own
-    // Vibe config carries the model; a seat pinned to a row that is not offered
-    // is refused rather than silently run on another model.
-    const selectableOffers = await this.getOffers()
     if (
       !thread ||
       thread.providerId !== PROVIDER_ID ||
-      !providerModelIsSelectable(selectableOffers, thread)
+      !providerModelIsSelectable(this.offers, thread)
     ) {
       throw new Error(PROVIDER_DISPLAY_NAME + ' thread configuration is not selectable.')
     }
@@ -399,7 +362,7 @@ class HostNodeMistralProviderInstance implements HostNodeProviderInstance {
     })
     if (credentialLaunch.missingApiKey) {
       throw new Error(
-        `${PROVIDER_DISPLAY_NAME} model ${thread.modelId} requires MISTRAL_API_KEY; choose Mistral Medium 3.5 or GLM-5.2 (Mistral Hosted) to use Vibe instead.`
+        `${PROVIDER_DISPLAY_NAME} model ${thread.modelId} requires MISTRAL_API_KEY; choose a Vibe plan model to use your subscription.`
       )
     }
 

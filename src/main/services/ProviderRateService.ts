@@ -40,6 +40,11 @@ import { app } from 'electron'
 import { join } from 'node:path'
 import { promises as fs } from 'node:fs'
 
+import {
+  MISTRAL_DEEPSEEK_MODEL_ID,
+  MISTRAL_DEEPSEEK_RATE,
+  MISTRAL_DEEPSEEK_VIBE_MODEL_ID
+} from '../../shared/mistralModels'
 import type { ProviderId } from '../store/types'
 
 /** Snapshot date for the baked-in rate values. Bump alongside the
@@ -2235,9 +2240,6 @@ export const BAKED_IN_RATES: Record<ProviderId, ProviderRateTable> = {
           'Mistral Large 4 ("Le Chonk"), public preview from 2026-10-06. LAUNCH-DISCOUNT rate: api.mistral.ai/v1/models bills it as `mistral-large-4-0-launch-discount`, and the listing shows list prices of $1.36 input, $0.14 cached and $4.18 output. Move to the list rate when the discount ends.'
       },
       {
-        // The Vibe-plan lane for the same model (2026-11-02). The row is only
-        // offered when the user's own ~/.vibe/config.toml carries Large 4,
-        // because that is the switch Mistral enabled for the Vibe quota.
         modelId: 'mistral-large-4-hosted',
         inputUsdPerMillion: 0.68,
         outputUsdPerMillion: 2.09,
@@ -2247,6 +2249,16 @@ export const BAKED_IN_RATES: Record<ProviderId, ProviderRateTable> = {
         notes:
           "Mistral Large 4 on the Vibe plan lane — the same deployment as the API row above, billed against the user's Vibe quota rather than per token. PROJECTED API-equivalent (the plan row above), NOT actual billing: the Vibe plan sets its own allowance. Figures are the API row's launch-discount rates."
       },
+      ...[MISTRAL_DEEPSEEK_MODEL_ID, MISTRAL_DEEPSEEK_VIBE_MODEL_ID].map((modelId) => ({
+        modelId,
+        ...MISTRAL_DEEPSEEK_RATE,
+        sourceUrl: 'https://docs.mistral.ai/models/deepseek-v4-flash-1017',
+        lastVerified: '2026-12-04',
+        notes:
+          modelId === MISTRAL_DEEPSEEK_VIBE_MODEL_ID
+            ? 'Projected API-equivalent for the Vibe plan allowance.'
+            : 'Mistral-hosted DeepSeek V4.1 Flash 1017 on the Mistral API key.'
+      })),
       {
         modelId: 'mistral-large-2512',
         inputUsdPerMillion: 0.5,

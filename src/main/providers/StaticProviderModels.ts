@@ -37,8 +37,12 @@ import {
 } from '../mistral/MistralCliArgs'
 import {
   MISTRAL_DEFAULT_REASONING_EFFORT,
+  MISTRAL_DEEPSEEK_API_ROW,
+  MISTRAL_DEEPSEEK_THINKING_LEVELS,
+  MISTRAL_DEEPSEEK_VIBE_ROW,
   MISTRAL_GLM_54_MODEL_ID,
   MISTRAL_GLM_54_REASONING_EFFORTS,
+  MISTRAL_LARGE_4_VIBE_ROW,
   MISTRAL_REASONING_EFFORTS
 } from '../../shared/mistralModels'
 import { MUSE_EMBER_MODEL_ID } from '../../shared/museReasoning'
@@ -1411,6 +1415,18 @@ const MISTRAL_STATIC_MODELS = [
     defaultReasoningEffort: 'high',
     ultraTaskSupported: true
   },
+  {
+    ...MISTRAL_LARGE_4_VIBE_ROW,
+    supportedReasoningEfforts: [...MISTRAL_REASONING_EFFORTS],
+    ultraTaskSupported: true
+  },
+  ...[MISTRAL_DEEPSEEK_API_ROW, MISTRAL_DEEPSEEK_VIBE_ROW].map((row) => ({
+    ...row,
+    supportedReasoningEfforts: MISTRAL_DEEPSEEK_THINKING_LEVELS.map((reasoningEffort) => ({
+      reasoningEffort
+    })),
+    ultraTaskSupported: true as const
+  })),
   {
     // Added 2026-09-18 as the API-KEY ONLY GLM-5.3; renamed 2026-09-21 to
     // `via Mistral` when the Vibe-subscription `glm-5-3` row above landed, so

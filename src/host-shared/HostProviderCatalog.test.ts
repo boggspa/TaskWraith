@@ -7,7 +7,6 @@ import {
   hostProviderCatalogEntry,
   hostProviderCatalogIds,
   hostProviderKimiOffers,
-  hostProviderMistralOffers,
   hostProviderOffers,
   hostProviderStatus,
   projectDevinOffersForPlan,
@@ -477,27 +476,24 @@ describe('HostProviderCatalog', () => {
     expect(gated?.offerRevision).not.toBe(hostProviderOffers('kimi', true)?.offerRevision)
   })
 
-  it('adds the Vibe-plan row for Large 4 only when the user config carries the alias', () => {
-    const withRow = hostProviderMistralOffers(true, ['mistral-large-4'])!
-    const ids = withRow.models.map((model) => model.modelId)
-    expect(ids.indexOf('mistral-large-4-hosted')).toBe(ids.indexOf('mistral-large-4') + 1)
-    expect(withRow.models.some((model) => model.modelId === 'mistral-large-4-hosted')).toBe(true)
-    expect(
-      withRow.models
-        .find((model) => model.modelId === 'mistral-large-4-hosted')
-        ?.reasoning.map((entry) => entry.reasoningId)
-    ).toEqual(expect.arrayContaining(['off', 'low', 'medium', 'high', 'max']))
-
-    const withoutRow = hostProviderMistralOffers(true, ['mistral-medium-3.5'])
-    expect(withoutRow?.models.some((model) => model.modelId === 'mistral-large-4-hosted')).toBe(
-      false
+  it('offers both credential lanes for Large 4 and DeepSeek in the Host catalogue', () => {
+    const offers = hostProviderOffers('mistral', true)!
+    expect(offers.models.map((model) => model.modelId)).toEqual(
+      expect.arrayContaining([
+        'mistral-large-4',
+        'mistral-large-4-hosted',
+        'deepseek-v4-1-flash-1017',
+        'deepseek-v4-1-flash-1017-hosted'
+      ])
     )
-    expect(withoutRow?.offerRevision).toBe(hostProviderOffers('mistral', true)?.offerRevision)
-
-    const discoveryDown = hostProviderMistralOffers(true, null)
-    expect(discoveryDown?.models.some((model) => model.modelId === 'mistral-large-4-hosted')).toBe(
-      false
-    )
+    for (const model of offers.models.filter((row) => row.modelId.startsWith('deepseek-'))) {
+      expect(model.reasoning.map((entry) => entry.reasoningId)).toEqual([
+        'off',
+        'low',
+        'high',
+        'max'
+      ])
+    }
   })
 
   it('keeps Grok, Mistral, Codex, and Claude offers available', () => {

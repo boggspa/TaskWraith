@@ -1,3 +1,8 @@
+import {
+  MISTRAL_DEEPSEEK_API_ROW,
+  MISTRAL_DEEPSEEK_VIBE_ROW,
+  MISTRAL_LARGE_4_VIBE_ROW
+} from '../../../shared/mistralModels'
 import type { ProviderId } from '../../../main/store/types'
 import {
   antigravityDisplayName,
@@ -187,7 +192,9 @@ const KNOWN_MODEL_LABELS: Record<string, string> = {
   'mistral-medium-3.5': 'Mistral Medium 3.5',
   'mistral-vibe-cli-latest': 'Mistral Medium 3.5',
   'mistral-large-4': 'Mistral Large 4',
-  'mistral-large-4-hosted': 'Mistral Large 4 (Vibe Plan)',
+  [MISTRAL_LARGE_4_VIBE_ROW.id]: MISTRAL_LARGE_4_VIBE_ROW.label,
+  [MISTRAL_DEEPSEEK_API_ROW.id]: MISTRAL_DEEPSEEK_API_ROW.label,
+  [MISTRAL_DEEPSEEK_VIBE_ROW.id]: MISTRAL_DEEPSEEK_VIBE_ROW.label,
   'mistral-large-2512': 'Mistral Large 3',
   'zai-glm-5-2': 'GLM-5.2 (via Mistral)',
   'glm-5-2': 'GLM-5.2 (Mistral Hosted)',

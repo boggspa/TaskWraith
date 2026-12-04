@@ -1,6 +1,6 @@
 import { modelRequiresApiKey } from '../../shared/apiKeyModelIndicator'
 import { normalizeMistralNativeThinkingLevel } from '../../shared/mistralModels'
-import { mistralApiModelVibeConfig } from './MistralApiModelEnv'
+import { mistralApiModelVibeConfig, mistralPlanModelVibeConfig } from './MistralApiModelEnv'
 import {
   MISTRAL_CREDENTIAL_ENV_VARS,
   scrubMistralCredentialEnv,
@@ -30,8 +30,8 @@ export interface MistralCredentialLaunchResolution {
   introductionChildEnv: Record<string, string | undefined>
   /**
    * The thinking level to request for the working turn, normalized for the
-   * selected model. On the API-key lane it is the level the pinned session
-   * opens at, so the request never needs a config write.
+   * selected model. For pinned models this is the level the session opens at,
+   * so the request needs no config write.
    */
   thinkingLevel: MistralThinkingLevel | null
   credentialEnvPresent: boolean
@@ -42,14 +42,13 @@ export interface MistralCredentialLaunchResolution {
  * Resolve the credential lane from the model, never from credential presence.
  *
  * The picker uses `modelRequiresApiKey` to mark Mistral's API-only rows. Reusing
- * that predicate here makes the visible split executable: Vibe's two plan
+ * that predicate here makes the visible split executable: Vibe plan
  * models always have ambient/stored API credentials removed, while a key-marked
  * model can retain a credential only when it came from TaskWraith's encrypted
  * store or the user explicitly allowed an ambient BYOK key.
  *
- * A launchable key-marked model is also pinned into the session through
- * VIBE_MODELS / VIBE_ACTIVE_MODEL (see MistralApiModelEnv). Without that, Vibe
- * cannot select it and the turn runs Vibe's persisted model on the API key.
+ * API rows and the Large 4 and DeepSeek Vibe rows are pinned through
+ * VIBE_MODELS / VIBE_ACTIVE_MODEL so ACP can select them on a cold start.
  */
 export function resolveMistralCredentialLaunch(
   input: MistralCredentialLaunchInput
@@ -70,9 +69,6 @@ export function resolveMistralCredentialLaunch(
   let childEnv = scrubMistralCredentialEnv({ ...input.resolvedEnv })
   let introductionChildEnv = childEnv
   let thinkingLevel = input.thinkingLevel ?? null
-  if (lane === 'vibe-subscription' && thinkingLevel) {
-    thinkingLevel = normalizeMistralNativeThinkingLevel(input.model, thinkingLevel)
-  }
   if (lane === 'byok-api-key' && !missingApiKey) {
     if (storedApiKeyAvailable) {
       // A TaskWraith-stored key is exact authority for MISTRAL_API_KEY only. Do
@@ -82,13 +78,17 @@ export function resolveMistralCredentialLaunch(
       childEnv = { ...input.resolvedEnv }
     }
     introductionChildEnv = childEnv
-    const working = mistralApiModelVibeConfig(input.model, thinkingLevel)
-    const opening = mistralApiModelVibeConfig(input.model, 'off')
-    if (working && opening) {
-      introductionChildEnv = { ...childEnv, ...opening.env }
-      childEnv = { ...childEnv, ...working.env }
-      thinkingLevel = working.thinkingLevel
-    }
+  }
+  const pinModel =
+    lane === 'vibe-subscription' ? mistralPlanModelVibeConfig : mistralApiModelVibeConfig
+  const working = missingApiKey ? null : pinModel(input.model, thinkingLevel)
+  if (working) {
+    const opening = pinModel(input.model, 'off')
+    introductionChildEnv = { ...childEnv, ...opening?.env }
+    childEnv = { ...childEnv, ...working.env }
+    thinkingLevel = working.thinkingLevel
+  } else if (lane === 'vibe-subscription' && thinkingLevel) {
+    thinkingLevel = normalizeMistralNativeThinkingLevel(input.model, thinkingLevel)
   }
 
   return {

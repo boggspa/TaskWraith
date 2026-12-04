@@ -33,8 +33,12 @@ import {
 } from './composerChipFormat'
 import {
   isMistralThinkingCapableModel,
+  MISTRAL_DEEPSEEK_API_ROW,
+  MISTRAL_DEEPSEEK_THINKING_LEVELS,
+  MISTRAL_DEEPSEEK_VIBE_ROW,
   MISTRAL_GLM_54_MODEL_ID,
-  MISTRAL_GLM_54_REASONING_EFFORTS
+  MISTRAL_GLM_54_REASONING_EFFORTS,
+  MISTRAL_LARGE_4_VIBE_ROW
 } from '../../../shared/mistralModels'
 import {
   CLAUDE_DEFAULT_MODELS,
@@ -447,6 +451,9 @@ const MISTRAL_MODEL_ROWS: CombinedModelPickerModelOption[] = [
   { id: 'glm-5-2', label: 'GLM-5.2 (Mistral Hosted)' },
   { id: 'glm-5-3', label: 'GLM-5.3 (Mistral Hosted)' },
   { id: 'mistral-large-4', label: 'Mistral Large 4' },
+  MISTRAL_LARGE_4_VIBE_ROW,
+  MISTRAL_DEEPSEEK_API_ROW,
+  MISTRAL_DEEPSEEK_VIBE_ROW,
   { id: 'zai-glm-5-3', label: 'GLM-5.3 (via Mistral)' },
   { id: MISTRAL_GLM_54_MODEL_ID, label: 'GLM-5.4 (via Mistral)' },
   { id: 'mistral-large-2512', label: 'Mistral Large 3' },
@@ -784,6 +791,11 @@ export function getEnsembleReasoningOptions(
         : []
     }
     case 'mistral': {
+      if (modelId === MISTRAL_DEEPSEEK_API_ROW.id || modelId === MISTRAL_DEEPSEEK_VIBE_ROW.id) {
+        return MISTRAL_THINKING_REASONING.filter((option) =>
+          MISTRAL_DEEPSEEK_THINKING_LEVELS.some((effort) => effort === option.value)
+        )
+      }
       if (modelId === MISTRAL_GLM_54_MODEL_ID) {
         return MISTRAL_THINKING_REASONING.filter((option) =>
           MISTRAL_GLM_54_REASONING_EFFORTS.some((effort) => effort === option.value)

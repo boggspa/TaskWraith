@@ -8,7 +8,7 @@ import {
   mistralVibeHome,
   parseMistralVibeConfigModels,
   readMistralVibeConfigModels,
-  withMistralVibePlanRow
+  withMistralVibeContextWindow
 } from './MistralVibeConfigModels'
 
 const FULL_CONFIG = `
@@ -118,40 +118,17 @@ describe('mistralVibeHome', () => {
   })
 })
 
-describe('withMistralVibePlanRow', () => {
-  const rows = [
-    { id: 'mistral-medium-3.5' },
-    { id: 'mistral-large-4' },
-    { id: 'mistral-large-2512' }
-  ]
+describe('withMistralVibeContextWindow', () => {
+  const rows = [{ id: 'mistral-large-4' }, { id: 'mistral-large-4-hosted' }]
 
-  it('adds the plan row once, directly after the API-key row', () => {
-    const offered = withMistralVibePlanRow(rows, [{ alias: 'mistral-large-4' }])
-    expect(offered.map((row) => row.id)).toEqual([
-      'mistral-medium-3.5',
-      'mistral-large-4',
-      'mistral-large-4-hosted',
-      'mistral-large-2512'
-    ])
-    expect(offered[2]).toMatchObject({
-      label: 'Mistral Large 4 (Vibe Plan)',
-      defaultReasoningEffort: 'high',
-      ultraTaskSupported: true,
-      contextWindow: 524_288
-    })
+  it('applies the user context window only to the Vibe plan row', () => {
+    expect(
+      withMistralVibeContextWindow(rows, [{ alias: 'mistral-large-4', contextWindow: 524_288 }])
+    ).toEqual([{ id: 'mistral-large-4' }, { id: 'mistral-large-4-hosted', contextWindow: 524_288 }])
   })
 
-  it('takes the context window from the user entry when it declares one', () => {
-    const offered = withMistralVibePlanRow(rows, [
-      { alias: 'mistral-large-4', contextWindow: 1_048_576 }
-    ])
-    expect(offered.find((row) => row.id === 'mistral-large-4-hosted')).toMatchObject({
-      contextWindow: 1_048_576
-    })
-  })
-
-  it('leaves the rows alone when the config does not carry the model', () => {
-    expect(withMistralVibePlanRow(rows, [])).toEqual(rows)
-    expect(withMistralVibePlanRow(rows, [{ alias: 'glm-5-2' }])).toEqual(rows)
+  it('keeps both rows with their defaults when the user has no override', () => {
+    expect(withMistralVibeContextWindow(rows, [])).toEqual(rows)
+    expect(withMistralVibeContextWindow(rows, [{ alias: 'mistral-large-4' }])).toEqual(rows)
   })
 })

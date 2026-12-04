@@ -177,6 +177,9 @@ public enum ModelContextLengths {
                 (id: "glm-5-2",             label: "GLM-5.2 (Mistral Hosted)"),
                 (id: "glm-5-3",             label: "GLM-5.3 (Mistral Hosted)"),
                 (id: "mistral-large-4",     label: "Mistral Large 4"),
+                (id: "mistral-large-4-hosted", label: "Mistral Large 4 (Vibe Plan)"),
+                (id: "deepseek-v4-1-flash-1017", label: "DeepSeek V4.1 Flash 1017 (via Mistral)"),
+                (id: "deepseek-v4-1-flash-1017-hosted", label: "DeepSeek V4.1 Flash 1017 (Vibe Plan)"),
                 (id: "zai-glm-5-3",         label: "GLM-5.3 (via Mistral)"),
                 (id: "zai-glm-5-4",         label: "GLM-5.4 (via Mistral)"),
             ]

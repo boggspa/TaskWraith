@@ -160,9 +160,10 @@ public enum ContextWindows {
         // Mistral Large 4 (2026-10-06): the API's 524,288, not the card's 1M.
         // Mirrors shared/contextWindows.ts.
         "mistral-large-4": 524_288,
-        // The Vibe-plan lane for the same model. A fallback only — the live
-        // row carries the window the user's own Vibe config declares.
-        "mistral-large-4-hosted": 524_288,
+        // Vibe uses a 1M window unless the user's config declares an override.
+        "mistral-large-4-hosted": 1_048_576,
+        "deepseek-v4-1-flash-1017": 1_048_576,
+        "deepseek-v4-1-flash-1017-hosted": 1_048_576,
         "mistral-large-2512": 262_144,
         "zai-glm-5-2": 1_000_000,
         "glm-5-2": 1_000_000,

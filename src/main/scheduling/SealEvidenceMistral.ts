@@ -228,7 +228,7 @@ export async function buildMistralSealEvidence(
   // normalizeMistralModel is what stands between a stale/imported id (or a
   // Pi-style `mistral/<model>` wire id, which belongs to a different provider
   // seat entirely) and a mid-turn rejection, and mistralVibeModelAlias maps the
-  // Vibe-plan row for Large 4 onto the alias Vibe actually selects. Sealing
+  // Vibe-plan rows onto the aliases Vibe actually selects. Sealing
   // the raw request would bind a model the launch never used.
   const model = mistralVibeModelAlias(normalizeMistralModel(facts.model))
   const thinkingLevel = normalizeMistralThinkingLevel(facts.thinkingLevel)

@@ -1391,17 +1391,16 @@ describe('getStaticProviderModels (claude)', () => {
   })
 })
 
-describe('getStaticProviderModels (Large 4 on the Vibe plan)', () => {
-  it('keeps the plan row out of the static catalogue: only a user config offers it', () => {
+describe('getStaticProviderModels (Mistral credential lanes)', () => {
+  it.each([
+    'mistral-large-4',
+    'mistral-large-4-hosted',
+    'deepseek-v4-1-flash-1017',
+    'deepseek-v4-1-flash-1017-hosted'
+  ])('offers and preserves the saved id for %s', (id) => {
     const ids = getStaticProviderModels('mistral').map((model) => model.id)
-    expect(ids).toContain('mistral-large-4')
-    expect(ids).not.toContain('mistral-large-4-hosted')
-  })
-
-  it('keeps a saved plan seat on its own row', () => {
-    expect(normalizeCliProviderModel('mistral', 'mistral-large-4-hosted')).toBe(
-      'mistral-large-4-hosted'
-    )
+    expect(ids.filter((modelId) => modelId === id)).toEqual([id])
+    expect(normalizeCliProviderModel('mistral', id)).toBe(id)
   })
 })
 
