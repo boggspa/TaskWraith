@@ -203,38 +203,11 @@ struct ModelContextLengthsTests {
         #expect(codex.contains { $0.modelId == "gpt-5.5" })
     }
 
-    // MARK: - Cursor group
-
-    @Test("cursor composer-2.5: 200_000 / 200k (resolves via provider fallback)")
-    func cursorComposer25() {
+    @Test("retired Cursor models are absent from the live context catalogue")
+    func cursorModelsRetired() {
         let groups = ModelContextLengths.buildGroups()
-        let row = groups.first { $0.provider == "cursor" }?
-            .models.first { $0.modelId == "composer-2.5" }
-        #expect(row?.contextWindow == 200_000)
-        #expect(row?.formatted == "200k")
-    }
-
-    @Test("cursor grok-4.6: provider-scoped 256_000 / 256k")
-    func cursorGrok46() {
-        let groups = ModelContextLengths.buildGroups()
-        let row = groups.first { $0.provider == "cursor" }?
-            .models.first { $0.modelId == "grok-4.6" }
-        #expect(row != nil)
-        #expect(row?.label == "Cursor Grok 4.6")
-        #expect(row?.contextWindow == 256_000)
-        #expect(row?.formatted == "256k")
-    }
-
-    @Test("cursor drops the retired grok-4.5 row from the curated catalog")
-    func cursorGrok45Retired() {
-        // Cursor's own catalogue no longer carries the Grok 4.5 family and its
-        // CLI rejects those wire ids outright, so the curated list must not
-        // advertise one. ContextWindows keeps the 500_000 entry so historical
-        // runs still resolve a window (see ContextWindowsTests).
-        let groups = ModelContextLengths.buildGroups()
-        let row = groups.first { $0.provider == "cursor" }?
-            .models.first { $0.modelId == "grok-4.5" }
-        #expect(row == nil)
+        #expect(!groups.contains { $0.provider == "cursor" })
+        #expect(ContextWindows.resolve(provider: "cursor", model: "composer-2.5") == 200_000)
     }
 
     // MARK: - Kimi group
@@ -477,12 +450,12 @@ struct ModelContextLengthsTests {
 
     // MARK: - Provider order
 
-    @Test("buildGroups() default: order is gemini/codex/claude/kimi/grok/cursor/antigravity/pi/mistral, no ollama")
+    @Test("buildGroups() keeps the default provider order without Ollama")
     func defaultProviderOrder() {
         let groups = ModelContextLengths.buildGroups()
         let providers = groups.map(\.provider)
         #expect(providers == [
-            "gemini", "codex", "claude", "kimi", "grok", "cursor",
+            "gemini", "codex", "claude", "kimi", "grok",
             "antigravity", "pi", "mistral",
         ])
     }

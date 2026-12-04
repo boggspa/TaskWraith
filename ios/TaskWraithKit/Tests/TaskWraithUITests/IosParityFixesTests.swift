@@ -34,13 +34,10 @@ struct IosParityFixesTests {
     }
 
     @MainActor
-    @Test func grok46UsesProviderAwareLabelsAndCursorFastMode() {
+    @Test func grok46UsesFastLabelAndMode() {
         #expect(
             twModelVariantLabel(provider: "grok", model: "grok-4.6")
                 == "Grok 4.6 Fast")
-        #expect(
-            twModelVariantLabel(provider: "cursor", model: "grok-4.6")
-                == "Cursor Grok 4.6")
         #expect(twModelUsesFastToggle("grok-4.6"))
     }
 
