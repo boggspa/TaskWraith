@@ -694,7 +694,7 @@ describe('RegenerableHistoryByteStore', () => {
     const hold = fixture.store.beginHistoryMutation('operation-retirement-replacement')
     await fixture.store.purgeStrict(hold)
     const receiptContent = fs.readFileSync(fixture.journal)
-    const receiptIdentity = fs.lstatSync(fixture.journal)
+    const receiptIdentity = fs.lstatSync(fixture.journal, { bigint: true })
 
     expect(() => fixture.store.endHistoryMutation(hold)).toThrow(
       /changed before operation-bound retirement/
@@ -704,7 +704,7 @@ describe('RegenerableHistoryByteStore', () => {
     expect(fs.existsSync(displacedJournal)).toBe(true)
     expect(fs.readFileSync(fixture.journal)).toEqual(receiptContent)
     expect(fs.readFileSync(displacedJournal)).toEqual(receiptContent)
-    expect(fs.lstatSync(fixture.journal).ino).not.toBe(receiptIdentity.ino)
+    expect(fs.lstatSync(fixture.journal, { bigint: true }).ino).not.toBe(receiptIdentity.ino)
     expect(() => fixture.store.begin('media')).toThrow(/admission is closed/)
   })
 
