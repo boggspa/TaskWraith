@@ -968,8 +968,8 @@ describe('HostNodeClaudeProvider factory', () => {
   })
 
   it('refuses offers belonging to another provider', () => {
-    const cursorOffers = hostProviderOffers('cursor', true)!
-    expect(() => createHostNodeClaudeProviderFactory({ offers: cursorOffers })).toThrow()
+    const grokOffers = hostProviderOffers('grok', true)!
+    expect(() => createHostNodeClaudeProviderFactory({ offers: grokOffers })).toThrow()
   })
 
   it('passes an injected launcher through so detached Hosts stay flow-silent by default', async () => {

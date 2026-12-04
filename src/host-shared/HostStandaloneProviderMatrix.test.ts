@@ -76,14 +76,8 @@ describe('HostStandaloneProviderMatrix', () => {
     expect(ollama?.detail).toMatch(/OLLAMA_API_KEY/)
   })
 
-  it('keeps Cursor setup-only rather than runnable', () => {
-    const cursor = hostStandaloneProviderMatrix().find((row) => row.providerId === 'cursor')
-    expect(cursor).toMatchObject({
-      kind: 'live',
-      standaloneHost: 'composed',
-      run: 'setup-only',
-      catalogManualFlow: true
-    })
-    expect(cursor?.detail).toMatch(/hard-stopped/)
+  it('omits retired Cursor from the standalone provider matrix and composition', () => {
+    expect(hostStandaloneProviderMatrix().some((row) => row.providerId === 'cursor')).toBe(false)
+    expect(hostStandaloneComposedProviderIds()).not.toContain('cursor')
   })
 })

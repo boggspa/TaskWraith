@@ -3,7 +3,6 @@ import { activeCodexModelRows } from '../../../shared/codexModelLifecycle'
 import { activePiModelRows } from '../../../shared/piModelLifecycle'
 import type { ProviderId } from '../../../main/store/types'
 import {
-  CURSOR_GROK_46_BASE_MODEL_ID,
   GROK_45_DEFAULT_REASONING_EFFORT,
   GROK_45_MODEL_ID,
   GROK_45_REASONING_EFFORTS,
@@ -680,24 +679,9 @@ const DEVIN_DEFAULT_MODEL_ROWS = DEVIN_MODEL_CATALOG.map((family) => {
   }
 }) satisfies CodexModelOption[]
 const DEVIN_DEFAULT_MODELS = withCuratedUltraTaskSupport(DEVIN_DEFAULT_MODEL_ROWS)
-// Cursor model catalog — backs live Path-B Cursor selection and decodes
-// stored historical selections.
+// Retain the old default ID for saved selections; Cursor offers no models.
 const CURSOR_DEFAULT_MODEL = 'composer-2.5-fast'
-const CURSOR_DEFAULT_MODEL_ROWS = [
-  { id: CURSOR_DEFAULT_MODEL, label: 'Composer 2.5 Fast', isDefault: true },
-  { id: 'composer-2.5', label: 'Composer 2.5' },
-  {
-    id: CURSOR_GROK_46_BASE_MODEL_ID,
-    label: 'Cursor Grok 4.6',
-    description: 'First-party Cursor model pool - 256K context',
-    supportedReasoningEfforts: [...GROK_46_REASONING_EFFORTS],
-    defaultReasoningEffort: GROK_46_DEFAULT_REASONING_EFFORT,
-    additionalSpeedTiers: ['fast']
-  }
-  // Cursor Grok 4.5 is RETIRED — Cursor's catalogue no longer carries the
-  // family and rejects its wire ids outright.
-] satisfies CodexModelOption[]
-const CURSOR_DEFAULT_MODELS = withCuratedUltraTaskSupport(CURSOR_DEFAULT_MODEL_ROWS)
+const CURSOR_DEFAULT_MODELS: CodexModelOption[] = []
 const OLLAMA_DEFAULT_MODEL_ROWS = [
   {
     id: 'qwen3:4b-instruct',

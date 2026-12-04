@@ -39,7 +39,6 @@ import {
 } from '../host-shared/ollama/OllamaCliSignInProfile'
 import { createHostNodeProviderResourcePort } from './HostNodeProviderResources'
 import { createHostNodePiProviderFactory } from './HostNodePiProvider'
-import { createHostNodeCursorProviderFactory } from './HostNodeCursorProvider'
 import { createHostNodeAntigravityProviderFactory } from './HostNodeAntigravityProvider'
 import { captureHostStandaloneAgyModels } from './HostNodeAgyPtyCapture'
 import { HostNodeProductionServer } from './HostNodeProductionServer'
@@ -271,9 +270,6 @@ export function createHostNodeProductionServer(
                 profileBaseUrl: createProfileOllamaBaseUrlReader(profilePath)
               }),
               createHostNodePiProviderFactory(),
-              createHostNodeCursorProviderFactory({
-                ...(launcher ? { terminalLauncher: launcher } : {})
-              }),
               createHostNodeAntigravityProviderFactory({
                 profilePath,
                 offers: hostStandaloneAntigravityOffers([]),

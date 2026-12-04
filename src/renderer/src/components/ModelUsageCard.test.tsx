@@ -1072,8 +1072,7 @@ describe('ModelUsageCard', () => {
     expect(html).toContain('Claude Fable: 100%')
     expect(html).toContain('Kimi 5H: 69%')
     expect(html).toContain('Kimi Weekly: 70%')
-    expect(html).toContain('Cursor Included in Pro: 13%')
-    expect(html).toContain('Cursor Auto + Composer: 0%')
+    expect(html).not.toContain('>Cursor</th>')
     expect(html).toContain('Grok Weekly limit: 5%')
     expect(html).not.toContain('Cursor API: 100%')
     expect(html).toContain('provider-claude is-danger')
@@ -1128,7 +1127,7 @@ describe('ModelUsageCard', () => {
       quotaEntry({ provider: 'codex', windows: [] }),
       quotaEntry({ provider: 'claude', windows: [] }),
       quotaEntry({ provider: 'kimi', windows: [] }),
-      quotaEntry({ provider: 'cursor', windows: [] }),
+      quotaEntry({ provider: 'muse', windows: [] }),
       // AGY is the one lane admitted on data-or-reason rather than on mere
       // presence, so `quotaConfigured` is load-bearing here: without it this
       // entry contributes NO column, the grid renders 8 and the legend the
@@ -1170,7 +1169,7 @@ describe('ModelUsageCard', () => {
     expect(html).toContain('Codex')
     expect(html).toContain('Claude')
     expect(html).toContain('Kimi')
-    expect(html).toContain('Cursor')
+    expect(html).toContain('Muse')
     expect(html).toContain('Grok')
     // The compact strip labels this lane 'AGY', not 'AntiGravity' — the column
     // header is width-constrained (COMPACT_USAGE_PROVIDER_LABELS).

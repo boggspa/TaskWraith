@@ -81,7 +81,6 @@ function createDeps() {
       fetchCodexUsageSnapshot: vi.fn(async (): Promise<any> => null),
       fetchClaudeUsageSnapshot: vi.fn(async (): Promise<any> => null),
       fetchKimiUsageSnapshot: vi.fn(async (): Promise<any> => null),
-      fetchCursorUsageSnapshot: vi.fn(async (): Promise<any> => null),
       fetchAntigravityUsageSnapshot: vi.fn(async (): Promise<any> => null),
       fetchQuotaSnapshotHook: vi.fn(async (): Promise<any[]> => []),
       getProviderCapabilityContract: vi.fn(async () => null as any),
@@ -548,7 +547,6 @@ describe('registerUsageRatesHandlers', () => {
     })
     deps.fetchClaudeUsageSnapshot.mockResolvedValue({ windows: [] })
     deps.fetchKimiUsageSnapshot.mockResolvedValue({ windows: [] })
-    deps.fetchCursorUsageSnapshot.mockResolvedValue({ windows: [] })
 
     callbacks.triggerUsageModel()
     await flushAsyncTasks()
@@ -636,7 +634,6 @@ describe('registerUsageRatesHandlers', () => {
     deps.fetchCodexUsageSnapshot.mockResolvedValue({ windows: [] })
     deps.fetchClaudeUsageSnapshot.mockResolvedValue({ windows: [] })
     deps.fetchKimiUsageSnapshot.mockResolvedValue({ windows: [] })
-    deps.fetchCursorUsageSnapshot.mockResolvedValue({ windows: [] })
     const window = {
       id: 'w',
       label: 'Session',
@@ -685,7 +682,6 @@ describe('registerUsageRatesHandlers', () => {
     })
     deps.fetchClaudeUsageSnapshot.mockResolvedValue({ windows: [] })
     deps.fetchKimiUsageSnapshot.mockResolvedValue({ windows: [] })
-    deps.fetchCursorUsageSnapshot.mockResolvedValue({ windows: [] })
     deps.getSettings.mockReturnValue({
       currency: 'USD',
       antigravityGeminiApiMonthlySpendCapUsd: 10
@@ -752,7 +748,6 @@ describe('registerUsageRatesHandlers', () => {
     deps.fetchCodexUsageSnapshot.mockResolvedValue({ windows: [] })
     deps.fetchClaudeUsageSnapshot.mockResolvedValue({ windows: [] })
     deps.fetchKimiUsageSnapshot.mockResolvedValue({ windows: [] })
-    deps.fetchCursorUsageSnapshot.mockResolvedValue({ windows: [] })
     deps.getSettings.mockReturnValue({
       currency: 'USD',
       antigravityGeminiApiMonthlySpendCapUsd: 10

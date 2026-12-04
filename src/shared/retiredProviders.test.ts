@@ -12,8 +12,8 @@ import {
 } from './retiredProviders'
 
 describe('retiredProviders', () => {
-  it('retires gemini and nothing else (yet)', () => {
-    expect([...RETIRED_PROVIDER_IDS]).toEqual(['gemini'])
+  it('retains Gemini and Cursor as retired identities', () => {
+    expect([...RETIRED_PROVIDER_IDS]).toEqual(['gemini', 'cursor'])
   })
 
   it('uses claude as the structural default', () => {
@@ -24,6 +24,7 @@ describe('retiredProviders', () => {
 
   it('isRetiredProvider only flags retired ids', () => {
     expect(isRetiredProvider('gemini')).toBe(true)
+    expect(isRetiredProvider('cursor')).toBe(true)
     expect(isRetiredProvider('claude')).toBe(false)
     expect(isRetiredProvider('codex')).toBe(false)
     expect(isRetiredProvider(null)).toBe(false)
@@ -35,15 +36,14 @@ describe('retiredProviders', () => {
     expect(coerceLiveProvider('codex')).toBe('codex')
     expect(coerceLiveProvider('claude')).toBe('claude')
     expect(coerceLiveProvider('kimi')).toBe('kimi')
-    expect(coerceLiveProvider('cursor')).toBe('cursor')
+    expect(coerceLiveProvider('grok')).toBe('grok')
   })
 
-  it('keeps one canonical live-selection set including Cursor', () => {
+  it('keeps one canonical live-selection set', () => {
     expect(LIVE_SELECTABLE_PROVIDER_IDS).toEqual([
       'codex',
       'claude',
       'kimi',
-      'cursor',
       'grok',
       'ollama',
       'pi',
@@ -56,13 +56,13 @@ describe('retiredProviders', () => {
     expect(isLiveSelectableProvider('mistral')).toBe(true)
     expect(isLiveSelectableProvider('muse')).toBe(true)
     expect(isLiveSelectableProvider('codex')).toBe(true)
-    expect(isLiveSelectableProvider('cursor')).toBe(true)
+    expect(isLiveSelectableProvider('cursor')).toBe(false)
     expect(isLiveSelectableProvider('gemini')).toBe(false)
   })
 
   it('coerceLiveProvider migrates retired/empty/missing to the default', () => {
     expect(coerceLiveProvider('gemini')).toBe(DEFAULT_PROVIDER)
-    expect(coerceLiveProvider('cursor')).toBe('cursor')
+    expect(coerceLiveProvider('cursor')).toBe(DEFAULT_PROVIDER)
     expect(coerceLiveProvider(null)).toBe(DEFAULT_PROVIDER)
     expect(coerceLiveProvider(undefined)).toBe(DEFAULT_PROVIDER)
     expect(coerceLiveProvider('')).toBe(DEFAULT_PROVIDER)
@@ -123,6 +123,7 @@ describe('isEnsembleSeatProvider', () => {
 
   it('still rejects retired and unknown providers', () => {
     expect(isEnsembleSeatProvider('gemini')).toBe(false)
+    expect(isEnsembleSeatProvider('cursor')).toBe(false)
     expect(isEnsembleSeatProvider('made-up')).toBe(false)
     expect(isEnsembleSeatProvider(null)).toBe(false)
     expect(isEnsembleSeatProvider(undefined)).toBe(false)

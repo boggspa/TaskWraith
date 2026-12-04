@@ -8,6 +8,7 @@ import os from 'os'
 import { GATEWAY_MCP_ADVERTISE_TOOLS } from '../mcp/McpToolProfiles'
 import { buildProviderCapabilityContract } from '../ProviderCapabilities'
 import { providerLabel } from '../ProviderAdapters'
+import { CURSOR_RETIRED_MESSAGE } from '../../shared/retiredProviders'
 import { AppStore } from '../store'
 import { scrubCliEnv } from '../CliEnvSecurity'
 import { MISTRAL_BINARY_NAME, scrubMistralCredentialEnv } from '../mistral/MistralCliArgs'
@@ -840,8 +841,7 @@ export function getCliProviderMcpStatus(
       serverName: null,
       tools: [],
       sections: [],
-      message:
-        'Cursor exposes no safe static MCP status probe. Path-B runs keep provider-managed native tools inside the OS sandbox; when setup succeeds, TaskWraith also attaches its governed broker. This status cannot report a particular run’s attachment.'
+      message: CURSOR_RETIRED_MESSAGE
     }
   }
   const settings = runtimeSettingsFromDeps(deps)
@@ -874,9 +874,13 @@ export async function getAgentStatusSnapshotDirect(
   deps?: CliProviderRuntimeDependencies
 ): Promise<unknown> {
   if (provider === 'cursor') {
-    // Cursor is a normal CLI provider now: generic status (binary resolution +
-    // version + availability), contained at spawn by the --sandbox argv.
-    return getCliProviderStatus(provider, deps)
+    return {
+      provider,
+      label: 'Cursor',
+      available: false,
+      setupRequired: false,
+      error: CURSOR_RETIRED_MESSAGE
+    }
   }
   if (provider === 'codex') {
     if (!deps?.getCodexStatusSnapshot) {

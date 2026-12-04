@@ -53,11 +53,10 @@ import {
  * new provider is listed and therefore asserted on. A plain array would go
  * stale silently, which is the exact sin this file exists to prevent.
  */
-const STATIC_CATALOGUE_ROSTER: Record<StaticCatalogueProviderId, true> = {
+const STATIC_CATALOGUE_ROSTER: Record<Exclude<StaticCatalogueProviderId, 'cursor'>, true> = {
   gemini: true,
   kimi: true,
   grok: true,
-  cursor: true,
   mistral: true,
   muse: true,
   devin: true
@@ -106,7 +105,12 @@ describe('main/renderer model-catalogue agreement', () => {
     expect([...rendererIds].sort()).toEqual([...mainIds].sort())
   })
 
-  it('agrees on the catalogue for EVERY static provider, not just Mistral', () => {
+  it('offers no models for retired Cursor on either side', () => {
+    expect(getStaticProviderModels('cursor')).toEqual([])
+    expect(getStaticProviderModelOptions('cursor')).toEqual([])
+  })
+
+  it('agrees on the catalogue for static providers with model rows', () => {
     // Generalized from the Mistral-only case above, which was written after the
     // fact and so could only ever catch the provider that had already shipped
     // broken. This is the version that catches the NEXT one.

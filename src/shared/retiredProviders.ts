@@ -9,7 +9,7 @@
  * ensemble seeds, dispatch, and the live usage meter.
  *
  * Gemini was retired on 2026-06-18 when Google ended the Gemini-CLI consumer
- * OAuth path; chat history and metadata persist, but no new Gemini runs.
+ * OAuth path. Cursor was retired on 2026-12-04 by user decision.
  *
  * Both the main process and the renderer import this module, so it MUST stay
  * free of node builtins (a node import reachable from the renderer blanks the
@@ -17,23 +17,23 @@
  */
 
 /** Providers kept only for historical decode/render — never offered or run. */
-export const RETIRED_PROVIDER_IDS: ReadonlySet<string> = new Set<string>(['gemini'])
+export const RETIRED_PROVIDER_IDS: ReadonlySet<string> = new Set<string>(['gemini', 'cursor'])
+
+export const CURSOR_RETIRED_MESSAGE =
+  'Cursor is retired in TaskWraith. Your Cursor chat history remains available.'
 
 /**
  * Canonical STATIC offer/run set. Known ids omitted here may still be offered
  * through an independently authorized conditional path (currently
  * AntiGravity), or may be retained only for historical decode/rendering
- * (currently Gemini). Never infer either state from absence here alone.
+ * (Gemini and Cursor). Never infer either state from absence here alone.
  *
  * Membership is product intent, independent of run-management maturity.
- * Cursor's Path-B containment is additive assurance and does not decide
- * whether Cursor is offered.
  */
 export const LIVE_SELECTABLE_PROVIDER_IDS = [
   'codex',
   'claude',
   'kimi',
-  'cursor',
   'grok',
   'ollama',
   'pi',

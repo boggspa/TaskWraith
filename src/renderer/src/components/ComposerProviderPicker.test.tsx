@@ -95,7 +95,7 @@ describe('resolveProviderRows (additive visibility + option order)', () => {
       'Gemini is retired for new runs; historical chats remain available. Choose a currently offered provider to continue.'
     )
     expect(providerRunUnavailableReason('claude')).toBeNull()
-    expect(providerRunUnavailableReason('cursor')).toBeNull()
+    expect(providerRunUnavailableReason('cursor')).toMatch(/Cursor is retired.*chat history/)
     expect(providerRunUnavailableReason('antigravity')).toBeNull()
   })
 
@@ -113,7 +113,7 @@ describe('resolveProviderRows (additive visibility + option order)', () => {
 
   it('keeps both Cursor and Grok visible when only one legacy readiness flag is true', () => {
     const ids = resolveProviderRows(false, true).map((r) => r.id)
-    expect(ids).toContain('cursor')
+    expect(ids).not.toContain('cursor')
     expect(ids).toContain('grok')
   })
 
@@ -165,7 +165,6 @@ describe('resolveProviderRows (additive visibility + option order)', () => {
       'codex',
       'claude',
       'kimi',
-      'cursor',
       'grok',
       'antigravity',
       'ollama',
@@ -220,7 +219,7 @@ describe('ComposerProviderPickerRows (popover body)', () => {
     expect(html).toContain('data-provider-value="claude"')
     expect(html).toContain('data-provider-value="kimi"')
     expect(html).toContain('data-provider-value="grok"')
-    expect(html).toContain('data-provider-value="cursor"')
+    expect(html).not.toContain('data-provider-value="cursor"')
     expect(html).toContain('data-provider-value="ollama"')
     expect(html).toContain('data-provider-value="pi"')
     expect(html).toContain('data-provider-value="mistral"')

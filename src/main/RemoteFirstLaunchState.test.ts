@@ -59,7 +59,7 @@ const workspace = {
 }
 
 describe('buildRemoteFirstLaunchState', () => {
-  it('projects provider readiness without retired Gemini cards', () => {
+  it('projects readiness without retired providers even when Cursor status is supplied', () => {
     const state = buildRemoteFirstLaunchState({
       generatedAt: '2026-06-21T18:02:00.000Z',
       workspace,
@@ -111,7 +111,6 @@ describe('buildRemoteFirstLaunchState', () => {
       'codex',
       'claude',
       'kimi',
-      'cursor',
       'grok',
       'ollama',
       'pi',
@@ -122,16 +121,8 @@ describe('buildRemoteFirstLaunchState', () => {
     expect(state.providerCards.find((card) => card.id === 'codex')?.statusKind).toBe('outOfUsage')
     expect(state.providerCards.find((card) => card.id === 'claude')?.statusKind).toBe('needsSignIn')
     expect(state.providerCards.find((card) => card.id === 'kimi')?.statusKind).toBe('cliMissing')
-    expect(state.providerCards.find((card) => card.id === 'cursor')).toMatchObject({
-      statusKind: 'notObservable',
-      statusText: 'Not observable'
-    })
-    expect(
-      state.providerCards
-        .find((card) => card.id === 'cursor')
-        ?.setupCommands.some((entry) => entry.id === 'cursor')
-    ).toBe(true)
-    expect(state.setupCommands.some((entry) => entry.id === 'cursor')).toBe(true)
+    expect(state.providerCards.some((card) => card.id === 'cursor')).toBe(false)
+    expect(state.setupCommands.some((entry) => entry.id === 'cursor')).toBe(false)
     expect(state.providerCards.find((card) => card.id === 'ollama')?.statusKind).toBe('localReady')
     expect(state.ollamaModelCommands).toEqual(
       expect.arrayContaining([

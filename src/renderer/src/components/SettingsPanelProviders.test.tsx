@@ -465,7 +465,7 @@ describe('SettingsPanel provider cards', () => {
     expect(pane(fallback)).toContain('data-provider="codex"')
   })
 
-  it('renders Cursor and Grok as CLI-login providers without raw env flags', () => {
+  it('keeps Grok sign-in and falls back from a stale Cursor settings tab', () => {
     const props = makeSettingsProps({
       onProviderLogin: () => {},
       onProviderLogout: () => {},
@@ -478,21 +478,10 @@ describe('SettingsPanel provider cards', () => {
       <SettingsPanel {...props} defaultProviderRailSelection="grok" />
     )
 
-    // Rail: both CLI-owned auth surfaces read as ready (green dot), with the
-    // label · status tooltip, regardless of which pane is open.
-    for (const html of [cursorHtml, grokHtml]) {
-      expect(railTab(html, 'cursor')).toContain('settings-provider-auth-status-dot-signed-in')
-      expect(railTab(html, 'cursor')).toContain('title="Cursor · Available · CLI sign-in"')
-      expect(railTab(html, 'grok')).toContain('settings-provider-auth-status-dot-signed-in')
-      expect(railTab(html, 'grok')).toContain('title="Grok · Available · CLI sign-in"')
-    }
-
-    expect(pane(cursorHtml)).toContain('settings-provider-auth-card-partial provider-cursor')
-    expect(pane(cursorHtml)).toContain('cursor-agent login')
-    expect(pane(cursorHtml)).toContain('Open Terminal to sign in')
-    expect(pane(cursorHtml)).toContain(
-      'settings-provider-auth-status-dot settings-provider-auth-status-dot-signed-in'
-    )
+    expect(railTab(cursorHtml, 'cursor')).toBe('')
+    expect(pane(cursorHtml)).toContain('data-provider="codex"')
+    expect(railTab(grokHtml, 'grok')).toContain('settings-provider-auth-status-dot-signed-in')
+    expect(railTab(grokHtml, 'grok')).toContain('title="Grok · Available · CLI sign-in"')
     expect(pane(grokHtml)).toContain('settings-provider-auth-card-partial provider-grok')
     expect(pane(grokHtml)).toContain('Available · CLI sign-in')
     expect(pane(grokHtml)).toContain('<code>grok login</code>')
@@ -1451,7 +1440,7 @@ describe('SettingsPanel provider cards', () => {
     expect(html).toContain('Ready for Codex + Claude')
     expect(html).toContain('Ready for Claude')
     expect(html).toContain(
-      'Cursor JSON remains exportable; managed Path-B runs attach TaskWraith’s built-in broker separately and do not attach these user-server records'
+      'remains available for configuration interchange outside TaskWraith.'
     )
     expect(html).toContain('SSE attaches to Claude only')
     expect(html).toContain('Codex TOML')
@@ -1651,7 +1640,7 @@ describe('SettingsPanel provider cards', () => {
     expect(html).not.toContain('--checkpointing')
   })
 
-  it('renders timeout controls for every currently offered provider, not retired Gemini', () => {
+  it('renders timeout controls for offered providers', () => {
     const html = renderToStaticMarkup(
       <SettingsPanel {...makeSettingsProps({ activeTab: 'behavior' })} />
     )
@@ -1660,7 +1649,6 @@ describe('SettingsPanel provider cards', () => {
       'Codex',
       'Claude',
       'Kimi',
-      'Cursor',
       'Grok',
       'Ollama',
       'Pi',
@@ -1672,9 +1660,9 @@ describe('SettingsPanel provider cards', () => {
         `<span class="approval-timeout-field-label">${provider}</span>`
       )
     }
-    expect(html).not.toContain(
-      '<span class="approval-timeout-field-label">Gemini</span>'
-    )
+    for (const provider of ['Gemini', 'Cursor']) {
+      expect(html).not.toContain(`<span class="approval-timeout-field-label">${provider}</span>`)
+    }
     expect(html).toContain('value="60"')
     expect(html).toContain('value="240"')
     expect(html).toContain('Kimi, Mistral, and Main authority 120s')

@@ -1042,7 +1042,7 @@ describe('EnsembleParticipantsAboveRow', () => {
         buildEnsembleAddProviderGroups(false, false, {
           snapshot: { ready: true, providerIds: ['codex', 'claude', 'kimi', 'ollama'] }
         }).map((group) => group.provider)
-      ).toEqual(['codex', 'claude', 'kimi', 'cursor', 'grok', 'ollama', 'pi', 'mistral', 'muse', 'devin'])
+      ).toEqual(['codex', 'claude', 'kimi', 'grok', 'ollama', 'pi', 'mistral', 'muse', 'devin'])
       const expanded = buildEnsembleAddProviderGroups(true, true, {
         snapshot: {
           ready: true,
@@ -1053,7 +1053,6 @@ describe('EnsembleParticipantsAboveRow', () => {
         'codex',
         'claude',
         'kimi',
-        'cursor',
         'grok',
         'ollama',
         'pi',
@@ -1073,18 +1072,6 @@ describe('EnsembleParticipantsAboveRow', () => {
         reasoningEffort: 'low',
         fastModeEnabled: false,
         serviceTier: ''
-      })
-      expect(
-        createEnsembleParticipantAddConfiguration('cursor', 'composer-2.5-fast')
-      ).toMatchObject({
-        provider: 'cursor',
-        model: 'composer-2.5-fast',
-        fastModeEnabled: true
-      })
-      expect(createEnsembleParticipantAddConfiguration('cursor', 'composer-2.5')).toMatchObject({
-        provider: 'cursor',
-        model: 'composer-2.5',
-        fastModeEnabled: false
       })
       // The seat default is the standard route under its current name; it
       // carries K3's Low/High/Max axis and defaults to Max, not the fixed `on`

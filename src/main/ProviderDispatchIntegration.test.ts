@@ -230,15 +230,18 @@ describe('provider dispatch integration', () => {
     )
   })
 
-  it('registers missing Mistral catalogue models only inside Pi’s isolated home', () => {
+  it('registers missing Mistral and MiniMax M4 models inside Pi’s isolated home', () => {
     const pi = sourceBetween('async function runPiProvider(', '// 1.0.6-G4/G6 — Grok over ACP')
-
-    expect(pi).toContain("upstream === 'mistral'")
-    expect(pi).toContain('writePiMistralModelRegistration({')
-    expect(pi).toContain('isolatedHomeDir: isolatedHomeLease.path')
-    expect(pi.indexOf('writePiMistralModelRegistration({')).toBeLessThan(
-      pi.indexOf('runCliProviderProcess(')
+    const registration = sourceBetween(
+      "if (upstream === 'mistral' || upstream === 'minimax')",
+      'if (isPiXiaomiTokenPlanUpstream(upstream))'
     )
+
+    expect(registration).toContain('writePiMistralModelRegistration')
+    expect(registration).toContain('writePiMiniMaxModelRegistration')
+    const call = 'registerModel({ isolatedHomeDir: isolatedHomeLease.path, modelId: split.modelId })'
+    expect(registration).toContain(call)
+    expect(pi.indexOf(call)).toBeLessThan(pi.indexOf('runCliProviderProcess('))
   })
 
   it('registers scoped active OpenRouter models only inside Pi’s isolated home', () => {

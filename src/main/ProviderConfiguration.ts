@@ -197,15 +197,13 @@ function configuredProviderProbes(
         configured: status.available && status.modelCount > 0
       }))
   })
-  for (const provider of ['grok', 'cursor'] as const) {
-    probes.push({
-      provider,
-      run: () =>
-        resolveProviderBinary(provider).then((resolved) => ({
-          configured: Boolean(resolved.binaryPath)
-        }))
-    })
-  }
+  probes.push({
+    provider: 'grok',
+    run: () =>
+      resolveProviderBinary('grok').then((resolved) => ({
+        configured: Boolean(resolved.binaryPath)
+      }))
+  })
   probes.push({
     provider: 'mistral',
     run: () =>
@@ -295,12 +293,7 @@ function configuredProviderProbes(
  *  - kimi: roster discovery checks an installed binary plus OAuth/provider-key
  *    authentication once after first paint. This is presentation only; the
  *    exact runtime is still structurally admitted again before execution.
- *  - grok / cursor: no settings auth (CLI-based), so we probe the CLI the
- *    same way the runner resolves it — a non-null binary path means present
- *    and runnable. Cursor seeding is presence-only; the live Path-B run
- *    constructs its contained `--sandbox` launch plan at dispatch and reports
- *    broker attachment separately. Management assurance does not decide offer
- *    membership.
+ *  - grok: discover the same CLI binary the runner uses for launch.
  *
  * Async because the local-provider probes use filesystem/network I/O. The
  * production caller prewarms a staggered session snapshot after first paint;

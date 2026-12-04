@@ -116,14 +116,10 @@ policy. Treat the tool result as fallible: if policy declines or recall fails,
 do not loop or retry; continue the parent turn and tell the user what was
 declined.
 
-This MCP route is available only to tool-capable parent seats (Codex, Claude,
-Kimi, Cursor, Grok, Mistral Vibe, Muse, AntiGravity (when ACP is active), Ollama when admitted, and Devin only
-while its TaskWraith MCP advertise gate is on or a signed UltraTask delegation
-attaches the broker). A Path-B Cursor
-turn receives the gateway when its TaskWraith-owned broker starts successfully
-and can then call `delegate_to_subthread`; if broker setup fails, TaskWraith
-posts a visible warning and that turn degrades to native-only operation. Any
-tool-capable parent can still spawn or recall a Cursor child sub-thread.
+This MCP route is available to tool-capable parent seats. These include
+Codex, Claude, Kimi, Grok, Mistral Vibe, Muse, AntiGravity with ACP, Ollama
+when admitted, and Devin when it attaches the broker. Existing Cursor
+sub-threads remain readable.
 
 `model`, `reasoningEffort`, and `kimiThinking` configure a **fresh** delegated
 seat. They are spawn-only: recalls inherit the existing seat controls and reject
@@ -182,13 +178,9 @@ reason: 'Need a high-level plan before I implement.' })`.
 If `target` doesn't resolve, the round falls through to default
 ordering. `reason` is included in the audit trail.
 
-This explicit call requires a tool-capable seat. Broker-active managed Cursor
-seats are tool-capable and can call `ensemble_yield`; a Cursor turn that visibly
-degraded to native-only operation must instead use @-mention routing from a
-tool-capable peer or ordinary turn order. Pi is not a generic MCP seat, but an
-Ensemble Pi lane with a visible verified coordination receipt can call its fixed
-`ensemble_yield` tool; a Pi lane without that receipt must use unique @-mention
-routing instead.
+This explicit call requires a tool-capable seat. An Ensemble Pi lane with a
+verified coordination receipt can call its fixed `ensemble_yield` tool. A Pi
+lane without that receipt uses unique @-mention routing.
 
 ### 3. You can call another participant in-line via @-mention
 
@@ -352,9 +344,5 @@ decision before continuing. The modal appears, the round PAUSES on
 your turn (other participants don't get bumped forward), and the
 answer comes back as your tool result. If the user dismisses, treat
 it as "skip" and continue rather than retrying.
-
-Broker-active managed Cursor seats can call this tool under the same host
-policy as other gateway seats. A Cursor turn that visibly degraded to
-native-only operation cannot, so use another tool-capable seat in that case.
 
 ---

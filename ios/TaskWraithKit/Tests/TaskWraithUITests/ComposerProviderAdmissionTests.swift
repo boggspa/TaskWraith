@@ -6,7 +6,7 @@ import TaskWraithKit
 
 @Suite("Composer provider admission")
 struct ComposerProviderAdmissionTests {
-    @Test func existingCursorThreadIsLiveAgain() {
+    @Test func existingCursorThreadKeepsItsProviderAndHistory() {
         let admission = resolveComposerProviderAdmission(
             selectedProvider: "claude",
             cardProvider: "cursor",
@@ -14,11 +14,12 @@ struct ComposerProviderAdmissionTests {
             isNewTask: false)
 
         #expect(admission.provider == "cursor")
-        #expect(admission.isLive)
-        #expect(admission.unavailableReason == nil)
+        #expect(!admission.isLive)
+        #expect(admission.unavailableReason?.contains("Cursor is retired for new runs") == true)
+        #expect(admission.unavailableReason?.contains("Existing history remains available") == true)
     }
 
-    @Test func newCursorTaskDispatchesLive() {
+    @Test func staleCursorSelectionRequiresAnotherProvider() {
         let admission = resolveComposerProviderAdmission(
             selectedProvider: "cursor",
             cardProvider: nil,
@@ -26,8 +27,8 @@ struct ComposerProviderAdmissionTests {
             isNewTask: true)
 
         #expect(admission.provider == "cursor")
-        #expect(admission.isLive)
-        #expect(admission.unavailableReason == nil)
+        #expect(!admission.isLive)
+        #expect(admission.unavailableReason?.contains("Choose a provider") == true)
     }
 
     @Test func existingRetiredThreadRemainsBoundAndUnavailable() {
@@ -106,11 +107,11 @@ struct ComposerProviderAdmissionTests {
         #expect(
             TWTheme.liveSelectableProviderIds
                 == [
-                    "codex", "claude", "kimi", "cursor", "grok", "ollama", "pi", "mistral",
+                    "codex", "claude", "kimi", "grok", "ollama", "pi", "mistral",
                     "muse", "devin",
                 ])
         #expect(Set(firstLaunchFallbackProviderIds) == TWTheme.liveSelectableProviderIds)
-        #expect(TWTheme.isLiveSelectableProvider("cursor"))
+        #expect(!TWTheme.isLiveSelectableProvider("cursor"))
         #expect(TWTheme.isLiveSelectableProvider("pi"))
         #expect(TWTheme.isLiveSelectableProvider("muse"))
         #expect(TWTheme.isLiveSelectableProvider("devin"))
@@ -160,7 +161,7 @@ struct ComposerProviderAdmissionTests {
     }
 
     @Test func ensembleParticipantOfferUsesExplicitDynamicAdmission() {
-        #expect(isEnsembleParticipantProviderOffered("cursor"))
+        #expect(!isEnsembleParticipantProviderOffered("cursor"))
         #expect(isEnsembleParticipantProviderOffered("pi"))
         #expect(!isEnsembleParticipantProviderOffered("gemini"))
         #expect(!isEnsembleParticipantProviderOffered("antigravity"))

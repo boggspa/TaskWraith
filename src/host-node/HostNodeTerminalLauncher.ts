@@ -54,7 +54,6 @@ const LOGIN_ARGV: Readonly<Record<string, readonly string[]>> = {
   codex: ['login'],
   claude: ['auth', 'login'],
   kimi: ['login'],
-  cursor: ['login'],
   ollama: ['signin'],
   antigravity: [],
   mistral: ['login'],

@@ -11,7 +11,7 @@ import TaskWraithKit
 // simply absent from the iOS first-launch sheet — the same drift that shipped a Cursor
 // lockout in build 81. ComposerProviderAdmissionTests pins it against the live set.
 let firstLaunchFallbackProviderIds = [
-    "codex", "claude", "kimi", "cursor", "grok", "ollama", "pi", "mistral", "muse",
+    "codex", "claude", "kimi", "grok", "ollama", "pi", "mistral", "muse",
     "devin",
 ]
 

@@ -73,14 +73,6 @@ const LIVE_STANDALONE: Readonly<Record<string, LiveStandaloneFacts>> = {
     envKeys: [],
     detail: 'Interactive `kimi login` when a TTY launcher is present.'
   },
-  cursor: {
-    displayProvider: 'Cursor',
-    run: 'setup-only',
-    catalogManualFlow: true,
-    envKeys: [],
-    detail:
-      'Setup and `cursor-agent login` only. Runs stay hard-stopped: the Node Host cannot produce the MCP deny-list containment attestation a write-capable Cursor argv requires.'
-  },
   grok: {
     displayProvider: 'Grok',
     run: 'available',

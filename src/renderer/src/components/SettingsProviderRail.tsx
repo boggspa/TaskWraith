@@ -36,7 +36,7 @@ export interface SettingsProviderRailEntry {
 /**
  * Canonical rail order. The existing Providers-tab pin ("buries the
  * AntiGravity risk-consent card after Ollama") stays true because the
- * conditional AntiGravity tab is always last; retired Gemini never appears.
+ * conditional AntiGravity tab is always last. Retired providers have no tab.
  */
 export const SETTINGS_PROVIDER_RAIL_ORDER: readonly {
   id: SettingsProviderRailId
@@ -45,7 +45,6 @@ export const SETTINGS_PROVIDER_RAIL_ORDER: readonly {
   { id: 'codex', group: 'subscription' },
   { id: 'claude', group: 'subscription' },
   { id: 'kimi', group: 'subscription' },
-  { id: 'cursor', group: 'subscription' },
   { id: 'grok', group: 'subscription' },
   { id: 'muse', group: 'subscription' },
   { id: 'devin', group: 'subscription' },

@@ -131,23 +131,23 @@ describe('HostNodeProviderResources', () => {
   })
 
   it('exposes auth flows only when binary is present and auth is missing', () => {
-    const flows = hostNodeProviderAuthFlows('cursor', {
-      providerId: 'cursor',
+    const flows = hostNodeProviderAuthFlows('claude', {
+      providerId: 'claude',
       available: true,
       binaryAvailable: true,
       authState: 'unauthenticated'
     })
     expect(flows.length).toBe(1)
-    expect(flows[0].flowId).toBe('cursor:login')
-    const ready = hostNodeProviderAuthFlows('cursor', {
-      providerId: 'cursor',
+    expect(flows[0].flowId).toBe('claude:login')
+    const ready = hostNodeProviderAuthFlows('claude', {
+      providerId: 'claude',
       available: true,
       binaryAvailable: true,
       authState: 'authenticated'
     })
     expect(ready).toEqual([])
-    const missing = hostNodeProviderAuthFlows('cursor', {
-      providerId: 'cursor',
+    const missing = hostNodeProviderAuthFlows('claude', {
+      providerId: 'claude',
       available: false,
       binaryAvailable: false,
       authState: 'unauthenticated'

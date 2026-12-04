@@ -482,7 +482,7 @@ interface SettingsPanelProps {
   claudeAuthStatus?: ProviderApiKeyStatus | null
   kimiAuthStatus?: ProviderApiKeyStatus | null
   ollamaStatus?: any
-  /** Cursor and Grok are CLI-login providers with terminal-managed auth. */
+  /** Cursor shell availability is retained by the composer preview. */
   cursorProviderAvailable?: boolean
   grokProviderAvailable?: boolean
   /**
@@ -501,7 +501,7 @@ interface SettingsPanelProps {
   onStoreKimiApiKey?: (key: string) => void
   onClearKimiApiKey?: () => void
   onProviderUpgrade?: (provider: ProviderId) => void
-  // Open a Terminal running a provider's interactive CLI login (Cursor, Grok, …).
+  // Open a Terminal running a provider's interactive CLI login (Grok, Claude, …).
   onProviderLogin?: (provider: ProviderId) => void
   onProviderLogout?: (provider: ProviderId) => void
   onRefreshProviderStatus?: (provider: ProviderId) => void
@@ -659,7 +659,6 @@ const SETTINGS_PROVIDER_ORDER: ProviderId[] = [
   'codex',
   'claude',
   'kimi',
-  'cursor',
   'grok',
   'ollama',
   'pi',
@@ -2123,11 +2122,6 @@ export function SettingsPanel({
     : false
   const kimiApiKeyStorageUnavailable = kimiAuthStatus ? !kimiAuthStatus.encryptionAvailable : false
   const kimiOAuthSignedIn = (kimiAuthStatus?.authState || '').toLowerCase() === 'oauth'
-  const cursorAuthSummary = summariseCliProviderEnabled(
-    cursorProviderAvailable,
-    'Cursor',
-    'Sign in once with `cursor-agent login` in your shell.'
-  )
   const grokAuthSummary = summariseCliProviderEnabled(
     grokProviderAvailable,
     'Grok',
@@ -2237,7 +2231,6 @@ export function SettingsPanel({
     codex: { label: 'Codex', summary: codexAuthSummary },
     claude: { label: 'Claude', summary: claudeAuthSummary },
     kimi: { label: 'Kimi', summary: kimiSetupSummary },
-    cursor: { label: 'Cursor', summary: cursorAuthSummary },
     grok: { label: 'Grok', summary: grokAuthSummary },
     muse: { label: 'Muse', summary: museAuthSummary },
     devin: { label: 'Devin', summary: devinAuthSummary },
@@ -2389,45 +2382,28 @@ export function SettingsPanel({
     // lane is admitted, so it doubles as the "TaskWraith executes this run's
     // tool calls" signal — the agy lane never gets a host tool surface.
     const antigravityKeyLane = provider === 'antigravity' && runtimeRecord?.authState === 'api-key'
-    // Grok and Cursor can attach the brokered TaskWraith MCP surface at run
-    // launch. Cursor also retains its sandbox-bounded native tools. These blocks
-    // only seed the card BEFORE the contract has loaded; the static card cannot
-    // claim a particular run's broker attachment state.
-    const provisionalFallback = contract?.mcp
-      ? null
-      : provider === 'cursor'
+    // Static Grok metadata is displayed while its capability contract loads.
+    const provisionalFallback =
+      !contract?.mcp && provider === 'grok'
         ? {
-            state: 'delegated' as const,
-            source: 'provider-managed',
-            serverName: 'provider-managed',
-            toolCount: 0,
-            providerManaged: true,
+            state: 'available' as const,
+            source: 'bridge',
+            serverName: 'TaskWraith',
+            toolCount: TASKWRAITH_MCP_TOOLS.length,
             message:
-              'Cursor Path-B runs keep native tools inside the OS sandbox and attach the governed TaskWraith broker when setup succeeds. Broker attachment is reported on the run, not by this static status card.'
+              'TaskWraith registers a brokered MCP server for Grok ACP runs. Mutating MCP tools are executed by TaskWraith after approval and workspace/path checks.'
           }
-        : provider === 'grok'
-          ? {
-              state: 'available' as const,
-              source: 'bridge',
-              serverName: 'TaskWraith',
-              toolCount: TASKWRAITH_MCP_TOOLS.length,
-              providerManaged: false,
-              message:
-                'TaskWraith registers a brokered MCP server for Grok ACP runs. Mutating MCP tools are executed by TaskWraith after approval and workspace/path checks.'
-            }
-          : null
+        : null
     const mcp = contract?.mcp
     // Provider-managed fallback surfaces are not installable TaskWraith MCP
     // servers, so they must never read as an error ("unsupported" /
     // "not installed"). Grok reports `bridge` when its TaskWraith MCP
-    // registration is enabled; Cursor's static provider status remains
-    // provider-managed because it cannot probe a particular run attachment.
+    // registration is enabled.
     const providerManaged =
       !runtimeAvailabilityProvider &&
       (mcp?.source === 'provider-managed' ||
         mcp?.source === 'taskwraith web bridge' ||
-        mcp?.source === 'unsupported' ||
-        Boolean(provisionalFallback?.providerManaged))
+        mcp?.source === 'unsupported')
     const available = runtimeAvailabilityProvider
       ? (runtimeAvailable ?? Boolean(contract?.availability?.available))
       : Boolean(mcp?.available ?? status?.available)
@@ -2665,7 +2641,6 @@ export function SettingsPanel({
     { label: 'Codex', summary: codexAuthSummary },
     { label: 'Claude', summary: claudeAuthSummary },
     { label: 'Kimi', summary: kimiSetupSummary },
-    { label: 'Cursor', summary: cursorAuthSummary },
     { label: 'Grok', summary: grokAuthSummary },
     { label: 'Ollama', summary: ollamaAuthSummary }
   ]
@@ -4495,7 +4470,7 @@ export function SettingsPanel({
                 <p className="settings-hint">
                   Per-provider deadline before an unanswered approval is auto-denied. Defaults are
                   Codex 60s; Kimi, Mistral, and Main authority 120s; and other currently offered
-                  providers 240s. Retired Gemini values remain stored for historical decode but are
+                  providers 240s. Retired provider values remain stored for historical decode but are
                   not editable.
                 </p>
               </div>
@@ -5025,41 +5000,6 @@ export function SettingsPanel({
                       {kimiAuthStatus?.version ? ` Current: ${kimiAuthStatus.version}.` : ''}
                     </p>
                     {renderProviderPauseControls('kimi')}
-                  </SettingsProviderAuthCard>
-                  )}
-                  {providerRailSelection === 'cursor' && (
-                  <SettingsProviderAuthCard
-                    provider="cursor"
-                    label="Cursor"
-                    summary={cursorAuthSummary}
-                    description="Cursor Composer 2.5 in a managed sandbox."
-                    optional
-                  >
-                    <div className="settings-provider-auth-command">
-                      <code>cursor-agent login</code>
-                      <span>Run once in Terminal for official Cursor CLI runtime auth.</span>
-                    </div>
-                    <div className="settings-provider-auth-action-row">
-                      <PillButton
-                        size="compact"
-                        variant="primary"
-                        onClick={() => onProviderLogin?.('cursor')}
-                        disabled={!onProviderLogin}
-                      >
-                        Open Terminal to sign in
-                      </PillButton>
-                      <PillButton
-                        size="compact"
-                        variant="danger"
-                        onClick={() => onProviderLogout?.('cursor')}
-                        disabled={!onProviderLogout}
-                      >
-                        Open Terminal to sign out
-                      </PillButton>
-                      {renderProviderUpgradeButton('cursor')}
-                    </div>
-                    {renderProviderUpgradeFootnote('cursor')}
-                    {renderProviderPauseControls('cursor')}
                   </SettingsProviderAuthCard>
                   )}
                   {providerRailSelection === 'grok' && (
@@ -6088,9 +6028,7 @@ export function SettingsPanel({
                       Enables TaskWraith&apos;s bundled MCP broker, including image_edit,
                       svg_rasterize, and image_generate. Qualified Grok runs auto-inject a scoped
                       broker when they need TaskWraith-owned tools; no manual Grok MCP install is
-                      required. Managed Cursor Path-B runs attach their governed broker at launch
-                      when the run posture permits and setup succeeds. image_generate additionally
-                      needs to be enabled with an API key.
+                      required. Enable image_generate with an API key.
                     </small>
                   </span>
                 </label>
@@ -6192,7 +6130,7 @@ export function SettingsPanel({
                                 <code>{tool.iconRef}</code>
                               </span>
                               <span>
-                                Codex / Kimi / Cursor / Grok / Mistral / Muse / Devin / Ollama
+                                Codex / Kimi / Grok / Mistral / Muse / Devin / Ollama
                                 <code>{formatMcpInvocation('codex', tool.name)}</code>
                               </span>
                               <span>
@@ -6489,10 +6427,8 @@ export function SettingsPanel({
                   <p className="settings-hint">
                     Manage external MCP server definitions TaskWraith owns. Enabled stdio and HTTP
                     servers attach to Codex and Claude launches; SSE attaches to Claude. Cursor JSON
-                    remains available for configuration interchange outside TaskWraith. Managed
-                    Cursor runs attach TaskWraith&apos;s built-in broker separately; these
-                    user-server records are not injected into Cursor. Remote headers are stored
-                    locally and redacted in audit JSON.
+                    remains available for configuration interchange outside TaskWraith. Remote
+                    headers are stored locally and redacted in audit JSON.
                   </p>
                 </div>
                 <div className="settings-mcp-header-actions">
@@ -6708,8 +6644,7 @@ export function SettingsPanel({
                 <p className="settings-hint">
                   These records are stored by TaskWraith. Stdio and HTTP servers are available to
                   Codex and Claude provider launch paths; SSE is available to Claude. Cursor JSON
-                  remains exportable for use outside TaskWraith. Cursor&apos;s managed Path-B launch
-                  may attach the built-in TaskWraith broker, but not these user-server records.
+                  remains exportable for use outside TaskWraith.
                 </p>
               </div>
               {userMcpServers.length > 0 && (

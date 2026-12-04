@@ -1,3 +1,4 @@
+import { CURSOR_RETIRED_MESSAGE } from '../../../shared/retiredProviders'
 import type { ProviderId } from '../../../main/store/types'
 // The map itself moved to `shared/` when main started writing provider-labelled
 // transcript copy (the durable ask_user_question marker). Re-exported here so
@@ -16,6 +17,7 @@ const getProviderOfferUnavailableReason = (provider: ProviderId): string => {
   if (provider === 'gemini') {
     return 'Gemini is retired for new runs; historical chats remain available.'
   }
+  if (provider === 'cursor') return CURSOR_RETIRED_MESSAGE
   if (provider === 'antigravity') {
     return 'AntiGravity needs its consent or Gemini API setup before new runs.'
   }

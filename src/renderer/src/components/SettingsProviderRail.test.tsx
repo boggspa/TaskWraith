@@ -24,7 +24,7 @@ function makeEntries(): SettingsProviderRailEntry[] {
     summary:
       id === 'codex'
         ? summary({ variant: 'signed-in', statusText: 'Signed in' })
-        : id === 'cursor'
+        : id === 'grok'
           ? summary({ variant: 'partial', statusText: 'Available · CLI sign-in' })
           : id === 'kimi'
             ? summary({ variant: 'out-of-usage', statusText: 'Usage window full' })
@@ -43,7 +43,6 @@ describe('SETTINGS_PROVIDER_RAIL_ORDER', () => {
       'codex',
       'claude',
       'kimi',
-      'cursor',
       'grok',
       'muse',
       'devin',
@@ -106,8 +105,8 @@ describe('SettingsProviderRail', () => {
     expect(codex).toContain('tabindex="-1"')
     expect(html.match(/aria-selected="true"/g)).toHaveLength(1)
 
-    // pi is the 9th tab (index 8) and sits past one group divider.
-    expect(html).toContain('--settings-provider-rail-active-index:8')
+    // Pi is the eighth tab (index 7) and sits past one group divider.
+    expect(html).toContain('--settings-provider-rail-active-index:7')
     expect(html).toContain('--settings-provider-rail-active-dividers:1')
     expect(html).toContain(
       '--settings-provider-rail-indicator-accent:var(--provider-pi-color, var(--accent))'
@@ -117,12 +116,12 @@ describe('SettingsProviderRail', () => {
     const ollama = renderToStaticMarkup(
       <SettingsProviderRail entries={makeEntries()} selectedId="ollama" onSelect={() => {}} />
     )
-    expect(ollama).toContain('--settings-provider-rail-active-index:7')
+    expect(ollama).toContain('--settings-provider-rail-active-index:6')
     expect(ollama).toContain('--settings-provider-rail-active-dividers:1')
     const antigravity = renderToStaticMarkup(
       <SettingsProviderRail entries={makeEntries()} selectedId="antigravity" onSelect={() => {}} />
     )
-    expect(antigravity).toContain('--settings-provider-rail-active-index:11')
+    expect(antigravity).toContain('--settings-provider-rail-active-index:10')
     expect(antigravity).toContain('--settings-provider-rail-active-dividers:2')
     const codexRail = renderToStaticMarkup(
       <SettingsProviderRail entries={makeEntries()} selectedId="codex" onSelect={() => {}} />
@@ -134,9 +133,8 @@ describe('SettingsProviderRail', () => {
     expect(html).toContain('data-rail-group="conditional"')
   })
 
-  it('maps the dot variant like the auth card: out-of-usage is amber, Cursor/Grok partial reads ready', () => {
+  it('maps the dot variant like the auth card: out-of-usage is amber, Grok partial reads ready', () => {
     expect(settingsProviderRailDotVariant('kimi', 'out-of-usage')).toBe('partial')
-    expect(settingsProviderRailDotVariant('cursor', 'partial')).toBe('signed-in')
     expect(settingsProviderRailDotVariant('grok', 'partial')).toBe('signed-in')
     expect(settingsProviderRailDotVariant('mistral', 'partial')).toBe('partial')
     expect(settingsProviderRailDotVariant('codex', 'signed-in')).toBe('signed-in')
@@ -146,9 +144,9 @@ describe('SettingsProviderRail', () => {
     )
     const kimi = html.match(/<button[^>]*data-provider="kimi"[^>]*>[\s\S]*?<\/button>/)?.[0] ?? ''
     expect(kimi).toContain('settings-provider-auth-status-dot-partial')
-    const cursor =
-      html.match(/<button[^>]*data-provider="cursor"[^>]*>[\s\S]*?<\/button>/)?.[0] ?? ''
-    expect(cursor).toContain('settings-provider-auth-status-dot-signed-in')
+    const grok =
+      html.match(/<button[^>]*data-provider="grok"[^>]*>[\s\S]*?<\/button>/)?.[0] ?? ''
+    expect(grok).toContain('settings-provider-auth-status-dot-signed-in')
   })
 })
 

@@ -48,9 +48,6 @@ const CODEX_USER_OWNED_SETUP_NOTICE =
 const CLAUDE_USER_OWNED_SETUP_NOTICE =
   'This opens the resolved Claude CLI account flow. TaskWraith does not read, copy, or store Claude credentials.'
 
-const CURSOR_USER_OWNED_SETUP_NOTICE =
-  'This opens the resolved Cursor Agent account flow. TaskWraith does not read, copy, or store Cursor credentials.'
-
 const FLOWS: Readonly<Record<string, ProviderManualSetupFlow>> = {
   'codex:login': flow('codex', 'login', CODEX_USER_OWNED_SETUP_NOTICE),
   'codex:logout': flow('codex', 'logout', CODEX_USER_OWNED_SETUP_NOTICE),
@@ -62,8 +59,6 @@ const FLOWS: Readonly<Record<string, ProviderManualSetupFlow>> = {
   'antigravity:upgrade': flow('antigravity', 'upgrade', ANTIGRAVITY_USER_OWNED_UPGRADE_NOTICE),
   'ollama:login': flow('ollama', 'login', OLLAMA_USER_OWNED_SETUP_NOTICE),
   'ollama:logout': flow('ollama', 'logout', OLLAMA_USER_OWNED_SETUP_NOTICE),
-  'cursor:login': flow('cursor', 'login', CURSOR_USER_OWNED_SETUP_NOTICE),
-  'cursor:logout': flow('cursor', 'logout', CURSOR_USER_OWNED_SETUP_NOTICE),
   'mistral:login': flow('mistral', 'login', MISTRAL_USER_OWNED_SETUP_NOTICE),
   'mistral:upgrade': flow('mistral', 'upgrade', MISTRAL_USER_OWNED_SETUP_NOTICE),
   'muse:login': flow('muse', 'login', MUSE_USER_OWNED_SETUP_NOTICE),

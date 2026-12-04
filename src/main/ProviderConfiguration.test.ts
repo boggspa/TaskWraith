@@ -153,23 +153,25 @@ describe('detectConfiguredProviders — CLI binary probes', () => {
     }
   })
 
-  it('seeds grok and cursor when their binaries resolve', async () => {
+  it('discovers Grok and skips Cursor even if both binaries are installed', async () => {
+    const resolveProviderBinary = vi.fn(async (provider: string) => ({
+      binaryPath:
+        provider === 'grok'
+          ? '/Users/test/.grok/bin/grok'
+          : provider === 'cursor'
+            ? '/usr/local/bin/cursor-agent'
+            : null
+    }))
     const configured = await detectConfiguredProviders({} as AppSettings, {
-      resolveProviderBinary: async (provider) => ({
-        binaryPath:
-          provider === 'grok'
-            ? '/Users/test/.grok/bin/grok'
-            : provider === 'cursor'
-              ? '/usr/local/bin/cursor-agent'
-              : null
-      }),
+      resolveProviderBinary,
       getOllamaStatus: async () => ({ available: false, modelCount: 0 })
     })
     expect(configured.has('grok')).toBe(true)
-    expect(configured.has('cursor')).toBe(true)
+    expect(configured.has('cursor')).toBe(false)
+    expect(resolveProviderBinary).not.toHaveBeenCalledWith('cursor')
   })
 
-  it('excludes grok and cursor when the binary is unresolved or the probe throws', async () => {
+  it('excludes Grok when the binary is unresolved or the probe throws', async () => {
     const unresolved = await detectConfiguredProviders({} as AppSettings, {
       resolveProviderBinary: async () => ({ binaryPath: null }),
       getOllamaStatus: async () => ({ available: false, modelCount: 0 })
@@ -200,7 +202,7 @@ describe('detectConfiguredProviders — CLI binary probes', () => {
       await vi.advanceTimersByTimeAsync(CONFIGURED_PROVIDER_PROBE_DEADLINE_MS)
 
       await expect(result).resolves.toEqual(
-        new Set(['kimi', 'ollama', 'grok', 'cursor', 'mistral'])
+        new Set(['kimi', 'ollama', 'grok', 'mistral'])
       )
     } finally {
       vi.useRealTimers()
@@ -244,26 +246,26 @@ describe('detectConfiguredProviders — CLI binary probes', () => {
       expect(getOllamaStatus).not.toHaveBeenCalled()
       expect(onDiscoveryComplete).not.toHaveBeenCalled()
 
-      // Eight staggered probes now (kimi, ollama, grok, cursor, mistral, pi, muse,
+      // Seven staggered probes (kimi, ollama, grok, mistral, pi, muse,
       // devin at 100ms apart); pi, muse, and devin resolve binaries but have no
       // injected credentials, so they complete the round without joining the set.
-      await vi.advanceTimersByTimeAsync(700)
+      await vi.advanceTimersByTimeAsync(600)
       await expect(discovery.snapshot(settings)).resolves.toEqual(
-        new Set(['kimi', 'ollama', 'grok', 'cursor', 'mistral'])
+        new Set(['kimi', 'ollama', 'grok', 'mistral'])
       )
       expect(discovery.statusSnapshot(settings)).toEqual({
         ready: true,
-        configuredProviders: new Set(['kimi', 'ollama', 'grok', 'cursor', 'mistral'])
+        configuredProviders: new Set(['kimi', 'ollama', 'grok', 'mistral'])
       })
       expect(getOllamaStatus).toHaveBeenCalledTimes(1)
-      expect(resolveProviderBinary).toHaveBeenCalledTimes(6)
+      expect(resolveProviderBinary).toHaveBeenCalledTimes(5)
       expect(onDiscoveryComplete).toHaveBeenCalledTimes(1)
 
       discovery.start(settings)
       await vi.runAllTimersAsync()
       expect(getKimiConfiguredStatus).toHaveBeenCalledTimes(1)
       expect(getOllamaStatus).toHaveBeenCalledTimes(1)
-      expect(resolveProviderBinary).toHaveBeenCalledTimes(6)
+      expect(resolveProviderBinary).toHaveBeenCalledTimes(5)
       expect(onDiscoveryComplete).toHaveBeenCalledTimes(1)
     } finally {
       vi.useRealTimers()
@@ -291,7 +293,7 @@ describe('detectConfiguredProviders — CLI binary probes', () => {
       await vi.advanceTimersByTimeAsync(1_000)
 
       await expect(discovery.snapshot(settings)).resolves.toEqual(
-        new Set(['codex', 'claude', 'kimi', 'ollama', 'grok', 'cursor', 'mistral'])
+        new Set(['codex', 'claude', 'kimi', 'ollama', 'grok', 'mistral'])
       )
       expect(discovery.statusSnapshot(settings)).toEqual({
         ready: true,

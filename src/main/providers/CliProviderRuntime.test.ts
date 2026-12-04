@@ -547,8 +547,20 @@ describe('getCliProviderMcpStatus', () => {
       tools: [],
       sections: []
     })
-    expect(status.message).toMatch(/provider-managed/i)
-    expect(status.message).toMatch(/Path-B|OS sandbox|not injected/i)
+    expect(status.message).toMatch(/Cursor is retired.*chat history/)
+    expect(getSettings).not.toHaveBeenCalled()
+  })
+
+  it('reports retired Cursor status without resolving CLI setup', async () => {
+    const getSettings = vi.fn(() => {
+      throw new Error('must not read settings')
+    })
+    await expect(getAgentStatusSnapshotDirect('cursor', { getSettings })).resolves.toMatchObject({
+      provider: 'cursor',
+      available: false,
+      setupRequired: false,
+      error: expect.stringMatching(/Cursor is retired.*chat history/)
+    })
     expect(getSettings).not.toHaveBeenCalled()
   })
 

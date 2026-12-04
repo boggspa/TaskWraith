@@ -18,10 +18,10 @@ describe('universalFork', () => {
     expect(forkSlashDescription(capability)).toContain('emulated')
   })
 
-  it('marks Cursor as emulated fork (Path-B live seat)', () => {
+  it('disables forking retired Cursor chats', () => {
     const capability = buildStaticForkCapability('cursor')
-    expect(capability.kind).toBe('emulated')
-    expect(forkActionLabel(capability)).toBe('Fork (emulated)')
+    expect(capability.kind).toBe('unsupported')
+    expect(capability.detail).toContain('retired')
   })
 
   it('marks an already-admitted AntiGravity chat as emulated rather than retired', () => {

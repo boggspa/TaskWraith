@@ -277,7 +277,6 @@ function validateHostPayload(hostRoot, label) {
     ['host-node', 'HostNodeProviderResources.js'],
     ['host-node', 'HostNodeClaudeProvider.js'],
     ['host-node', 'HostNodeCodexProvider.js'],
-    ['host-node', 'HostNodeCursorProvider.js'],
     ['host-node', 'HostNodeGrokProvider.js'],
     ['host-node', 'HostNodeKimiProvider.js'],
     ['host-node', 'HostNodeMistralProvider.js'],

@@ -3,7 +3,7 @@ import type {
   TaskWraithControlThreadOffers
 } from '../../shared/taskWraithControlProtocol'
 import { resolveTaskWraithProviderPresentation } from '../../shared/taskWraithProviderPresentation'
-import { isLiveSelectableProvider } from '../../shared/retiredProviders'
+import { CURSOR_RETIRED_MESSAGE, isLiveSelectableProvider } from '../../shared/retiredProviders'
 import { getStaticProviderModels } from '../providers/StaticProviderModels'
 
 /** Bounded so the complete picker remains comfortably inside local wire limits. */
@@ -54,6 +54,7 @@ function normalizeProviderModelKey(model?: string | null): string {
  * App-side rather than advertising choices that may not exist at dispatch.
  */
 function curatedRowsForProvider(provider: string): CuratedModelOption[] | { locked: string } {
+  if (provider === 'cursor') return { locked: CURSOR_RETIRED_MESSAGE }
   if (!isLiveSelectableProvider(provider)) {
     return { locked: 'This provider cannot be switched here — manage it in the App.' }
   }
@@ -62,7 +63,6 @@ function curatedRowsForProvider(provider: string): CuratedModelOption[] | { lock
     case 'claude':
     case 'kimi':
     case 'grok':
-    case 'cursor':
     case 'mistral':
       return getStaticProviderModels(provider) as CuratedModelOption[]
     case 'ollama':

@@ -36,7 +36,7 @@ function providerCardMarkup(html: string, provider: string): string {
   const start = html.lastIndexOf('<div', markerIndex)
   expect(start).toBeGreaterThanOrEqual(0)
   const next = html.indexOf('data-provider="', markerIndex + marker.length)
-  return html.slice(start, next === -1 ? undefined : next)
+  return html.slice(start, next === -1 ? undefined : html.lastIndexOf('<div', next))
 }
 
 describe('FirstLaunchSheet', () => {
@@ -312,7 +312,7 @@ describe('FirstLaunchSheet', () => {
     expect(html).toContain('detached read-only work')
   })
 
-  it('renders Cursor + Grok cards with official provider PNG marks', () => {
+  it('shows the Grok brand with no Cursor account card', () => {
     const html = renderToStaticMarkup(
       <FirstLaunchSheet
         open={true}
@@ -325,24 +325,16 @@ describe('FirstLaunchSheet', () => {
         grokProviderAvailable={false}
       />
     )
-    // Both CLI-login providers get cards.
-    expect(html).toContain('data-provider="cursor"')
+    expect(html).not.toContain('data-provider="cursor"')
     expect(html).toContain('data-provider="grok"')
-    const cursorCard = providerCardMarkup(html, 'cursor')
     const grokCard = providerCardMarkup(html, 'grok')
-    expect(cursorCard).toContain('data-provider-logo="cursor"')
-    expect(cursorCard).toContain('<img class="provider-brand-logo-image')
-    expect(cursorCard).not.toContain('provider-glyph-cursor')
     expect(grokCard).toContain('data-provider-logo="grok"')
     expect(grokCard).toContain('<img class="provider-brand-logo-image')
     expect(grokCard).not.toContain('provider-glyph-grok')
-    // Cursor and Grok are both CLI-login providers when available.
-    expect(cursorCard).toContain('Available · CLI sign-in')
-    expect(cursorCard).toContain('first-launch-sheet-provider-status-dot-signed-in')
     expect(html).toContain('Grok disabled')
   })
 
-  it('uses ready dots for runnable Cursor, Grok, and Ollama cards', () => {
+  it('uses ready dots for runnable Grok and Ollama cards', () => {
     const html = renderToStaticMarkup(
       <FirstLaunchSheet
         open={true}
@@ -358,14 +350,14 @@ describe('FirstLaunchSheet', () => {
       />
     )
 
-    for (const provider of ['cursor', 'grok', 'ollama']) {
+    for (const provider of ['grok', 'ollama']) {
       expect(providerCardMarkup(html, provider)).toContain(
         'first-launch-sheet-provider-status-dot-signed-in'
       )
     }
     // Ollama's green means runnable, not signed in — so it still offers Sign in.
     expect(providerCardMarkup(html, 'ollama')).toContain('aria-label="Sign in to Ollama"')
-    expect(providerCardMarkup(html, 'cursor')).toContain('Sign in')
+    expect(html).not.toContain('aria-label="Sign in to Cursor"')
     expect(html).toContain('Needs setup or sign-in')
     expect(html).not.toContain('stay amber')
   })

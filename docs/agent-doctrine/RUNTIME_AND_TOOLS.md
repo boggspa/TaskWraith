@@ -43,10 +43,8 @@ outside the workspace, MCP elicitations):
 2. An auto-deny timer arms in parallel. Current defaults are Codex 60s,
    Kimi/Mistral 120s, other provider identities 240s, and main-authority
    actions 120s, with special action-kind overrides such as 180s/360s.
-   Cursor retains a 240s decode/settings compatibility value. Brokered Cursor
-   calls use TaskWraith policy, approval cards, and grants, while Cursor-native
-   actions remain provider-owned and OS-sandbox-bounded. Retired Gemini keeps historical
-   decode values only. User-visible policy remains tunable in Settings.
+   Retired Cursor and Gemini keep historical decode values. User-visible
+   policy remains tunable in Settings.
 3. The first responder wins — desktop modal or timer.
 4. A decision is written to the durable Approval Ledger (Settings →
    Automation → Approvals & Grants) including `decisionSource` (`'user'` vs
@@ -75,14 +73,12 @@ cache behavior:
   best-effort transports; a saved API key alone does not make them Guaranteed.
 - **Automatic (observed):** Codex provider-managed caching — record cache hits
   only when Codex reports them; TaskWraith cannot control cache breakpoints.
-- **Best-effort (opaque CLI):** Claude Code, runtime-admitted Kimi, Grok, and
-  Path-B Cursor — record cache stats only if the transport emits them; never
-  assert cache hits you cannot see. The v1.8.4 release also classified Cursor's
-  then-runnable opaque CLI path as Best effort.
+- **Best-effort (opaque CLI):** Claude Code, runtime-admitted Kimi, and Grok.
+  Record cache stats only if the transport emits them. Historical Cursor runs
+  used this tier.
 
 **Fork:** use `/fork` or inspector fork actions. Codex = native fork; other
-runnable providers (including Path-B Cursor) = **emulated fork** (linked side
-chat/sub-thread). Label emulated forks accurately in user-facing text.
+runnable providers use an **emulated fork** (linked side chat/sub-thread). Label emulated forks accurately in user-facing text.
 
 **Worktrees:** when `workspaceMode: worktree` is active, the effective workspace
 path may differ from the sidebar checkout. Do not assume all participants share
@@ -95,7 +91,7 @@ User-facing detail: [`SESSION_AND_WORKSPACE.md`](../SESSION_AND_WORKSPACE.md).
 
 TaskWraith exposes a bundled MCP server (`TaskWraith`) to provider runtimes that
 support brokered tools. Current tool-capable run providers are Codex, Claude,
-Kimi, Cursor, Grok, Mistral Vibe, Muse, Devin, and local Ollama when their
+Kimi, Grok, Mistral Vibe, Muse, Devin, and local Ollama when their
 runtime-specific admission and broker setup succeeds. The conditional
 AntiGravity Gemini API-key lane advertises the TaskWraith tool catalog as Gemini function declarations and
 executes those calls in-process; the official agy print-mode lane attaches no
@@ -120,14 +116,8 @@ The current embedded Kimi qualification roster is empty, so Kimi admission
 runs in explicitly labelled `unattested-development` mode — structural
 identity/probe/posture checks, always enabled, packaged builds included — and
 that labelling cannot qualify a release; only a reviewed roster tuple can.
-Gemini is historical/retired for new runs. **Cursor is in the user-approved
-live set; its current production route is managed Path-B:** TaskWraith starts a
-`cursor-agent` process with `--sandbox enabled` for restricted tiers and
-`--sandbox disabled --force --approve-mcps` for a verified Full Access run.
-Path-B also registers a TaskWraith-owned gateway
-broker. Brokered calls use TaskWraith policy, approval cards, and workspace
-grants; native actions remain provider-owned. If registration/approval fails,
-TaskWraith visibly warns and runs that turn native-only. The canonical MCP list lives in
+Gemini and Cursor are retired for new runs. TaskWraith preserves saved chats
+and historical provider identities. The canonical MCP list lives in
 `src/shared/taskWraithMcpCatalog.ts` (`TASKWRAITH_MCP_TOOLS`);
 `src/main/TaskWraithMcpTools.ts` is only a re-export shim kept so existing
 `src/main` and `src/renderer` importers keep working. The most
@@ -273,9 +263,7 @@ demands):**
       native session keeps the exact MCP profile it observed at birth; legacy
       Claude sessions may retain the full profile for compatibility. Grok
       receives a brokered `taskwraith` surface alongside its native shell/file
-      tooling. Path-B Cursor likewise receives the gateway when its broker
-      setup succeeds, alongside sandbox-bounded native tools; visible
-      native-only degradation is possible when setup fails.
+      tooling.
     - On the Kimi Code (ACP) transport, Electron main serves a per-run localhost
       HTTP MCP bridge. The native Kimi session files—not the bridge server—live
       in a durable, seat-isolated `KIMI_CODE_HOME`. Solo chats, delegated
@@ -295,8 +283,7 @@ demands):**
   to explicitly pass the current participant's turn to the next
   participant. `target` names a participant by id / provider /
   role / model alias. Round continues; user input is not required.
-  Universal within the tool-capable MCP catalogue, including broker-active
-  Path-B Cursor seats.
+  Available within the tool-capable MCP catalogue.
 
 - `ask_user_question(question, options?, context?)` — **current
   critical surface.** Pauses the agent's turn and surfaces a modal

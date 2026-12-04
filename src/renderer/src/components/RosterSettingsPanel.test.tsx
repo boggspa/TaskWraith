@@ -176,7 +176,7 @@ describe('RosterSettingsPanel', () => {
     expect(cappedHtml).toContain('This panel already has 3 Captains')
   })
 
-  it('renders stored Cursor seats as live editable roster rows', () => {
+  it('renders stored Cursor seats with the retired roster state', () => {
     const preset = createEmptyEnsembleRosterPreset('Cursor panel')
     const participants = materializeParticipantsFromPresetWithBossman(
       preset.participants
@@ -213,11 +213,12 @@ describe('RosterSettingsPanel', () => {
     )
 
     expect(html).toContain('Cursor reviewer')
-    expect(html).toContain('data-provider="cursor"')
+    expect(html).toContain('>Cursor</span>')
     expect(html).not.toContain('Security unavailable')
     expect(html).not.toContain('security unavailable')
     expect(html).not.toContain('security-unavailable')
-    expect(html).not.toContain('retired')
+    expect(html).toContain('is-retired')
+    expect(html).toContain('This provider is retired')
   })
 
   it('keeps an admitted conditional AntiGravity seat editable', () => {

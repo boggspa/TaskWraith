@@ -34,7 +34,6 @@ describe('ExternalPathGrants metadata helpers', () => {
     expect([...EXTERNAL_PATH_GRANT_DISPATCH_PROVIDERS]).toEqual([
       'codex',
       'claude',
-      'cursor',
       'grok',
       'kimi',
       'ollama',
@@ -42,7 +41,7 @@ describe('ExternalPathGrants metadata helpers', () => {
       'mistral'
     ])
     expect(isExternalPathGrantDispatchProvider('gemini')).toBe(false)
-    expect(isExternalPathGrantDispatchProvider('cursor')).toBe(true)
+    expect(isExternalPathGrantDispatchProvider('cursor')).toBe(false)
   })
 
   it('reads canonical and legacy grant keys into one coalesced list', () => {

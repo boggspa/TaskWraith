@@ -9185,8 +9185,7 @@ function App(): React.JSX.Element {
         ).catch(() => getCachedRendererUsageRecords('taskwraith'))
       : Promise.resolve(null)
 
-    // gemini retired — no live quota fetch, and omitted from the Model Usage
-    // card's quota meters below (its historical token usage is still shown).
+    // Retired providers still appear in historical token usage.
     // Usage records route through the shared renderer cache (30s TTL,
     // in-flight dedup) so the settings table / API-spend view join this
     // fetch instead of issuing their own identical IPC calls.
@@ -9194,7 +9193,6 @@ function App(): React.JSX.Element {
       codexSnap,
       claudeSnap,
       kimiSnap,
-      cursorSnap,
       antigravitySnap,
       ollamaSnap,
       hookSnapshots,
@@ -9205,7 +9203,6 @@ function App(): React.JSX.Element {
         : Promise.resolve(null),
       loadQuotaInBackground(() => window.api.getAgentRateLimits('claude', quotaRefreshOptions)),
       loadQuotaInBackground(() => window.api.getAgentRateLimits('kimi', quotaRefreshOptions)),
-      loadQuotaInBackground(() => window.api.getAgentRateLimits('cursor', quotaRefreshOptions)),
       loadQuotaInBackground(() =>
         window.api.getAgentRateLimits('antigravity', quotaRefreshOptions)
       ),
@@ -9407,16 +9404,6 @@ function App(): React.JSX.Element {
     const kimiWindows = resolveWithCache('kimi', kimiFresh)
     if (kimiWindows.length > 0 || hasUsageBalances(kimiSnap?.balances)) {
       ordered.push(buildQuotaAggregate('kimi', kimiWindows, kimiSnap))
-    }
-
-    // Cursor — Included in Pro / Auto + Composer / API monthly windows +
-    // an On-Demand Spend balance (from the Cursor dashboard RPC).
-    const cursorFresh = (Array.isArray(cursorSnap?.windows) ? cursorSnap.windows : [])
-      .map((w: any, i: number) => normalizeQuotaWindow('cursor', w, `cursor-quota-${i}`))
-      .filter((w): w is UsageWindowAggregate => Boolean(w))
-    const cursorWindows = resolveWithCache('cursor', cursorFresh)
-    if (cursorWindows.length > 0 || hasUsageBalances(cursorSnap?.balances)) {
-      ordered.push(buildQuotaAggregate('cursor', cursorWindows, cursorSnap))
     }
 
     // AntiGravity quota collection stays behind agy's credential boundary.

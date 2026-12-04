@@ -705,14 +705,12 @@ it.skipIf(process.platform === 'win32')(
       const detachedDomain = domainFor(detached)
       const detachedCodex = detachedDomain.registry.getInstance('codex')
       const detachedClaude = detachedDomain.registry.getInstance('claude')
-      const detachedCursor = detachedDomain.registry.getInstance('cursor')
+      expect(detachedDomain.registry.getInstance('cursor')).toBeUndefined()
       const detachedGrok = detachedDomain.registry.getInstance('grok')
       await expect(detachedCodex.getStatus()).resolves.toMatchObject({ status: 'auth_required' })
       await expect(detachedClaude.getStatus()).resolves.toMatchObject({ status: 'auth_required' })
-      await expect(detachedCursor.getStatus()).resolves.toMatchObject({ status: 'auth_required' })
       await expect(detachedCodex.getAuthFlows()).resolves.toEqual([])
       await expect(detachedClaude.getAuthFlows()).resolves.toEqual([])
-      await expect(detachedCursor.getAuthFlows()).resolves.toEqual([])
       await expect(detachedGrok.getAuthFlows()).resolves.toEqual([])
       await detached.stop()
 
@@ -730,16 +728,13 @@ it.skipIf(process.platform === 'win32')(
       const interactiveDomain = domainFor(interactive)
       const interactiveCodex = interactiveDomain.registry.getInstance('codex')
       const interactiveClaude = interactiveDomain.registry.getInstance('claude')
-      const interactiveCursor = interactiveDomain.registry.getInstance('cursor')
+      expect(interactiveDomain.registry.getInstance('cursor')).toBeUndefined()
       const interactiveGrok = interactiveDomain.registry.getInstance('grok')
       await expect(interactiveCodex.getAuthFlows()).resolves.toEqual([
         expect.objectContaining({ flowId: 'codex:login' })
       ])
       await expect(interactiveClaude.getAuthFlows()).resolves.toEqual([
         expect.objectContaining({ flowId: 'claude:login' })
-      ])
-      await expect(interactiveCursor.getAuthFlows()).resolves.toEqual([
-        expect.objectContaining({ flowId: 'cursor:login' })
       ])
       await expect(interactiveGrok.getAuthFlows()).resolves.toEqual([
         expect.objectContaining({
@@ -750,7 +745,6 @@ it.skipIf(process.platform === 'win32')(
       ])
       await interactiveCodex.beginAuth('factory-auth-1')
       await interactiveClaude.beginAuth('factory-auth-2')
-      await interactiveCursor.beginAuth('factory-auth-3')
       await interactiveGrok.beginAuth('factory-auth-4')
       expect(terminalLauncher.launchForProvider).toHaveBeenCalledWith(
         'codex',
@@ -759,10 +753,6 @@ it.skipIf(process.platform === 'win32')(
       expect(terminalLauncher.launchForProvider).toHaveBeenCalledWith(
         'claude',
         expect.objectContaining({ argv: [join(binDir, 'claude'), 'auth', 'login'] })
-      )
-      expect(terminalLauncher.launchForProvider).toHaveBeenCalledWith(
-        'cursor',
-        expect.objectContaining({ argv: [join(binDir, 'cursor-agent'), 'login'] })
       )
       expect(terminalLauncher.launchForProvider).toHaveBeenCalledWith(
         'grok',

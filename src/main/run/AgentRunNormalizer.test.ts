@@ -518,15 +518,17 @@ describe('normalizeAgentRunPayload — wrapper-level invariants (faked deps)', (
     }
   })
 
-  it('admits Path-B Cursor as a live provider at the normalizer chokepoint', () => {
+  it('rejects retired Cursor before invoking any dependency', () => {
     const deps = makeDeps()
     expect(() =>
       normalizeAgentRunPayload(
         { provider: 'cursor', scope: 'workspace', workspace: '/repo', prompt: 'x' },
         deps
       )
-    ).not.toThrow()
-    expect(vi.mocked(deps.canonicalWorkspacePath)).toHaveBeenCalled()
+    ).toThrow(/Cursor is retired.*chat history/)
+    for (const dependency of Object.values(deps)) {
+      expect(dependency).not.toHaveBeenCalled()
+    }
   })
 
   it('fails closed for AntiGravity before workspace admission until recorded consent is present', () => {

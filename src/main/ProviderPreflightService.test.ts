@@ -316,6 +316,21 @@ describe('ProviderPreflightService', () => {
     expect(result.fallbackAvailable).toBe(false)
   })
 
+  it('blocks a stale Cursor request even if the saved availability says ready', () => {
+    const result = service.evaluate(
+      { provider: 'cursor', model: 'composer-2.5-fast' },
+      contract({ provider: 'cursor', label: 'Cursor', availability: { available: true } }),
+      defaultProviderDescriptor('cursor')
+    )
+
+    expect(result).toMatchObject({
+      state: 'blocked',
+      repairAction: 'none',
+      reason: expect.stringMatching(/Cursor is retired.*chat history/),
+      fallbackAvailable: false
+    })
+  })
+
   it('lets AntiGravity through the structural gate to its own availability verdict', () => {
     // AntiGravity is conditionally live, not retired: lane admission is owned
     // by getAntigravityProviderStatus and arrives here encoded in the

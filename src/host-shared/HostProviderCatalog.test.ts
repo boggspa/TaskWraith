@@ -94,13 +94,12 @@ describe('derived reasoning offers', () => {
 })
 
 describe('HostProviderCatalog', () => {
-  it('exposes entries for all ten live providers', () => {
+  it('exposes entries for the live providers', () => {
     const ids = hostProviderCatalogIds()
     expect(ids).toEqual([
       'codex',
       'claude',
       'kimi',
-      'cursor',
       'grok',
       'ollama',
       'pi',
@@ -499,8 +498,8 @@ describe('HostProviderCatalog', () => {
     )
   })
 
-  it('does not change Grok, Mistral, Codex, Claude, or Cursor offers', () => {
-    for (const providerId of ['grok', 'mistral', 'codex', 'claude', 'cursor']) {
+  it('keeps Grok, Mistral, Codex, and Claude offers available', () => {
+    for (const providerId of ['grok', 'mistral', 'codex', 'claude']) {
       const offers = hostProviderOffers(providerId, true)
       expect(offers?.providerId).toBe(providerId)
       expect(offers?.models.length).toBeGreaterThan(0)
@@ -549,7 +548,7 @@ describe('HostProviderCatalog', () => {
   })
 
   it('marks providers with manual login flows', () => {
-    for (const id of ['codex', 'claude', 'kimi', 'cursor', 'grok', 'mistral', 'muse', 'devin']) {
+    for (const id of ['codex', 'claude', 'kimi', 'grok', 'mistral', 'muse', 'devin']) {
       const flows = hostProviderAuthFlows(id)
       expect(flows.length).toBe(1)
       expect(flows[0].kind).toBe('manual')
@@ -671,25 +670,17 @@ describe('providers that cannot honour an editing posture say so', () => {
     expect(posture('pi', 'read_only')?.available).toBe(true)
   })
 
-  it('withholds every Cursor tier, because no Cursor run can start at all', () => {
-    expect(postures('cursor').every((entry) => !entry.available)).toBe(true)
-    expect(posture('cursor', 'plan')?.detail).toContain('not supported yet')
+  it('returns no offers or login flows for retired Cursor', () => {
+    expect(hasHostProviderCatalogEntry('cursor')).toBe(false)
+    expect(hostProviderOffers('cursor', true)).toBeNull()
+    expect(hostProviderAuthFlows('cursor')).toEqual([])
   })
 
-  it('still lists both providers — disclose, never hide', () => {
-    // A missing provider reads as a missing feature and generates a bug
-    // report; a withheld tier with a reason is an informed choice.
+  it('gives every withheld Pi tier a reason', () => {
     expect(hasHostProviderCatalogEntry('pi')).toBe(true)
-    expect(hasHostProviderCatalogEntry('cursor')).toBe(true)
     expect(postures('pi').length).toBeGreaterThan(0)
-    expect(postures('cursor').length).toBeGreaterThan(0)
-  })
-
-  it('gives every withheld tier a reason rather than a bare refusal', () => {
-    for (const providerId of ['pi', 'cursor']) {
-      for (const entry of postures(providerId)) {
-        if (!entry.available) expect(entry.detail ?? '').not.toBe('')
-      }
+    for (const entry of postures('pi')) {
+      if (!entry.available) expect(entry.detail ?? '').not.toBe('')
     }
   })
 
@@ -702,7 +693,6 @@ describe('providers that cannot honour an editing posture say so', () => {
       postures(providerId).some((entry) => entry.available && entry.ceiling !== 'read')
 
     expect(canEdit('pi')).toBe(false)
-    expect(canEdit('cursor')).toBe(false)
     expect(canEdit('claude')).toBe(true)
     expect(canEdit('codex')).toBe(true)
   })

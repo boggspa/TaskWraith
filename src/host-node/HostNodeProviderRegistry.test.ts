@@ -372,7 +372,6 @@ describe('validateHostNodeProviderComposition', () => {
         'codex',
         'claude',
         'kimi',
-        'cursor',
         'grok',
         'ollama',
         'pi',

@@ -58,9 +58,8 @@ providers to report cache hits.
 - **Claude Code, runtime-admitted Kimi, and Grok** are **Best effort** opaque
   transports — TaskWraith records cache stats only when the transport emits
   them and cannot force provider-side caching.
-- **Cursor** (Path-B managed runs) is **Best effort** opaque CLI: TaskWraith
-  records cache stats only when the transport emits them. The v1.8.4 release
-  already classified Cursor's then-runnable path the same way.
+- **Cursor** is retired for new runs. Saved Cursor chats and their provider
+  attribution remain available. Use Grok for new chats.
 - **Claude Agent SDK / Claude Code** may not expose raw Messages API
   `cache_control` even in BYOK mode; guarantee tier reflects what TaskWraith
   can honestly control on that transport.
@@ -96,7 +95,7 @@ approach without losing the original timeline.
   native vs emulated for the active provider).
 - Inspector / thread controls use the same capability summary.
 - **Codex** is the only provider with true native fork support today. Runnable
-  Claude, Kimi, Cursor, Grok, Ollama, Pi, Mistral, Muse, Devin, and AntiGravity seats use **emulated** fork fallbacks
+  Claude, Kimi, Grok, Ollama, Pi, Mistral, Muse, Devin, and AntiGravity seats use **emulated** fork fallbacks
   until a provider adds native fork APIs.
 
 Emulated forks preserve TaskWraith audit and workspace boundaries; they do not

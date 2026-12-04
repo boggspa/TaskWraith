@@ -97,7 +97,7 @@ export interface FirstLaunchSheetProps {
   /** Claude / Kimi auth status objects from App.tsx. */
   claudeAuthStatus: ProviderApiKeyStatus | null
   kimiAuthStatus: ProviderApiKeyStatus | null
-  /** Cursor and Grok are CLI-login providers. Optional so older hosts /
+  /** Shell-preview availability stays optional so older hosts /
    * static tests can omit them. */
   cursorProviderAvailable?: boolean
   grokProviderAvailable?: boolean
@@ -200,7 +200,7 @@ const OUT_OF_USAGE_FRACTION = 0.999
  * same `usageSummary` the sidebar Model Usage card reads. Mirrors
  * ModelUsageCard's `fillFractionForWindow`: prefer the honest
  * `usedPercent`, fall back to `1 - remainingPercent`. Returns null when
- * the provider has no quota data (Cursor/Grok never do; the others only
+ * the provider has no quota data (the other providers only
  * after a usage probe). Kept local to avoid a runtime import cycle with
  * App.tsx — the duplication is 4 lines.
  */
@@ -328,7 +328,6 @@ export function FirstLaunchSheet({
   codexStatus,
   claudeAuthStatus,
   kimiAuthStatus,
-  cursorProviderAvailable = false,
   grokProviderAvailable = false,
   mistralStatus,
   museStatus,
@@ -425,11 +424,6 @@ export function FirstLaunchSheet({
   const codexSummary = summariseCodexStatus(codexStatus)
   const claudeSummary = summariseProviderApiKeyStatus(claudeAuthStatus, 'Claude')
   const kimiSummary = summariseProviderApiKeyStatus(kimiAuthStatus, 'Kimi')
-  const cursorSummary = summariseCliProviderEnabled(
-    cursorProviderAvailable,
-    'Cursor',
-    'Sign in once with `cursor-agent login` in your shell, then launch Cursor runs.'
-  )
   const grokSummary = summariseCliProviderEnabled(
     grokProviderAvailable,
     'Grok',
@@ -469,14 +463,6 @@ export function FirstLaunchSheet({
       // Kimi sign-out removes the `kimi login` OAuth token; a seat running on
       // a configured API key has no login for it to remove.
       logoutUnsupported: (kimiAuthStatus?.authState || '').toLowerCase() !== 'oauth'
-    },
-    {
-      id: 'cursor',
-      label: 'Cursor',
-      description:
-        'Cursor Composer 2.5. Write-capable agentic runs via the Cursor CLI, contained by the native OS sandbox. Sign-in is at the OS level — run `cursor-agent login` in your terminal once.',
-      ...cursorSummary,
-      optional: true
     },
     {
       id: 'grok',
@@ -623,7 +609,7 @@ export function FirstLaunchSheet({
             TaskWraith brings together{' '}
             <strong>Codex</strong>,{' '}
             <strong>Claude</strong>, <strong>Kimi</strong>, <strong>Grok</strong>,{' '}
-            <strong>Cursor</strong>, local <strong>Ollama</strong> models, and BYOK{' '}
+            local <strong>Ollama</strong> models, and BYOK{' '}
             <strong>Pi</strong>
             {antigravityProviderOffered ? (
               <>
@@ -1121,7 +1107,7 @@ function ProviderCard({
     .filter(Boolean)
     .join(' ')
   const dotVariant =
-    (row.id === 'cursor' || row.id === 'grok') && row.variant === 'partial'
+    row.id === 'grok' && row.variant === 'partial'
       ? 'signed-in'
       : row.variant
   // The green dot answers "can this run?", which for Ollama is true before any

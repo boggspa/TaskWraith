@@ -142,8 +142,6 @@ public enum ModelContextLengths {
             ]
         case "grok":
             return [
-                // Grok's CLI models are permanently Fast-mode. Cursor's
-                // provider-scoped Grok rows keep a separate Fast toggle.
                 // 4.7 ships as a standard/Fast pair; standard is the default.
                 (id: "grok-4.7",                label: "Grok 4.7"),
                 (id: "grok-4.7-fast",           label: "Grok 4.7 Fast"),
@@ -151,12 +149,7 @@ public enum ModelContextLengths {
                 (id: "grok-4.5",                label: "Grok 4.5 Fast"),
             ]
         case "cursor":
-            return [
-                (id: "composer-2.5",       label: "Composer 2.5"),
-                (id: "composer-2.5-fast",  label: "Composer 2.5 Fast"),
-                // Cursor retired the Grok 4.5 family; its CLI rejects the ids.
-                (id: "grok-4.6",           label: "Cursor Grok 4.6"),
-            ]
+            return []
         case "antigravity":
             // Gemini-api lane. The `gemini-api:` prefix is load-bearing
             // (dispatch + discovery both key on it); the live discovery

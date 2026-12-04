@@ -69,6 +69,7 @@ import {
 } from '../../shared/interactionTimeouts'
 import {
   coerceLiveProvider,
+  CURSOR_RETIRED_MESSAGE,
   isLiveSelectableProvider,
   LIVE_SELECTABLE_PROVIDER_IDS,
   ANTIGRAVITY_PROVIDER_ID,
@@ -409,6 +410,7 @@ export function assertLiveProviderId(
   ) {
     return provider
   }
+  if (provider === 'cursor') throw new Error(CURSOR_RETIRED_MESSAGE)
   throw new Error(
     `${provider} is unavailable for new runs. Choose ${selectableProviderIds(settings).join(', ')}.`
   )

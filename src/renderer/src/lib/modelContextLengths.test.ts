@@ -99,16 +99,8 @@ describe('buildModelContextLengthGroups', () => {
     expect(codexGroup!.models.find((m) => m.modelId === 'gpt-5.5')).toBeDefined()
   })
 
-  it('cursor composer-2.5 resolves via provider fallback to contextWindow 200000 / formatted 200k', () => {
-    const groups = buildModelContextLengthGroups()
-    const cursorGroup = groups.find((g) => g.provider === 'cursor')
-    expect(cursorGroup).toBeDefined()
-    const row = cursorGroup!.models.find((m) => m.modelId === 'composer-2.5')
-    expect(row).toBeDefined()
-    // composer-2.5 has no entry in CONTEXT_WINDOWS_BY_MODEL, so it falls back to
-    // the cursor provider fallback of 200_000 — proving resolveContextWindow is used.
-    expect(row!.contextWindow).toBe(200_000)
-    expect(row!.formatted).toBe('200k')
+  it('omits retired Cursor from the offered context-length reference', () => {
+    expect(buildModelContextLengthGroups().some((group) => group.provider === 'cursor')).toBe(false)
   })
 
   it('shows K2.8 at 1M and its separate K2.7 Highspeed route at 256k', () => {

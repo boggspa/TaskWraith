@@ -456,22 +456,6 @@ const MISTRAL_MODEL_ROWS: CombinedModelPickerModelOption[] = [
 ]
 const MISTRAL_MODELS = withCuratedUltraTaskSupport(MISTRAL_MODEL_ROWS)
 
-// Cursor model catalog — backs live Path-B Cursor seats and decodes stored
-// historical ensemble seats.
-const CURSOR_MODEL_ROWS: CombinedModelPickerModelOption[] = [
-  { id: 'composer-2.5-fast', label: 'Composer 2.5 Fast' },
-  { id: 'composer-2.5', label: 'Composer 2.5' },
-  {
-    id: CURSOR_GROK_46_BASE_MODEL_ID,
-    label: 'Cursor Grok 4.6',
-    supportedReasoningEfforts: [...GROK_46_REASONING_EFFORTS],
-    defaultReasoningEffort: GROK_46_DEFAULT_REASONING_EFFORT,
-    additionalSpeedTiers: ['fast']
-  }
-  // Cursor Grok 4.5 is RETIRED — Cursor's catalogue dropped the family.
-]
-const CURSOR_MODELS = withCuratedUltraTaskSupport(CURSOR_MODEL_ROWS)
-
 /** AntiGravity gemini-api lane seats. The `gemini-api:` prefix is
  * load-bearing (dispatch + discovery both key on it); the live discovery
  * snapshot may extend this list, but these wire models are the
@@ -489,6 +473,9 @@ const CURSOR_MODELS = withCuratedUltraTaskSupport(CURSOR_MODEL_ROWS)
  * (1M), not per-model rows — shared/contextWindows.ts has no 3.x entries. */
 const ANTIGRAVITY_MODEL_ROWS: CombinedModelPickerModelOption[] = [
   { id: 'gemini-api:gemini-4-argon', label: '4 Argon' },
+  { id: 'gemini-api:gemini-4-neon', label: '4 Neon' },
+  { id: 'gemini-api:gemini-4-carbon', label: '4 Carbon' },
+  { id: 'gemini-api:gemini-4-hydrogen', label: '4 Hydrogen' },
   { id: 'gemini-api:gemini-3.6-flash', label: '3.6 Flash' },
   { id: 'gemini-api:gemini-3.5-flash', label: '3.5 Flash' },
   { id: 'gemini-api:gemini-3.1-pro-preview', label: '3.1 Pro Preview' },
@@ -657,11 +644,6 @@ const CLAUDE_FAST_CAPABLE = new Set<string>([
   'claude-fable-5-2',
   'claude-opus-4-8-1m',
   'claude-opus-4-7-1m'
-])
-const CURSOR_FAST_CAPABLE = new Set<string>([
-  'composer-2.5',
-  'composer-2.5-fast',
-  CURSOR_GROK_46_BASE_MODEL_ID
 ])
 // All Grok CLI models run permanently in Fast mode. This set only drives the
 // picker's Fast ⚡ glyph — Grok passes no onToggleFastMode, so no toggle row
@@ -1667,10 +1649,10 @@ export function getEnsembleModelDefaults(
       }
     case 'cursor':
       return {
-        modelOptions: CURSOR_MODELS,
+        modelOptions: [],
         reasoningOptions: [],
         defaultReasoning: GROK_46_DEFAULT_REASONING_EFFORT,
-        fastModeCapableModelIds: CURSOR_FAST_CAPABLE,
+        fastModeCapableModelIds: new Set<string>(),
         defaultModelId: 'composer-2.5-fast'
       }
     case 'ollama':

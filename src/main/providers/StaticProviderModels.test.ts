@@ -375,6 +375,9 @@ describe('getStaticProviderModels (provider-specific catalogs)', () => {
     // discovery-owned.
     expect(antigravity).toEqual([
       'gemini-api:gemini-4-argon',
+      'gemini-api:gemini-4-neon',
+      'gemini-api:gemini-4-carbon',
+      'gemini-api:gemini-4-hydrogen',
       'gemini-api:gemini-3.6-flash',
       'gemini-api:gemini-3.5-flash',
       'gemini-api:gemini-3.1-pro-preview',
@@ -393,12 +396,9 @@ describe('getStaticProviderModels (provider-specific catalogs)', () => {
     expect(antigravity.every((id) => id.startsWith('gemini-api:'))).toBe(true)
     expect(gemini).toContain('flash')
     expect(antigravity).not.toEqual(expect.arrayContaining(['flash', 'pro', 'cli-default']))
-    // No grok-composer-2.5-fast: retired from the lineup 2026-09-18. Cursor's
-    // own composer pair below is a DIFFERENT provider and is unaffected.
+    // Grok keeps its current catalogue and Cursor offers no models.
     expect(grok).toEqual(['grok-4.7', 'grok-4.7-fast', 'grok-4.6', 'grok-4.5'])
-    // No grok-4.5: Cursor's catalogue retired the family, and offering an id
-    // cursor-agent rejects costs the whole run (exit 1, "Cannot use this model").
-    expect(cursor).toEqual(['composer-2.5-fast', 'composer-2.5', 'grok-4.6'])
+    expect(cursor).toEqual([])
   })
 
   it('publishes Grok 4.7 as the 500K Extra High-capable default, with a Fast pair', () => {
@@ -419,25 +419,6 @@ describe('getStaticProviderModels (provider-specific catalogs)', () => {
     })
     expect(grok.find((model) => model.id === 'grok-4.6')?.isDefault).not.toBe(true)
     expect(grok.find((model) => model.id === 'grok-4.5')?.isDefault).not.toBe(true)
-  })
-
-  it('prefixes the resold Grok rows in Cursor model metadata', () => {
-    // Keep in lockstep with CURSOR_DEFAULT_MODELS in the renderer: resale rows
-    // carry the Cursor prefix so they cannot be confused with Grok-provider
-    // rows in a flat picker scan.
-    const cursor = getStaticProviderModels('cursor') as StaticModelShape[]
-    expect(cursor.find((model) => model.id === 'grok-4.6')).toMatchObject({
-      label: 'Cursor Grok 4.6',
-      description: 'First-party Cursor model pool - 256K context',
-      defaultReasoningEffort: 'high',
-      additionalSpeedTiers: ['fast']
-    })
-    expect(
-      cursor
-        .find((model) => model.id === 'grok-4.6')
-        ?.supportedReasoningEfforts?.map((option) => option.reasoningEffort)
-    ).toEqual(['low', 'medium', 'high', 'xhigh'])
-    expect(cursor.find((model) => model.id === 'grok-4.5')).toBeUndefined()
   })
 
   it('normalizes invalid cross-provider model ids back to provider defaults', () => {
@@ -728,10 +709,7 @@ describe('getStaticProviderModels (provider-specific catalogs)', () => {
     expect(grok.find((model) => model.id === 'grok-composer-2.5-fast')).toBeUndefined()
     expect(grok.find((model) => model.id === 'grok-4.6')).toBeDefined()
 
-    // Cursor's own Composer pair is a different provider and stays put.
-    const cursor = getStaticProviderModels('cursor') as StaticModelShape[]
-    expect(cursor.find((model) => model.id === 'composer-2.5-fast')).toBeDefined()
-    expect(cursor.find((model) => model.id === 'composer-2.5')).toBeDefined()
+
   })
 
   it('repairs stale live Codex metadata to its full reasoning ladder', () => {

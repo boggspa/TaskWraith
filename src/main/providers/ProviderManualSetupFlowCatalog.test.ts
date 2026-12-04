@@ -37,7 +37,7 @@ describe('ProviderManualSetupFlowCatalog', () => {
   })
 
   it('admits the bounded Host login/logout catalog and rejects unbounded provider flows', () => {
-    for (const provider of ['codex', 'claude', 'cursor', 'ollama', 'muse', 'devin'] as const) {
+    for (const provider of ['codex', 'claude', 'ollama', 'muse', 'devin'] as const) {
       expect(buildProviderManualSetupFlow(provider, 'login')).toMatchObject({
         provider,
         action: 'login'
@@ -57,6 +57,9 @@ describe('ProviderManualSetupFlowCatalog', () => {
     for (const provider of ['gemini', 'grok', 'pi'] as const) {
       expect(buildProviderManualSetupFlow(provider, 'login')).toBeNull()
       expect(buildProviderManualSetupFlow(provider, 'logout')).toBeNull()
+    }
+    for (const action of ['login', 'logout', 'upgrade'] as const) {
+      expect(buildProviderManualSetupFlow('cursor', action)).toBeNull()
     }
   })
 })

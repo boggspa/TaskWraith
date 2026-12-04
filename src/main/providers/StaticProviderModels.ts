@@ -9,7 +9,6 @@ import {
   type PreviewModelCatalogEntry
 } from '../../shared/previewModelCatalog'
 import {
-  CURSOR_GROK_46_BASE_MODEL_ID,
   GROK_45_DEFAULT_REASONING_EFFORT,
   GROK_45_MODEL_ID,
   GROK_45_REASONING_EFFORTS,
@@ -1577,22 +1576,6 @@ const DEVIN_STATIC_MODELS = DEVIN_MODEL_CATALOG.map((family) => {
       : {})
   }
 })
-const CURSOR_STATIC_MODELS = [
-  { id: 'composer-2.5-fast', label: 'Composer 2.5 Fast', isDefault: true, ultraTaskSupported: true },
-  { id: 'composer-2.5', label: 'Composer 2.5', ultraTaskSupported: true },
-  {
-    id: CURSOR_GROK_46_BASE_MODEL_ID,
-    label: 'Cursor Grok 4.6',
-    description: 'First-party Cursor model pool - 256K context',
-    supportedReasoningEfforts: [...GROK_46_REASONING_EFFORTS],
-    defaultReasoningEffort: GROK_46_DEFAULT_REASONING_EFFORT,
-    additionalSpeedTiers: ['fast'],
-    ultraTaskSupported: true
-  },
-  // Cursor Grok 4.5 is RETIRED — Cursor's own catalogue dropped the family and
-  // rejects every grok-4.5 wire id outright (exit 1, "Cannot use this model").
-  // Persisted seats migrate to 4.6 in normalizeCliProviderModel below.
-]
 const KIMI_DEFAULT_MODEL = KIMI_K28_MODEL_ID
 // Kimi CLI's --model option resolves configured model aliases, not raw API
 // model ids. OAuth-managed Kimi Code models use the stable `kimi-code/` key
@@ -1718,7 +1701,7 @@ function staticRowsForProvider(provider: ProviderId, options: StaticProviderMode
     case 'grok':
       return GROK_STATIC_MODELS
     case 'cursor':
-      return CURSOR_STATIC_MODELS
+      return []
     case 'mistral':
       // The Mistral rows carry the same lifecycle dates as the Pi seat's, so
       // a model Mistral has taken offline leaves the picker while a model

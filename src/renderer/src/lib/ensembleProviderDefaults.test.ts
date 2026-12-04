@@ -1250,31 +1250,17 @@ describe('getEnsembleModelDefaults (existing helper)', () => {
     expect(grok.fastModeCapableModelIds.has('grok-4.5')).toBe(true)
   })
 
-  it('keeps Cursor Composer default while exposing Grok 4.6 with reasoning/Fast', () => {
+  it('keeps the historical Cursor default id with no selectable models', () => {
     const cursor = getEnsembleModelDefaults('cursor')
     expect(cursor.defaultModelId).toBe('composer-2.5-fast')
-    expect(cursor.modelOptions.map((o) => o.id)).toEqual([
-      'composer-2.5-fast',
-      'composer-2.5',
-      'grok-4.6'
-    ])
-    expect(cursor.modelOptions.find((option) => option.id === 'grok-4.6')?.label).toBe(
-      'Cursor Grok 4.6'
-    )
-    // Retired upstream — Cursor's catalogue no longer carries the 4.5 family.
-    expect(cursor.modelOptions.find((option) => option.id === 'grok-4.5')).toBeUndefined()
-    expect(cursor.reasoningOptions).toEqual([])
-    expect(getEnsembleReasoningOptions('cursor', 'composer-2.5')).toEqual([])
-    expect(getEnsembleReasoningOptions('cursor', 'composer-2.5-fast')).toEqual([])
-    expect(getEnsembleReasoningOptions('cursor', 'grok-4.6').map((o) => o.value)).toEqual([
+    expect(cursor.modelOptions).toEqual([])
+    expect(cursor.fastModeCapableModelIds.size).toBe(0)
+    expect(getEnsembleReasoningOptions('cursor', 'grok-4.6').map((option) => option.value)).toEqual([
       'low',
       'medium',
       'high',
       'xhigh'
     ])
-    expect(getEnsembleReasoningOptions('cursor', 'grok-4.5')).toEqual([])
-    expect(cursor.fastModeCapableModelIds.has('grok-4.6')).toBe(true)
-    expect(cursor.fastModeCapableModelIds.has('grok-4.5')).toBe(false)
   })
 
   it('exposes local Ollama models with Qwen 3.5 as the default', () => {

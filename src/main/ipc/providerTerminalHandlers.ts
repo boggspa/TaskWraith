@@ -1,3 +1,4 @@
+import { CURSOR_RETIRED_MESSAGE } from '../../shared/retiredProviders'
 import { join, basename } from 'path'
 import { homedir } from 'os'
 import { ipcMain } from 'electron'
@@ -240,13 +241,7 @@ export async function openProviderAuthTerminal(
         commandParts = ['agy']
       }
     } else if (provider === 'cursor') {
-      label = 'Cursor'
-      const resolved = await deps.resolveCliProviderBinary('cursor')
-      if (action === 'upgrade') {
-        rawCommand = 'curl https://cursor.com/install -fsS | bash'
-      } else {
-        commandParts = [resolved.binaryPath || 'cursor-agent', action]
-      }
+      return { ok: false, error: CURSOR_RETIRED_MESSAGE }
     } else if (provider === 'grok') {
       label = 'Grok'
       const resolved = await deps.resolveCliProviderBinary('grok')

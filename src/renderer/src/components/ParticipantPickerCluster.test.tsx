@@ -194,7 +194,7 @@ describe('ParticipantPickerCluster', () => {
         { ready: true, providerIds: ['claude', 'cursor'] },
         'kimi'
       ).map((group) => group.provider)
-    ).toEqual(['codex', 'claude', 'kimi', 'cursor', 'grok', 'ollama', 'pi', 'mistral', 'muse', 'devin'])
+    ).toEqual(['codex', 'claude', 'kimi', 'grok', 'ollama', 'pi', 'mistral', 'muse', 'devin'])
   })
 
   it('uses authenticated AntiGravity models only from the configured snapshot', () => {
@@ -217,7 +217,6 @@ describe('ParticipantPickerCluster', () => {
       { provider: 'codex' },
       { provider: 'claude' },
       { provider: 'kimi' },
-      { provider: 'cursor' },
       { provider: 'grok' },
       {
         provider: 'antigravity',
@@ -263,7 +262,7 @@ describe('ParticipantPickerCluster', () => {
         { ready: false, providerIds: [] },
         'kimi'
       ).map((group) => group.provider)
-    ).toEqual(['codex', 'claude', 'kimi', 'cursor', 'grok', 'ollama', 'pi', 'mistral', 'muse', 'devin'])
+    ).toEqual(['codex', 'claude', 'kimi', 'grok', 'ollama', 'pi', 'mistral', 'muse', 'devin'])
   })
 
   it('never leaks retired or flag-gated providers through the configured snapshot', () => {
@@ -279,7 +278,7 @@ describe('ParticipantPickerCluster', () => {
         { ready: true, providerIds: ['gemini', 'grok', 'codex'] },
         'claude'
       ).map((group) => group.provider)
-    ).toEqual(['codex', 'claude', 'kimi', 'cursor', 'grok', 'ollama', 'pi', 'mistral', 'muse', 'devin'])
+    ).toEqual(['codex', 'claude', 'kimi', 'grok', 'ollama', 'pi', 'mistral', 'muse', 'devin'])
   })
 
   it('keeps an existing disconnected participant visible and editable', () => {
@@ -410,23 +409,7 @@ describe('ParticipantPickerCluster', () => {
     // otherwise it advertises a tier that no longer changes the dispatch.
     expect(html).toContain('K2.7 Code Highspeed')
     expect(html).not.toContain('data-fast-mode-active="true"')
-    // Guard against a vacuous pass: a Fast-capable provider still lights it.
-    const cursorHtml = renderToStaticMarkup(
-      <ParticipantPickerCluster
-        participant={
-          participant({
-            provider: 'cursor',
-            model: 'composer-2.5-fast',
-            fastModeEnabled: true
-          })
-        }
-        composerStyle="default"
-        grokAvailable
-        cursorAvailable
-        onPatch={() => undefined}
-      />
-    )
-    expect(cursorHtml).toContain('data-fast-mode-active="true"')
+
   })
 
   it('passes K3 Max to the reasoning ladder instead of its legacy thinking flag', () => {

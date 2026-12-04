@@ -549,7 +549,7 @@ describe('isAntigravityRendererAdmitted', () => {
 
 describe('isDispatchableProviderForRun', () => {
   it('admits the live set regardless of AntiGravity admission', () => {
-    for (const provider of ['codex', 'claude', 'kimi', 'cursor', 'grok', 'ollama']) {
+    for (const provider of ['codex', 'claude', 'kimi', 'grok', 'ollama']) {
       expect(isDispatchableProviderForRun(provider, false)).toBe(true)
       expect(isDispatchableProviderForRun(provider, true)).toBe(true)
     }
@@ -564,7 +564,7 @@ describe('isDispatchableProviderForRun', () => {
   })
 
   it('keeps retired and unknown providers out even when antigravity is admitted', () => {
-    for (const provider of ['gemini', 'made-up', '', null, undefined]) {
+    for (const provider of ['gemini', 'cursor', 'made-up', '', null, undefined]) {
       expect(isDispatchableProviderForRun(provider, true)).toBe(false)
     }
   })
@@ -622,7 +622,7 @@ describe('sanitizeConfiguredProviderSnapshot', () => {
         ready: true,
         providerIds: ['claude', 'gemini', 'claude', 'cursor', 'unknown']
       })
-    ).toEqual({ ready: true, providerIds: ['claude', 'cursor'] })
+    ).toEqual({ ready: true, providerIds: ['claude'] })
   })
 
   it('returns a pending empty snapshot for malformed input', () => {
@@ -889,6 +889,6 @@ describe('configuredProviderSnapshotFromHostProjection · honesty pins', () => {
           } as never
         })
       )
-    ).toEqual({ ready: true, providerIds: ['cursor'] })
+    ).toEqual({ ready: true, providerIds: [] })
   })
 })

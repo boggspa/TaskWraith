@@ -184,24 +184,8 @@ describe('Codex provider model defaults', () => {
 })
 
 describe('Cursor provider model defaults', () => {
-  it('prefixes resold Grok rows so they cannot be confused with Grok-provider rows', () => {
-    // Resold Cursor rows carry the host prefix in a flat picker scan. Chips
-    // remain short because the composer formatter resolves them by model id.
-    expect(CURSOR_DEFAULT_MODELS.find((model) => model.id === 'grok-4.6')).toMatchObject({
-      label: 'Cursor Grok 4.6',
-      description: 'First-party Cursor model pool - 256K context',
-      supportedReasoningEfforts: [
-        { reasoningEffort: 'low' },
-        { reasoningEffort: 'medium' },
-        { reasoningEffort: 'high' },
-        { reasoningEffort: 'xhigh' }
-      ],
-      defaultReasoningEffort: 'high',
-      additionalSpeedTiers: ['fast']
-    })
-    // Cursor retired the Grok 4.5 family upstream; offering it would fail the
-    // run outright ("Cannot use this model", exit 1).
-    expect(CURSOR_DEFAULT_MODELS.find((model) => model.id === 'grok-4.5')).toBeUndefined()
+  it('exposes no selectable Cursor models', () => {
+    expect(CURSOR_DEFAULT_MODELS).toEqual([])
   })
 })
 

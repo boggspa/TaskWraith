@@ -1,3 +1,4 @@
+import { CURSOR_RETIRED_MESSAGE } from '../shared/retiredProviders'
 import type { HostCatalogueRunOrigin } from '../shared/threadCatalogueTypes'
 /**
  * Standalone Node Host domain ports. No Electron/Bridge/desktop-store imports:
@@ -1262,7 +1263,12 @@ export class HostNodeDomainPorts {
     const thread = this.runPort.getThread(command.target.threadId)
     if (!thread) return failed('thread_not_found')
     const provider = this.registry.getInstance(thread.providerId)
-    if (!provider) return failed('provider_not_composed')
+    if (!provider) {
+      return failed(
+        'provider_not_composed',
+        thread.providerId === 'cursor' ? CURSOR_RETIRED_MESSAGE : undefined
+      )
+    }
     const gate = this.threadWriteGate()
     if (!gate) return this.composerSend(context, command, target, sendOptions, thread, provider)
     // The send changes the thread, and so do the run it starts and the run's

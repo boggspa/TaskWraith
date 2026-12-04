@@ -360,10 +360,7 @@ surfaces, and unbounded terminal control.
 plus a configured key in Electron settings). The standalone Host does **not**
 compose or admit it and does not grow a parallel consent wall.
 
-**Cursor** is setup/auth-only on this Host. `cursor-agent login` can run when a
-TTY launcher is present; `run()` stays a typed hard-stop because a write-capable
-Cursor argv requires MCP deny-list containment attestation the Node Host cannot
-produce.
+**Cursor** is retired in TaskWraith. Saved Cursor chat history remains readable.
 
 **Auth alternatives**
 

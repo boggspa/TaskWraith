@@ -233,7 +233,7 @@ const SIDEBAR_USAGE_MIN_HEIGHT = 220
 // viewport).
 const SIDEBAR_USAGE_MAX_HEIGHT = 1400
 const SIDEBAR_USAGE_RESIZE_STEP = 24
-const COMPACT_USAGE_BASE_PROVIDERS: ProviderId[] = ['codex', 'claude', 'kimi', 'cursor', 'grok']
+const COMPACT_USAGE_BASE_PROVIDERS: ProviderId[] = ['codex', 'claude', 'kimi', 'grok']
 /** Exported for the accent-lockstep test only: every provider that can render
  *  a compact column must carry a `.model-usage-compact-cell.provider-<id>`
  *  accent rule wired to a defined `--provider-<id>-color` token, or its cost
@@ -1667,6 +1667,7 @@ export function ModelUsageCard({
   const quotaEntries = sortByProvider(usageSummary).filter(
     (entry) =>
       entry.model === 'usage limits' &&
+      entry.provider !== 'cursor' &&
       // A credit-only lane (Meta) is demoted to the Usage Credits stack: its
       // "Credit used" window never becomes a period meter or compact column.
       !isCreditOnlyUsageProvider(entry.provider) &&
@@ -1686,6 +1687,7 @@ export function ModelUsageCard({
   const balanceEntries = usageSummary.filter(
     (entry) =>
       entry.model === 'usage limits' &&
+      entry.provider !== 'cursor' &&
       ((entry.balances?.length || 0) > 0 ||
         (isCreditOnlyUsageProvider(entry.provider) &&
           ((entry.windows?.length || 0) > 0 || entry.quotaConfigured === true)))

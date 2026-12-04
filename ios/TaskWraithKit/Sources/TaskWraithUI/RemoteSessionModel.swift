@@ -2749,24 +2749,8 @@ public final class RemoteSessionModel: ObservableObject {
         if let s2 = Self.decodeDemo(RemoteThreadSnapshot.self, snap2JSON) { threadSnapshots["demo-2"] = s2 }
         if let s3 = Self.decodeDemo(RemoteThreadSnapshot.self, snap3JSON) { threadSnapshots["demo-3"] = s3 }
         if var pm = Self.decodeDemo([String: [ModelOption]].self, providerModelsJSON) {
-            // Keep the offline demo on the same provider-facing ids as the Mac
-            // fallback catalogue. The canned JSON predates Cursor's base-id
-            // normalization and the current direct Grok catalogue, so replace
-            // only those two groups after decoding.
-            pm["cursor"] = [
-                ModelOption(id: "composer-2.5-fast", label: "Composer 2.5 Fast", isDefault: true),
-                ModelOption(id: "composer-2.5", label: "Composer 2.5"),
-                ModelOption(
-                    id: "grok-4.6",
-                    label: "Cursor Grok 4.6",
-                    supportedReasoningEfforts: [
-                        ReasoningEffortOption(reasoningEffort: "low"),
-                        ReasoningEffortOption(reasoningEffort: "medium"),
-                        ReasoningEffortOption(reasoningEffort: "high"),
-                        ReasoningEffortOption(reasoningEffort: "xhigh"),
-                    ],
-                    defaultReasoningEffort: "high"),
-            ]
+            pm.removeValue(forKey: "cursor")
+            // Match the connected Mac's direct Grok catalogue.
             pm["grok"] = [
                 ModelOption(
                     id: "grok-4.7",

@@ -362,28 +362,21 @@ public enum TWTheme {
     }
 
     // ── Retired providers ─────────────────────────────────────────────────────
-    /// Providers retired from new use (Gemini, 2026-06-18). Kept for historical
+    /// Providers retired from new use (Gemini and Cursor). Kept for historical
     /// decode/render — the label/accent tables above still resolve them — but
     /// never offered in pickers, and ensemble chips show them greyed + locked.
     /// Mirrors the Mac's src/shared/retiredProviders.ts.
-    public static let retiredProviderIds: Set<String> = ["gemini"]
+    public static let retiredProviderIds: Set<String> = ["gemini", "cursor"]
 
     public static func isRetiredProvider(_ provider: String?) -> Bool {
         guard let provider else { return false }
         return retiredProviderIds.contains(provider.lowercased())
     }
 
-    /// The ten providers approved for static new-run offer by product intent.
-    /// Offer membership is independent of run-management maturity: Cursor's
-    /// Path-B containment/evidence can strengthen or visibly degrade without
-    /// changing whether Cursor is offered, and the same rule applies to Pi and
-    /// every other provider. Hand-mirrored copy of the Mac's
-    /// LIVE_SELECTABLE_PROVIDER_IDS in src/shared/retiredProviders.ts — there
-    /// is no shared source of truth, so every user-approved desktop live-set
-    /// change must be mirrored here or iOS ships with a stale roster (build 81
-    /// shipped a Cursor lockout exactly this way).
+    /// The providers approved for static new-run offers. Mirrors
+    /// LIVE_SELECTABLE_PROVIDER_IDS in src/shared/retiredProviders.ts.
     public static let liveSelectableProviderIds: Set<String> = [
-        "codex", "claude", "kimi", "cursor", "grok", "ollama", "pi", "mistral", "muse",
+        "codex", "claude", "kimi", "grok", "ollama", "pi", "mistral", "muse",
         "devin",
     ]
 

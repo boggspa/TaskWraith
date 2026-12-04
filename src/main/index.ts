@@ -440,6 +440,7 @@ import {
 import { backfillRunDiffCounts, toolEvidenceFromActivities } from '../shared/runDiffBackfill'
 import {
   ANTIGRAVITY_PROVIDER_ID,
+  CURSOR_RETIRED_MESSAGE,
   DEFAULT_PROVIDER,
   isAntigravityOptInEnabled,
   isRetiredProvider,
@@ -1427,7 +1428,6 @@ import {
   ensureGeminiAuthProfileMaterialized as ensureGeminiAuthProfileMaterializedViaProviderAuth,
   fetchClaudeUsageSnapshot,
   fetchCodexUsageSnapshot,
-  fetchCursorUsageSnapshot,
   fetchKimiUsageSnapshot,
   getDefaultGeminiAuthProfileId,
   getGeminiAuthProfiles,
@@ -19520,7 +19520,7 @@ async function getProviderCapabilityContract(
 }
 
 function getProviderAdapterDescriptors(): ProviderAdapterDescriptor[] {
-  return providerAdapters.descriptors()
+  return providerAdapters.descriptors().filter((adapter) => adapter.provider !== 'cursor')
 }
 
 async function emitProviderCapabilityWarnings(
@@ -23634,6 +23634,17 @@ function cursorWorkspaceMcpAliasesGlobalRegistry(mcpPath: string): boolean {
 
 async function runCursorProvider(event: Electron.IpcMainInvokeEvent, payload: AgentRunPayload) {
   const route = routeWithRunId('cursor', payload)
+  if (isRetiredProvider('cursor')) {
+    settleVisibleProviderSetupFailure({
+      sender: event.sender,
+      provider: 'cursor',
+      route,
+      message: CURSOR_RETIRED_MESSAGE,
+      setupRequired: false,
+      fallback: false
+    })
+    return
+  }
   // The contained argv never resumes a prior chat, so keep the run state
   // honest rather than letting a stale caller claim a session is resumed.
   payload.providerSessionId = null
@@ -38596,7 +38607,7 @@ const grokAdapters: ProviderAdapter<AgentRunPayload, Electron.IpcMainInvokeEvent
   }
 ]
 
-// Cursor Path-B: resolve cursor-agent and spawn the contained --sandbox argv.
+// Keep the Cursor adapter identity and cancellation for historical records.
 const cursorAdapters: ProviderAdapter<AgentRunPayload, Electron.IpcMainInvokeEvent>[] = [
   {
     ...defaultProviderDescriptor('cursor'),
@@ -60218,7 +60229,6 @@ if (isGeminiMcpBridgeProcess) {
       fetchCodexUsageSnapshot,
       fetchClaudeUsageSnapshot,
       fetchKimiUsageSnapshot,
-      fetchCursorUsageSnapshot,
       fetchAntigravityUsageSnapshot: () =>
         antigravityUsageSnapshotFetcherRef?.() ?? Promise.resolve(null),
       fetchQuotaSnapshotHook: createTaskWraithQuotaSnapshotHook({
@@ -61072,9 +61082,6 @@ if (isGeminiMcpBridgeProcess) {
           }
         }
         if (provider === 'claude') return fetchClaudeUsageSnapshot({ force })
-        // Cursor has no CLI usage command — read the editor dashboard token
-        // and hit Cursor's period-usage RPC (same path as Limit Counter).
-        if (provider === 'cursor') return fetchCursorUsageSnapshot({ force })
         // Ollama's Session (5H) + Weekly meters come from the imported
         // ollama.com web session; unconfigured returns an explicit tombstone.
         if (provider === 'ollama') return fetchOllamaWebUsageSnapshot({ force })
@@ -62055,8 +62062,7 @@ if (isGeminiMcpBridgeProcess) {
     // hierarchical provider→model picker. Async (the Codex live list +
     // Ollama tags can take seconds); fires on establish and pushes through
     // the broadcaster whenever it lands.
-    // Gemini remains retired and static iOS offers remain unchanged. Kimi's
-    // credential-blind config projection and S4's admitted AntiGravity rows
+    // Kimi's credential-blind config projection and the admitted AntiGravity rows
     // are the dynamic catalogs; neither exposes provider credentials.
     const remoteProviderModelsPublisher = createRemoteProviderModelsPublisher({
       build: async () => {

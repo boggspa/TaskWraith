@@ -7,7 +7,11 @@ import type {
   ProviderId
 } from './store/types'
 import { toolingControlRows } from './ProviderCapabilities'
-import { ANTIGRAVITY_PROVIDER_ID, isLiveSelectableProvider } from '../shared/retiredProviders'
+import {
+  ANTIGRAVITY_PROVIDER_ID,
+  CURSOR_RETIRED_MESSAGE,
+  isLiveSelectableProvider
+} from '../shared/retiredProviders'
 import { codexModelRetiresAt, isCodexModelRetired } from '../shared/codexModelLifecycle'
 import {
   isPreviewModelPlaceholder,
@@ -76,9 +80,12 @@ export class ProviderPreflightService {
     // already encodes. Let it fall through to the availability check below so a
     // key-only user is not blocked here with retirement copy, while a
     // no-lane user still blocks with the status's lane-accurate reason.
-    // Retired providers (gemini) keep this hard structural block.
+    // Retired providers keep this hard structural block.
     if (!isLiveSelectableProvider(input.provider) && input.provider !== ANTIGRAVITY_PROVIDER_ID) {
-      const reason = `${label} is unavailable for new runs. Chat history is preserved; start a new chat with another provider to continue.`
+      const reason =
+        input.provider === 'cursor'
+          ? CURSOR_RETIRED_MESSAGE
+          : `${label} is unavailable for new runs. Chat history is preserved; start a new chat with another provider to continue.`
       return {
         provider: input.provider,
         state: 'blocked',

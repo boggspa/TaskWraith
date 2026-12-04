@@ -115,7 +115,6 @@ const PROVIDER_ORDER: ProviderId[] = [
   'codex',
   'claude',
   'kimi',
-  'cursor',
   'grok',
   'ollama',
   'pi',
@@ -125,7 +124,6 @@ const PROVIDER_ORDER: ProviderId[] = [
 ]
 const OPTIONAL_PROVIDERS = new Set<ProviderId>([
   'kimi',
-  'cursor',
   'grok',
   'ollama',
   'pi',
@@ -142,8 +140,7 @@ const PROVIDER_DESCRIPTIONS: Record<ProviderId, string> = {
     'Anthropic Claude Code for careful reasoning and edits. OAuth or API-key setup happens on the Mac.',
   kimi:
     'Moonshot Kimi over structurally admitted ACP. Structural admission is always enabled; compatible unreviewed runtimes are labelled unattested-development. Managed credentials come from the current Kimi Code OAuth login or a provider key in ~/.kimi-code/config.toml and do not bypass compatibility checks.',
-  cursor:
-    'Cursor Composer via the Cursor CLI. Sign in on the Mac with cursor-agent login; runs use a contained OS sandbox.',
+  cursor: 'Cursor is retired for new runs. Existing chats remain visible in history.',
   grok: 'xAI Grok runs through its local CLI. TaskWraith does not read Grok credentials remotely.',
   ollama:
     'Local Ollama models run on the Mac with no cloud account required. Pull at least one local model on the Mac.',
@@ -167,8 +164,7 @@ const SETUP_HINTS: Record<ProviderId, string> = {
   claude: 'On your Mac, open TaskWraith Settings or run the Claude auth flow.',
   kimi:
     'On your Mac, use `kimi login` or configure a provider key in ~/.kimi-code/config.toml. TaskWraith always applies stable identity, bounded startup, and ACP compatibility checks; admitted unreviewed runtimes are labelled unattested-development. A Kimi API key saved in TaskWraith Settings authenticates runs when no Kimi Code login is present.',
-  cursor:
-    'On your Mac, install cursor-agent if needed, then run cursor-agent login in Terminal.',
+  cursor: 'Use Grok for new chats.',
   grok: 'On your Mac, install the Grok CLI and finish xAI/Grok sign-in there.',
   ollama: 'On your Mac, install Ollama, start the service, then pull a supported model.',
   // Opt-in provider; not in PROVIDER_ORDER, so this placeholder is not surfaced.
@@ -365,14 +361,13 @@ function deriveProviderStatus(
     availability.authState === 'unknown' ||
     availability.authState === 'not-observable' ||
     availability.authState === 'not-queried' ||
-    provider === 'grok' ||
-    provider === 'cursor'
+    provider === 'grok'
   ) {
     return {
       kind: 'notObservable',
       text: 'Not observable',
       detail:
-        provider === 'grok' || provider === 'cursor'
+        provider === 'grok'
           ? `${providerLabel(provider)} CLI is available on the Mac; the CLI may still ask for sign-in when a run starts.`
           : `${providerLabel(provider)} is available, but TaskWraith cannot prove account sign-in from the remote snapshot.`
     }
@@ -437,7 +432,6 @@ function providerSetupHintsForProvider(
   provider: ProviderId,
   providerSetup: readonly TaskWraithPluginActivatedProviderSetup[]
 ): RemoteFirstLaunchProviderSetupHint[] {
-  if (provider === 'cursor') return []
   return providerSetup
     .filter((entry) => entry.setup.provider === provider)
     .map((entry) => ({
