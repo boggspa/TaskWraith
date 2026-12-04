@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
+import { LIVE_SELECTABLE_PROVIDER_IDS } from '../../shared/retiredProviders'
 import { coerceProviderForPersistence } from './ProviderOfferPersistence'
 
 describe('coerceProviderForPersistence', () => {
@@ -8,7 +9,7 @@ describe('coerceProviderForPersistence', () => {
   }
 
   it('retains every static provider independently of run-management maturity', () => {
-    for (const provider of ['codex', 'claude', 'kimi', 'cursor', 'grok', 'ollama', 'pi'] as const) {
+    for (const provider of LIVE_SELECTABLE_PROVIDER_IDS) {
       expect(coerceProviderForPersistence(provider, walled, () => false)).toBe(provider)
     }
   })
@@ -27,9 +28,10 @@ describe('coerceProviderForPersistence', () => {
     ).toBe('antigravity')
   })
 
-  it('fails closed for walled AntiGravity and historical Gemini', () => {
+  it('fails closed for walled AntiGravity and retired providers', () => {
     const keyProbe = vi.fn(() => false)
     expect(coerceProviderForPersistence('antigravity', walled, keyProbe)).toBe('claude')
     expect(coerceProviderForPersistence('gemini', walled, keyProbe)).toBe('claude')
+    expect(coerceProviderForPersistence('cursor', walled, keyProbe)).toBe('claude')
   })
 })
