@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { MAX_VISIBLE_TERMINAL_SESSIONS, keepVisibleTerminalSessions } from './TerminalWorkbench'
 
 const workbenchSource = readFileSync(new URL('./TerminalWorkbench.tsx', import.meta.url), 'utf8')
+const paneBodySource = readFileSync(new URL('./TerminalPaneBody.tsx', import.meta.url), 'utf8')
 const sidebarSource = readFileSync(new URL('./Sidebar.tsx', import.meta.url), 'utf8')
 
 describe('TerminalWorkbench persistent sessions', () => {
@@ -23,7 +24,7 @@ describe('TerminalWorkbench persistent sessions', () => {
       'session-5'
     ])
     expect(workbenchSource).not.toContain('terminal.kill(oldestSession')
-    expect(workbenchSource).toContain('window.api.terminal.detach(sessionId)')
+    expect(paneBodySource).toContain('window.api.terminal.detach(sessionId)')
   })
 
   it('routes New Terminal Session through the shared CLI picker', () => {

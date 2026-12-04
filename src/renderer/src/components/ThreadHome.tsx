@@ -25,7 +25,8 @@ import {
   XSymbolIcon
 } from './AppChromeSymbols'
 import { DigitOdometer } from './DigitOdometer'
-import { MeshCanvasPanel, type MeshCanvasPanelHandle } from './MeshCanvasPanel'
+import type { MeshCanvasPanelHandle } from './MeshCanvasPanel'
+import { MeshCanvasPanel } from './lazyHeavyPanels'
 import { ProviderBrandLogoIcon } from './icons/ProviderBrandLogo'
 import { SimulatorCanvasPanel } from './SimulatorCanvasPanel'
 import { TelemetryCanvasPanel } from './TelemetryCanvasPanel'

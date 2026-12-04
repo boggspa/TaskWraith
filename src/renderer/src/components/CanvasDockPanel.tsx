@@ -35,7 +35,8 @@ import {
   subscribeSimulatorCanvasOpenRequests
 } from '../lib/simulatorCanvasLaunch'
 import { shouldOpenMeshFromChatRehydrate } from '../lib/simulatorCanvasPanelHelpers'
-import { MeshCanvasPanel, toMeshSceneSummary } from './MeshCanvasPanel'
+import { toMeshSceneSummary } from '../lib/meshSceneSummary'
+import { MeshCanvasPanel } from './lazyHeavyPanels'
 import { SimulatorCanvasPanel } from './SimulatorCanvasPanel'
 import type {
   CanvasPopoutSessionSeed,

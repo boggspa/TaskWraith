@@ -202,7 +202,7 @@ import {
   appendComposerVoiceTranscript
 } from './ComposerVoiceInput'
 import type { ComposerVoiceCaptureState } from './ComposerVoiceInput'
-import { TerminalPanel } from './TerminalPanel'
+import { TerminalPanel } from './lazyHeavyPanels'
 import { usePerChatState } from '../hooks/usePerChatState'
 import { shouldOfferPlanImport } from '../lib/planImport'
 import { hasResolvedMention } from '../lib/mentionHighlight'
