@@ -6,13 +6,29 @@ TaskWraith's orchestration, local history, and workspace authority stay on your
 machine, while selected cloud providers still receive the prompt and run
 context needed to answer.
 
-## Unreleased
+## 0.1.1 - 2026-12-04
 
-### Release preparation
+### Collaboration and performance
 
-- Open the 0.1.1 development cycle with the public Release build identity and
-  its independent update feed. The immutable 1.9.9 bridge and 0.1.0 debut remain
-  available for migration and repair; this change does not publish a new build.
+- Panels and Teams have a simpler collaboration composer. Team participants
+  stream into the shared transcript, and queued follow-ups reach the intended
+  teammate.
+- Startup and chat navigation do less work up front. The desktop Host starts
+  without waiting for model discovery, and the renderer loads Mesh Canvas and
+  terminal components on demand.
+
+### Providers and models
+
+- Model pickers and rosters share refreshed runtime catalogues, with better
+  handling of provider-specific model identifiers, effort levels and limits.
+  Discovery expands for Codex, Claude, Kimi, AntiGravity, Mistral, Pi and Ollama.
+- AntiGravity is now a first-class provider. Cursor is retired from live runs,
+  and existing Cursor chats remain available in history.
+
+### Downloads
+
+- The GitHub release includes a notarized DMG for Apple Silicon Macs. Download
+  and install it manually.
 
 ## 1.9.9 - 2026-10-09
 
