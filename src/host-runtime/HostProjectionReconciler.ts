@@ -177,6 +177,7 @@ export class HostProjectionReconciler {
   private readonly owns?: (effect: HostDomainEffectDto) => boolean
   private readonly captureComplete?: () => boolean
   private baseline: HostSnapshot | null = null
+  private initialProviderBaseline: HostSnapshot | null = null
   /** Consecutive incomplete captures refused since the last complete one. */
   private incompleteCaptures = 0
   private scheduled: unknown = null
@@ -231,6 +232,9 @@ export class HostProjectionReconciler {
     this.baseline = this.admit(baseline, HOST_PROJECTION_BASELINE_INCOMPLETE_LIMIT)
       ? baseline.snapshot
       : null
+    // The run window may be incomplete, but the provider inventory is already
+    // visible to clients and catalog discovery can update it during startup.
+    if (!this.baseline) this.initialProviderBaseline = baseline.snapshot
     this.running = true
     this.scheduleNext()
   }
@@ -249,6 +253,7 @@ export class HostProjectionReconciler {
     const active = this.inFlight
     if (active) await active.catch(() => undefined)
     this.baseline = null
+    this.initialProviderBaseline = null
   }
 
   /** Run one reconciliation now; concurrent callers share the same pass. */
@@ -300,23 +305,29 @@ export class HostProjectionReconciler {
   private async performReconcile(): Promise<HostProjectionReconcileResult> {
     const captured = await this.captureValidSnapshot()
     if (!captured) return this.unavailable('capture_failed')
-    if (!this.baseline) {
-      if (!this.admit(captured, HOST_PROJECTION_BASELINE_INCOMPLETE_LIMIT)) {
-        return this.unavailable('capture_incomplete')
-      }
-      this.baseline = captured.snapshot
-      return { kind: 'initialized', position: positionOf(captured.snapshot) }
-    }
-    if (!this.admit(captured, HOST_PROJECTION_TICK_INCOMPLETE_LIMIT)) {
-      return this.unavailable('capture_incomplete')
-    }
+    const initializing = !this.baseline
+    const limit = initializing
+      ? HOST_PROJECTION_BASELINE_INCOMPLETE_LIMIT
+      : HOST_PROJECTION_TICK_INCOMPLETE_LIMIT
+    if (!this.admit(captured, limit)) return this.unavailable('capture_incomplete')
     const current = captured.snapshot
+    const baseline = this.baseline ?? this.initialProviderBaseline
+    if (!baseline) {
+      this.baseline = current
+      return { kind: 'initialized', position: positionOf(current) }
+    }
 
-    const advanced = await this.advanceBaseline(current)
-    if (advanced.kind !== 'ready') return advanced
-    this.baseline = advanced.baseline
+    const advanced = await this.advanceBaseline(baseline, current)
+    if (advanced.kind !== 'ready') {
+      if (advanced.kind === 'rebased') this.initialProviderBaseline = null
+      return advanced
+    }
+    this.initialProviderBaseline = null
+    this.baseline = initializing
+      ? { ...advanced.current, providers: advanced.baseline.providers }
+      : advanced.baseline
 
-    const before = comparableBaseline(advanced.baseline, advanced.current)
+    const before = comparableBaseline(this.baseline, advanced.current)
     // Both are decoded already: the capture when it was taken, the baseline
     // likewise or by the delta apply that advanced it.
     const diff = diffDecodedHostSnapshots(before, advanced.current)
@@ -325,7 +336,10 @@ export class HostProjectionReconciler {
     const effects = owns ? diff.effects.filter((effect) => !owns(effect)) : diff.effects
     if (effects.length === 0) {
       this.baseline = advanced.current
-      return { kind: 'unchanged', position: positionOf(advanced.current) }
+      return {
+        kind: initializing ? 'initialized' : 'unchanged',
+        position: positionOf(advanced.current)
+      }
     }
 
     let published: HostDomainDeltaPublishResult
@@ -356,8 +370,10 @@ export class HostProjectionReconciler {
     return this.unavailable('publish_failed')
   }
 
-  private async advanceBaseline(currentInput: HostSnapshot): Promise<AdvanceResult> {
-    const baseline = this.baseline as HostSnapshot
+  private async advanceBaseline(
+    baseline: HostSnapshot,
+    currentInput: HostSnapshot
+  ): Promise<AdvanceResult> {
     let current = currentInput
 
     if (

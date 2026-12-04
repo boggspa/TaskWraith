@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   createEmptyHostSnapshot,
   type HostApprovalProjection,
+  type HostProviderModelProjection,
   type HostRunProjection,
   type HostSnapshot,
   type HostThreadProjection
@@ -24,6 +25,7 @@ describe('HostProjectionReconciler', () => {
   let threads: HostThreadProjection[]
   let approvals: HostApprovalProjection[]
   let runs: HostRunProjection[]
+  let providers: HostProviderModelProjection[]
 
   beforeEach(() => {
     dataDir = mkdtempSync(join(tmpdir(), 'host-reconcile-'))
@@ -34,6 +36,7 @@ describe('HostProjectionReconciler', () => {
     threads = []
     approvals = []
     runs = []
+    providers = []
   })
 
   afterEach(() => {
@@ -52,6 +55,7 @@ describe('HostProjectionReconciler', () => {
       threads: JSON.parse(JSON.stringify(threads)) as HostThreadProjection[],
       approvals: JSON.parse(JSON.stringify(approvals)) as HostApprovalProjection[],
       runs: JSON.parse(JSON.stringify(runs)) as HostRunProjection[],
+      providers: [...providers],
       recovery: {
         reopenStatus: 'clean',
         lastGeneration: position.generation,
@@ -264,6 +268,45 @@ describe('HostProjectionReconciler', () => {
       })
       expect(journal()).toEqual(['tombstone:run:run-49', 'upsert:run:run-new'])
       reconciler.stop()
+    })
+
+    it('publishes startup catalog changes when the other families establish their baseline', async () => {
+      let loaded = false
+      const reconciler = open({ captureComplete: () => loaded })
+      const ollama = {
+        providerId: 'ollama',
+        displayProvider: 'Ollama',
+        shortCode: 'OLL',
+        available: true
+      }
+      const codex = {
+        providerId: 'codex',
+        displayProvider: 'Codex',
+        shortCode: 'CDX',
+        available: true
+      }
+      providers = [ollama]
+      await reconciler.start()
+
+      // A provider effect that already entered the journal must not be published again.
+      providers = [{ ...ollama, modelId: 'qwen4' }, codex]
+      store.append({ kind: 'upsert', family: 'provider', entityId: 'p0:5:codex', payload: codex })
+      await expect(reconciler.reconcileNow()).resolves.toMatchObject({
+        reason: 'capture_incomplete'
+      })
+      runs = held()
+      loaded = true
+
+      await expect(reconciler.reconcileNow()).resolves.toMatchObject({
+        kind: 'published',
+        count: 2
+      })
+      expect(journal()).toEqual([
+        'upsert:provider:p0:5:codex',
+        'tombstone:provider:p0:6:ollama',
+        'upsert:provider:p1:6:ollama:5:qwen4'
+      ])
+      await reconciler.stop()
     })
 
     it('holds a baseline back only so long, then proceeds as before', async () => {

@@ -207,6 +207,7 @@ function harness(
       supportsApprovals: false,
       supportsQuestions: false,
       providerIds: [],
+      getOffers: vi.fn(() => undefined),
       refreshOffers: vi.fn(async () => undefined)
     },
     interactions: new HostNodeInteractionRegistry(),
@@ -369,10 +370,16 @@ describe('HostNodeProductionServer', () => {
     await expect(h.server.stop()).resolves.toBeUndefined()
   })
 
-  it('prewarms dynamic provider catalogs before composing the first projection', async () => {
+  it('opens the listener while dynamic catalogs load and reconciles refreshed offers', async () => {
     const h = harness()
+    let releaseOllama = () => {}
+    const pendingOllama = new Promise<void>((resolve) => {
+      releaseOllama = resolve
+    })
     const refreshOffers = vi.fn(async (providerId: string) => {
-      h.order.push(`offers:${providerId}`)
+      if (providerId === 'antigravity') throw new Error('discovery failed')
+      await pendingOllama
+      return { providerId, models: [], postures: [], offerRevision: 'live' }
     })
     const registry = h.domain.registry as unknown as {
       providerIds: readonly string[]
@@ -381,12 +388,20 @@ describe('HostNodeProductionServer', () => {
     registry.providerIds = ['ollama', 'antigravity']
     registry.refreshOffers = refreshOffers
 
-    await h.server.start()
+    try {
+      await h.server.start()
+      expect(h.server.phase).toBe('running')
+      expect(h.listener.start).toHaveBeenCalledOnce()
+      expect(refreshOffers).toHaveBeenCalledWith('ollama')
+      expect(refreshOffers).toHaveBeenCalledWith('antigravity')
+      expect(h.composition.reconcileProjection).not.toHaveBeenCalled()
 
-    expect(refreshOffers).toHaveBeenCalledWith('ollama')
-    expect(refreshOffers).toHaveBeenCalledWith('antigravity')
-    expect(h.order.indexOf('offers:antigravity')).toBeLessThan(h.order.indexOf('composition'))
-    await h.server.stop()
+      releaseOllama()
+      await vi.waitFor(() => expect(h.composition.reconcileProjection).toHaveBeenCalledOnce())
+    } finally {
+      releaseOllama()
+      await h.server.stop()
+    }
   })
 
   it('injects the canonical lease path into the domain over caller-supplied options', async () => {
@@ -428,7 +443,7 @@ describe('HostNodeProductionServer', () => {
       createDomain: () => {
         return {
           ...h.domain,
-          registry: { supportsApprovals: true, supportsQuestions: true }
+          registry: { ...h.domain.registry, supportsApprovals: true, supportsQuestions: true }
         } as never
       }
     })

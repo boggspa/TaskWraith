@@ -130,6 +130,27 @@ function hasAsciiControlCharacter(value: string): boolean {
   })
 }
 
+function pairedDeltas(frame: HostDeltasFrame): HostDeltasFrame {
+  const result = frame.result
+  if (result.kind !== 'deltas' || !result.deltas.some((delta) => delta.family === 'provider')) {
+    return frame
+  }
+  // Released iOS caches key provider rows by providerId alone. A model delta
+  // has a composite id, so the paired cursor cannot advance through this batch.
+  // Use the existing snapshot recovery flow, which accepts all the model rows.
+  return {
+    ...frame,
+    result: {
+      kind: 'full_resnapshot_required',
+      reason: 'previous_cursor_mismatch',
+      generation: result.generation,
+      cursor: result.toCursor,
+      clientGeneration: result.generation,
+      clientCursor: result.fromCursor
+    }
+  }
+}
+
 function defaultScheduleRetry(
   callback: () => void,
   delayMs: number
@@ -305,7 +326,7 @@ export class PairedHostProjectionGateway {
       case 'deltas.since':
         return {
           kind: 'deltas.since',
-          frame: await session.client.getDeltasSince(request.params)
+          frame: pairedDeltas(await session.client.getDeltasSince(request.params))
         }
       case 'thread.offers':
         return {
@@ -374,7 +395,7 @@ export class PairedHostProjectionGateway {
   private bindClientEvents(session: PairedHostProjectionSession): void {
     session.client.on('deltas', (frame: HostDeltasFrame) => {
       if (!this.isCurrent(session)) return
-      this.safeSend(session, PAIRED_HOST_PROJECTION_METHODS.deltas, frame)
+      this.safeSend(session, PAIRED_HOST_PROJECTION_METHODS.deltas, pairedDeltas(frame))
     })
     session.client.on('health', (frame: HostHealthFrame) => {
       if (!this.isCurrent(session)) return

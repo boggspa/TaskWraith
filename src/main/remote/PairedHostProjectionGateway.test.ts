@@ -117,17 +117,19 @@ class FakeHostClient extends EventEmitter {
     this.order.push('snapshot')
     return snapshotFrame()
   })
-  readonly getDeltasSince = vi.fn(async (position: { generation: number; cursor: number }) => ({
-    type: 'host.deltas',
-    protocolVersion: 2,
-    result: {
-      kind: 'deltas',
-      generation: position.generation,
-      fromCursor: position.cursor,
-      toCursor: position.cursor,
-      deltas: []
-    }
-  }))
+  readonly getDeltasSince = vi.fn(
+    async (position: { generation: number; cursor: number }): Promise<HostDeltasFrame> => ({
+      type: 'host.deltas',
+      protocolVersion: 2,
+      result: {
+        kind: 'deltas',
+        generation: position.generation,
+        fromCursor: position.cursor,
+        toCursor: position.cursor,
+        deltas: []
+      }
+    })
+  )
   readonly lookupReceipt = vi.fn(async () => receipt())
   readonly getThreadOffers = vi.fn(async (threadId: string) => ({
     threadId,
@@ -340,6 +342,59 @@ describe('PairedHostProjectionGateway', () => {
     h.fake.emit('deltas', deltas, 3)
     expect(h.sent).toHaveLength(2)
     expect(h.fake.close).toHaveBeenCalledOnce()
+  })
+
+  it('requests a snapshot for composite provider deltas on paired push and replay', async () => {
+    const h = harness()
+    await h.attach()
+    h.sent.length = 0
+    const catalogUpdate: HostDeltasFrame = {
+      type: 'host.deltas',
+      protocolVersion: 2,
+      result: {
+        kind: 'deltas',
+        generation: 3,
+        fromCursor: 4,
+        toCursor: 5,
+        deltas: [
+          {
+            projectionVersion: 2,
+            generation: 3,
+            previousCursor: 4,
+            cursor: 5,
+            family: 'provider',
+            kind: 'upsert',
+            entityId: 'p1:6:ollama:5:qwen4',
+            payload: {
+              providerId: 'ollama',
+              modelId: 'qwen4',
+              displayProvider: 'Ollama',
+              shortCode: 'OLL',
+              available: true
+            },
+            at: '2026-08-09T20:00:01.000Z'
+          }
+        ]
+      }
+    }
+    const resnapshot: HostDeltasFrame = {
+      ...catalogUpdate,
+      result: {
+        kind: 'full_resnapshot_required',
+        reason: 'previous_cursor_mismatch',
+        generation: 3,
+        cursor: 5,
+        clientGeneration: 3,
+        clientCursor: 4
+      }
+    }
+
+    h.fake.emit('deltas', catalogUpdate, 1)
+    expect(h.sent).toEqual([{ method: PAIRED_HOST_PROJECTION_METHODS.deltas, params: resnapshot }])
+    h.fake.getDeltasSince.mockResolvedValueOnce(catalogUpdate)
+    await expect(
+      h.gateway.request(DEVICE_KEY, { kind: 'deltas.since', params: { generation: 3, cursor: 4 } })
+    ).resolves.toEqual({ kind: 'deltas.since', frame: resnapshot })
   })
 
   it('validates read requests through the Host transport codec', async () => {

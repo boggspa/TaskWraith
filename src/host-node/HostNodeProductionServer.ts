@@ -449,6 +449,7 @@ export class HostNodeProductionServer {
   private domain: HostNodeDomainPorts | null = null
   private composition: HostStandaloneComposition | null = null
   private listener: HostNodeProductionListener | null = null
+  private providerWarmup: Promise<void> | null = null
   private disposeResources: (() => boolean | Promise<boolean>) | null = null
   private permissionConsentAuthority: HostNodePermissionConsentAuthority | null = null
   private threadCatalogue: ThreadCatalogueClient | null = null
@@ -753,26 +754,6 @@ export class HostNodeProductionServer {
             }
           : {})
       })
-      // The first projection is also the baseline for every later Host delta.
-      // Resolve account-dependent provider catalogs before that baseline so a
-      // cold Host cannot publish the initial empty Ollama/AGY offer set and
-      // then leave clients with a permanently incomplete roster.
-      const registry = this.domain.registry as typeof this.domain.registry & {
-        readonly providerIds?: readonly string[]
-        readonly refreshOffers?: (providerId: string) => Promise<unknown>
-      }
-      if (Array.isArray(registry.providerIds) && typeof registry.refreshOffers === 'function') {
-        await Promise.all(
-          registry.providerIds.map(async (providerId) => {
-            try {
-              await registry.refreshOffers!(providerId)
-            } catch {
-              // Provider adapters close their own failures; one slow/broken
-              // catalog must not prevent the other providers from publishing.
-            }
-          })
-        )
-      }
       if (this.stopRequested) return
       const capabilities = this.capabilities()
       const perfSnapshotFile = resolveHostPerfSnapshotFile(
@@ -1066,6 +1047,7 @@ export class HostNodeProductionServer {
       if (this.stopRequested) return
       this.publishRegistryEntry()
       this.phaseValue = 'running'
+      this.providerWarmup = this.warmProviderOffers(this.domain.registry)
     } catch (error) {
       this.clearSignals()
       try {
@@ -1134,6 +1116,8 @@ export class HostNodeProductionServer {
     this.orphanCustody = null
     this.threadRecovery?.dispose()
     try {
+      await this.providerWarmup
+      this.providerWarmup = null
       await this.domain?.shutdown()
     } catch (error) {
       throw new Error('Production Host domain cleanup failed; retaining profile authority.', {
@@ -1405,6 +1389,18 @@ export class HostNodeProductionServer {
       }
     }
     this.signals.clear()
+  }
+
+  private async warmProviderOffers(registry: HostNodeDomainPorts['registry']): Promise<void> {
+    // Start with the built-in inventory. Publish account-dependent rows through
+    // the same journal as other projection changes as each provider answers.
+    await Promise.allSettled(
+      registry.providerIds.map(async (providerId) => {
+        const before = registry.getOffers(providerId)
+        const after = await registry.refreshOffers(providerId)
+        if (before !== after && !this.stopRequested) this.queueReconciliation()
+      })
+    )
   }
 
   private queueReconciliation(): void {
