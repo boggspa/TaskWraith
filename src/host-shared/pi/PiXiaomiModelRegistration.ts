@@ -56,10 +56,12 @@ export function writePiXiaomiModelRegistration(input: {
     throw new TypeError('Pi Xiaomi model id is invalid.')
   }
   if (!isPiXiaomiTokenPlanUpstream(input.upstream)) return false
-  if (modelId !== PI_XIAOMI_ULTRASPEED_SPEC.id && !PI_XIAOMI_REGISTERED_MODEL_IDS.includes(modelId)) return false
-  const model = modelId === PI_XIAOMI_ULTRASPEED_SPEC.id
-    ? { ...PI_XIAOMI_ULTRASPEED_SPEC, modelId, label: 'MiMo V2.6 Pro UltraSpeed' }
-    : findPiStaticModel(`${input.upstream}/${modelId}`)
+  if (modelId !== PI_XIAOMI_ULTRASPEED_SPEC.id && !PI_XIAOMI_REGISTERED_MODEL_IDS.includes(modelId))
+    return false
+  const model =
+    modelId === PI_XIAOMI_ULTRASPEED_SPEC.id
+      ? { ...PI_XIAOMI_ULTRASPEED_SPEC, modelId, label: 'MiMo V2.6 Pro UltraSpeed' }
+      : findPiStaticModel(`${input.upstream}/${modelId}`)
   if (!model) return false
 
   const config = {

@@ -658,9 +658,15 @@ export function grokUsageMatchesSharedPool(
   if (!shared || snapshot?.confidence !== 'observed') return false
   if (isGrokSharedSubscription(snapshot)) return true
   if (snapshot.planLabel || snapshot.usageKind !== 'weekly_limit') return false
-  const resetDifference = Math.abs(Date.parse(shared.resetAt ?? '') - Date.parse(snapshot.resetAt ?? ''))
-  return resetDifference <= 120_000 && snapshot.creditsUsedPercent !== null &&
-    shared.usedPercent !== undefined && Math.abs(shared.usedPercent - snapshot.creditsUsedPercent) <= 1
+  const resetDifference = Math.abs(
+    Date.parse(shared.resetAt ?? '') - Date.parse(snapshot.resetAt ?? '')
+  )
+  return (
+    resetDifference <= 120_000 &&
+    snapshot.creditsUsedPercent !== null &&
+    shared.usedPercent !== undefined &&
+    Math.abs(shared.usedPercent - snapshot.creditsUsedPercent) <= 1
+  )
 }
 
 function compactGrokCell(
@@ -802,7 +808,8 @@ export function CompactModelUsageGrid({
     ),
     ...(hasX ? (['x'] as const) : []),
     ...(entriesByProvider.get('cursor')?.quotaSource === 'cursor-dashboard-usage'
-      ? (['cursor'] as const) : []),
+      ? (['cursor'] as const)
+      : []),
     ...(entriesByProvider.has('minimax') ? (['minimax'] as const) : []),
     ...(hasOllamaCells || ollamaReason ? (['ollama'] as const) : []),
     ...(hasAntigravityCells || antigravityReason ? (['antigravity'] as const) : []),

@@ -216,7 +216,9 @@ async function buildOfficialAgyEvidence(
   // Retain historical signed evidence for schedules created before the terms changed.
   const oldRiskTimestamp = facts.settings?.antigravityOptInAcceptedAt
   const legacyRiskEvidence: Record<string, number> =
-    typeof oldRiskTimestamp === 'number' && Number.isFinite(oldRiskTimestamp) && oldRiskTimestamp > 0
+    typeof oldRiskTimestamp === 'number' &&
+    Number.isFinite(oldRiskTimestamp) &&
+    oldRiskTimestamp > 0
       ? { riskConsentAcceptedAt: oldRiskTimestamp }
       : {}
   const launch = await prepareAntigravityProviderLaunch(

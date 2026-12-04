@@ -10,9 +10,7 @@ import {
 
 describe('HostStandaloneProviderMatrix', () => {
   it('composes the live-selectable set once in canonical order', () => {
-    expect(hostStandaloneComposedProviderIds()).toEqual([
-      ...LIVE_SELECTABLE_PROVIDER_IDS
-    ])
+    expect(hostStandaloneComposedProviderIds()).toEqual([...LIVE_SELECTABLE_PROVIDER_IDS])
 
     const liveRows = hostStandaloneProviderMatrix().filter((row) => row.kind === 'live')
     expect(liveRows.map((row) => row.providerId)).toEqual([...LIVE_SELECTABLE_PROVIDER_IDS])

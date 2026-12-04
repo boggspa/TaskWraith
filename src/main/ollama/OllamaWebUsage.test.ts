@@ -29,13 +29,22 @@ describe('resetDescriptionToIso', () => {
 
 describe('buildOllamaWebUsageSnapshot', () => {
   it('projects the dollar allowance and drops superseded rolling windows', () => {
-    const monthly = buildOllamaWebUsageSnapshot({
-      ...RESULT, monthly: { usedUsd: 15, totalUsd: 60, resetDescription: 'Resets in 5d' }
-    }, NOW)
-    expect(monthly.windows).toMatchObject([{
-      id: 'ollama-monthly', usedPercent: 25, remainingPercent: 75,
-      limitLabel: '$15.00 of $60.00 used', resetAt: '2026-08-23T12:00:00.000Z'
-    }])
+    const monthly = buildOllamaWebUsageSnapshot(
+      {
+        ...RESULT,
+        monthly: { usedUsd: 15, totalUsd: 60, resetDescription: 'Resets in 5d' }
+      },
+      NOW
+    )
+    expect(monthly.windows).toMatchObject([
+      {
+        id: 'ollama-monthly',
+        usedPercent: 25,
+        remainingPercent: 75,
+        limitLabel: '$15.00 of $60.00 used',
+        resetAt: '2026-08-23T12:00:00.000Z'
+      }
+    ])
   })
 
   it('maps both meters onto the Session/Weekly windows the card expects', () => {

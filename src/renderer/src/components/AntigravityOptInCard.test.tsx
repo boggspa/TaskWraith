@@ -24,9 +24,7 @@ describe('AntigravityOptInCard', () => {
   })
 
   it('keeps Gemini API disclosure separate and explicit inside the card', () => {
-    const html = renderToStaticMarkup(
-      <AntigravityOptInCard onChange={() => {}} />
-    )
+    const html = renderToStaticMarkup(<AntigravityOptInCard onChange={() => {}} />)
 
     expect(html).toContain('Gemini API (BYO key; separate billing)')
     expect(html).toContain('I understand the separate Gemini API billing')
@@ -35,9 +33,7 @@ describe('AntigravityOptInCard', () => {
   })
 
   it('defaults to the official CLI transport from a fresh profile', () => {
-    const html = renderToStaticMarkup(
-      <AntigravityOptInCard onChange={() => {}} />
-    )
+    const html = renderToStaticMarkup(<AntigravityOptInCard onChange={() => {}} />)
 
     expect(html).toContain('Transport')
     expect(html).toContain('Use the official ACP transport')
@@ -52,11 +48,7 @@ describe('AntigravityOptInCard', () => {
 
   it('reflects an ACP preference that runs the connected binary lane', () => {
     const html = renderToStaticMarkup(
-      <AntigravityOptInCard
-        cliAvailable
-        antigravityUseAcp
-        onChange={() => {}}
-      />
+      <AntigravityOptInCard cliAvailable antigravityUseAcp onChange={() => {}} />
     )
 
     const input = html.match(/<input[^>]*data-testid="antigravity-use-acp"[^>]*>/)?.[0]
@@ -71,9 +63,7 @@ describe('AntigravityOptInCard', () => {
   })
 
   it('presents the API-key lane as normal BYO-key setup without AGY risk framing', () => {
-    const html = renderToStaticMarkup(
-      <AntigravityOptInCard onChange={() => {}} />
-    )
+    const html = renderToStaticMarkup(<AntigravityOptInCard onChange={() => {}} />)
     const apiSection = html.match(
       /<section class="settings-antigravity-gemini-api-section"[\s\S]*?<\/section>/
     )?.[0]

@@ -106,7 +106,6 @@ describe('HostNodeProviderRegistry', () => {
           interactions
         })
     ).toThrow('non-live')
-
   })
 
   it('accepts the live AntiGravity adapter', () => {
@@ -201,7 +200,6 @@ describe('HostNodeProviderRegistry', () => {
       postures: []
     }))
     const conditional = fakeProvider('antigravity', {
-
       offers: {
         providerId: 'antigravity',
         offerRevision: 'not-admitted',
@@ -256,7 +254,6 @@ describe('HostNodeProviderRegistry', () => {
     const registry = new HostNodeProviderRegistry({
       providers: [
         fakeProvider('antigravity', {
-
           offers: {
             providerId: 'antigravity',
             offerRevision: 'runtime-empty',

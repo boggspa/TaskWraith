@@ -164,7 +164,10 @@ export function parseGrokBillingLogUsage(
   const config = entry?.ctx?.config
   if (!entry || !config) return null
   const priorUsage = priorUsageInSamePeriod(
-    entries, entries.length - 1, config, nonEmptyString(entry.ctx?.subscriptionTier)
+    entries,
+    entries.length - 1,
+    config,
+    nonEmptyString(entry.ctx?.subscriptionTier)
   )
   return snapshotFromEntry(entry, priorUsage, now)
 }

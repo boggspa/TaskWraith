@@ -82,7 +82,9 @@ function persistCombinedCatalog(
 ): Promise<void> {
   return deps.isCurrent?.() === false
     ? Promise.resolve()
-    : writeAntigravityCatalogCache(deps.agyDependencies?.cache?.userDataPath, models).catch(() => {})
+    : writeAntigravityCatalogCache(deps.agyDependencies?.cache?.userDataPath, models).catch(
+        () => {}
+      )
 }
 
 /**
@@ -209,11 +211,12 @@ export async function discoverAuthenticatedAntigravityCombinedModels(
         receiveLiveAgyRows(rows)
         return rows
       }
-    : () => discoverAuthenticatedAgyModels(settings, {
-        ...deps.agyDependencies,
-        isCurrent: deps.isCurrent,
-        onLiveModels: receiveLiveAgyRows
-      })
+    : () =>
+        discoverAuthenticatedAgyModels(settings, {
+          ...deps.agyDependencies,
+          isCurrent: deps.isCurrent,
+          onLiveModels: receiveLiveAgyRows
+        })
   const discoverGeminiApi =
     deps.discoverGeminiApi ?? discoverAuthenticatedAntigravityGeminiApiModels
   // `agy models` is an authenticated CLI round-trip and can take longer than
@@ -286,7 +289,7 @@ export async function discoverAuthenticatedAntigravityCombinedModels(
     const rows: AntigravityCombinedCatalogModel[] = []
     const seen = new Set<string>()
     const argonAgyRows =
-      (agyRows.length > 0 || (agyBinary.status === 'ok' && Boolean(agyBinary.value?.binaryPath)))
+      agyRows.length > 0 || (agyBinary.status === 'ok' && Boolean(agyBinary.value?.binaryPath))
         ? ANTIGRAVITY_ARGON_AGY_MODEL_IDS.map((id) => ({ id, label: id }))
         : []
     for (const model of [...agyRows, ...argonAgyRows]) {

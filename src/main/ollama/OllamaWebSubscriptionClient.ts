@@ -59,7 +59,10 @@ function extractUsedPercent(chunk: string, role: 'session' | 'weekly'): number |
   return undefined
 }
 
-function extractResetDescription(chunk: string, role: 'session' | 'weekly' | 'monthly'): string | undefined {
+function extractResetDescription(
+  chunk: string,
+  role: 'session' | 'weekly' | 'monthly'
+): string | undefined {
   const resume = chunk.match(/sessions?\s+resume\s+in\s+(\d+)\s*(days?|hours?)/i)
   if (resume) {
     return `Resumes in ${resume[1]}${resume[2].toLowerCase().startsWith('d') ? 'd' : 'h'}`
@@ -83,17 +86,23 @@ export function parseOllamaSettingsHtml(html: string): OllamaWebSubscriptionResu
   const rendered = normalizedRenderedPageText(html.replace(/<!--[\s\S]*?-->/g, ''))
   if (/sign in to ollama/i.test(rendered)) return null
 
-  const monthlyHeading = /(?:^|\n|\s)(?:monthly usage|free usage|included usage)(?=\s*(?:\n|:|\$))/gi
+  const monthlyHeading =
+    /(?:^|\n|\s)(?:monthly usage|free usage|included usage)(?=\s*(?:\n|:|\$))/gi
   for (const heading of rendered.matchAll(monthlyHeading)) {
     const start = heading.index + heading[0].length
-    const block = rendered.slice(start, start + 800)
-      .split(/\b(?:purchased credits|usage credit balance|models used|weekly usage|session usage)\b/i)[0]
+    const block = rendered
+      .slice(start, start + 800)
+      .split(
+        /\b(?:purchased credits|usage credit balance|models used|weekly usage|session usage)\b/i
+      )[0]
     const money = block.match(/\$\s*([\d,]+(?:\.\d+)?)\s+of\s+\$\s*([\d,]+(?:\.\d+)?)/i)
     if (!money) continue
     const usedUsd = Number(money[1].replaceAll(',', ''))
     const totalUsd = Number(money[2].replaceAll(',', ''))
     if (Number.isFinite(usedUsd) && Number.isFinite(totalUsd) && totalUsd > 0) {
-      return { monthly: { usedUsd, totalUsd, resetDescription: extractResetDescription(block, 'monthly') } }
+      return {
+        monthly: { usedUsd, totalUsd, resetDescription: extractResetDescription(block, 'monthly') }
+      }
     }
   }
   if (/\/login/i.test(html) && !/session usage|weekly usage/i.test(html)) return null

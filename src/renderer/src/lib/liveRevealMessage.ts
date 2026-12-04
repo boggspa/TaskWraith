@@ -1,5 +1,8 @@
 import type { ChatMessage, EnsembleRoundState } from '../../../main/store/types'
-import { isEnsembleRoundPresentationLive, isTeamRoundId } from '../../../shared/ensembleRoundLifecycle'
+import {
+  isEnsembleRoundPresentationLive,
+  isTeamRoundId
+} from '../../../shared/ensembleRoundLifecycle'
 import {
   ensembleFanoutParticipantId,
   isEnsembleFanoutResultMessage

@@ -28,14 +28,19 @@ const BROWSER_HEADERS = {
 } as const
 
 const API_HEADING = /\b(?:included )?api usage\b/gi
-const VIBE_HEADING = /\b(?:included vibe(?: code)? usage|vibe (?:&|and) studio(?: usage)?|vibe code usage)\b/gi
-const SECTION_END = /\b(?:pay-as-you-go\s*(?:&\s*spending limit|(?=[€$£]))|estimated price|estimated total|current plan)/i
+const VIBE_HEADING =
+  /\b(?:included vibe(?: code)? usage|vibe (?:&|and) studio(?: usage)?|vibe code usage)\b/gi
+const SECTION_END =
+  /\b(?:pay-as-you-go\s*(?:&\s*spending limit|(?=[€$£]))|estimated price|estimated total|current plan)/i
 const CURRENCY_AMOUNT = /(€|\$|£|EUR|USD|GBP)\s*([0-9][0-9,]*(?:\.[0-9]+)?)/gi
 
 function readMeter(text: string, heading: RegExp, nextHeading: RegExp, now: Date) {
   for (const match of text.matchAll(heading)) {
     const start = match.index + match[0].length
-    const block = text.slice(start, start + 800).split(nextHeading)[0].split(SECTION_END)[0]
+    const block = text
+      .slice(start, start + 800)
+      .split(nextHeading)[0]
+      .split(SECTION_END)[0]
     const amounts = [...block.matchAll(CURRENCY_AMOUNT)].filter((amount) =>
       Number.isFinite(Number(amount[2].replaceAll(',', '')))
     )
@@ -83,13 +88,16 @@ export function parseMistralSubscriptionHtml(
   if (/sign in to your account/i.test(text)) return null
 
   const payloadText = normalizedScriptPayloadText(unbrokenHtml)
-  const api = readMeter(text, API_HEADING, VIBE_HEADING, now) ??
+  const api =
+    readMeter(text, API_HEADING, VIBE_HEADING, now) ??
     readMeter(payloadText, API_HEADING, VIBE_HEADING, now)
-  const vibe = readMeter(text, VIBE_HEADING, API_HEADING, now) ??
+  const vibe =
+    readMeter(text, VIBE_HEADING, API_HEADING, now) ??
     readMeter(payloadText, VIBE_HEADING, API_HEADING, now)
   if (!api && !vibe) return null
 
-  const planPattern = /\bcurrent plan\s+(pro|team|enterprise|free)\b|\b(pro|team|enterprise|free)\s+active\b/i
+  const planPattern =
+    /\bcurrent plan\s+(pro|team|enterprise|free)\b|\b(pro|team|enterprise|free)\s+active\b/i
   const planMatch = text.match(planPattern) ?? payloadText.match(planPattern)
   const currency = vibe?.currency ?? api?.currency ?? 'EUR'
 

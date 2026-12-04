@@ -1,8 +1,5 @@
 import type { AgentRunPayload } from '../run/AgentRunTypes'
-import {
-  DEFAULT_PROVIDER,
-  isLiveSelectableProvider
-} from '../../shared/retiredProviders'
+import { DEFAULT_PROVIDER, isLiveSelectableProvider } from '../../shared/retiredProviders'
 import {
   composeRunPrompt,
   type ComposeRunPromptResult,

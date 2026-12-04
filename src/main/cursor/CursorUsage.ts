@@ -104,9 +104,10 @@ function numeric(value: unknown): number | undefined {
 function toResetIso(raw: unknown): string | undefined {
   const timestamp = record(raw)
   const seconds = numeric(timestamp?.seconds)
-  const ms = seconds !== undefined
-    ? seconds * 1000 + (numeric(timestamp?.nanos) ?? 0) / 1_000_000
-    : numeric(raw) ?? (typeof raw === 'string' ? Date.parse(raw) : NaN)
+  const ms =
+    seconds !== undefined
+      ? seconds * 1000 + (numeric(timestamp?.nanos) ?? 0) / 1_000_000
+      : (numeric(raw) ?? (typeof raw === 'string' ? Date.parse(raw) : NaN))
   if (!Number.isFinite(ms) || ms <= 0) return undefined
   const d = new Date(ms)
   return Number.isNaN(d.getTime()) ? undefined : d.toISOString()
@@ -129,7 +130,12 @@ export function parseCursorUsageResponse(payload: unknown): {
   return { windows, balances }
 }
 
-function parseDashboardUsage(payload: unknown, plan?: unknown, bot?: unknown, localPlan?: string | null) {
+function parseDashboardUsage(
+  payload: unknown,
+  plan?: unknown,
+  bot?: unknown,
+  localPlan?: string | null
+) {
   const windows: CursorUsageWindow[] = []
   const balances: CursorUsageBalance[] = []
   const usage = record(payload)
@@ -138,24 +144,32 @@ function parseDashboardUsage(payload: unknown, plan?: unknown, bot?: unknown, lo
   const botStatus = record(bot)
   const planUsage = record(usage?.planUsage)
   const period = String(planInfo?.includedUsagePeriod ?? '').toUpperCase()
-  const unified = planResponse?.isMerged === true || botStatus?.isUnified === true ||
+  const unified =
+    planResponse?.isMerged === true ||
+    botStatus?.isUnified === true ||
     ['2', 'WEEKLY', 'INCLUDED_USAGE_PERIOD_WEEKLY'].includes(period)
-  const legacy = !unified && (
-    ['1', 'MONTHLY', 'INCLUDED_USAGE_PERIOD_MONTHLY'].includes(period) ||
-    botStatus?.isUnified === false ||
-    typeof planInfo?.planName === 'string' ||
-    typeof botStatus?.cursorPlanName === 'string'
-  )
-  const planFamily = unified ? 'x' as const : legacy ? 'legacy' as const : undefined
+  const legacy =
+    !unified &&
+    (['1', 'MONTHLY', 'INCLUDED_USAGE_PERIOD_MONTHLY'].includes(period) ||
+      botStatus?.isUnified === false ||
+      typeof planInfo?.planName === 'string' ||
+      typeof botStatus?.cursorPlanName === 'string')
+  const planFamily = unified ? ('x' as const) : legacy ? ('legacy' as const) : undefined
   const reportedName = planInfo?.planName ?? botStatus?.cursorPlanName
-  const planType = typeof reportedName === 'string' && reportedName.trim()
-    ? reportedName.trim() : localPlan?.trim() || undefined
+  const planType =
+    typeof reportedName === 'string' && reportedName.trim()
+      ? reportedName.trim()
+      : localPlan?.trim() || undefined
   const billingReset = toResetIso(usage?.billingCycleEnd ?? planInfo?.billingCycleEnd)
   const botReset = toResetIso(botStatus?.nextResetTimestampUtc)
 
   const pushWindow = (
-    id: string, label: string, raw: unknown, windowKind: CursorUsageWindow['windowKind'],
-    resetAt: string | undefined, limitLabel: string
+    id: string,
+    label: string,
+    raw: unknown,
+    windowKind: CursorUsageWindow['windowKind'],
+    resetAt: string | undefined,
+    limitLabel: string
   ): void => {
     const value = numeric(raw)
     if (value === undefined) return
@@ -166,29 +180,61 @@ function parseDashboardUsage(payload: unknown, plan?: unknown, bot?: unknown, lo
       usedPercent: Math.min(value, 100),
       resetAt,
       windowKind,
-      limitWindowSeconds: windowKind === 'weekly' ? WEEKLY_WINDOW_SECONDS : CURSOR_BILLING_WINDOW_SECONDS
+      limitWindowSeconds:
+        windowKind === 'weekly' ? WEEKLY_WINDOW_SECONDS : CURSOR_BILLING_WINDOW_SECONDS
     })
   }
 
   const limit = numeric(planUsage?.limit)
   const includedSpend = numeric(planUsage?.includedSpend)
-  const percentUsed = limit && includedSpend !== undefined
-    ? (includedSpend / limit) * 100 : numeric(planUsage?.totalPercentUsed)
+  const percentUsed =
+    limit && includedSpend !== undefined
+      ? (includedSpend / limit) * 100
+      : numeric(planUsage?.totalPercentUsed)
   if (unified) {
     if (percentUsed !== undefined || botStatus?.includedLimitZero !== true) {
-      pushWindow('x-shared-weekly', 'Shared Weekly',
+      pushWindow(
+        'x-shared-weekly',
+        'Shared Weekly',
         percentUsed ?? (botStatus?.isUnified === true ? botStatus.usagePercent : undefined),
-        'weekly', toResetIso(planInfo?.includedUsageResetsAt) ?? (botStatus?.isUnified === true ? botReset : undefined),
-        'Shared by Grok, Grok Build and Grok Bot')
+        'weekly',
+        toResetIso(planInfo?.includedUsageResetsAt) ??
+          (botStatus?.isUnified === true ? botReset : undefined),
+        'Shared by Grok, Grok Build and Grok Bot'
+      )
     }
   } else if (legacy || (plan === undefined && bot === undefined)) {
-    const includedLabel = planType ? `Included in ${planType}` : legacy ? 'Included usage' : 'Included in Pro'
+    const includedLabel = planType
+      ? `Included in ${planType}`
+      : legacy
+        ? 'Included usage'
+        : 'Included in Pro'
     pushWindow('cursor-included', includedLabel, percentUsed, 'monthly', billingReset, 'This cycle')
-    pushWindow('cursor-auto', 'Auto + Composer', planUsage?.autoPercentUsed, 'monthly', billingReset, 'This cycle')
-    pushWindow('cursor-api', 'API', planUsage?.apiPercentUsed, 'monthly', billingReset, 'This cycle')
+    pushWindow(
+      'cursor-auto',
+      'Auto + Composer',
+      planUsage?.autoPercentUsed,
+      'monthly',
+      billingReset,
+      'This cycle'
+    )
+    pushWindow(
+      'cursor-api',
+      'API',
+      planUsage?.apiPercentUsed,
+      'monthly',
+      billingReset,
+      'This cycle'
+    )
     if (botStatus?.includedLimitZero !== true) {
-      pushWindow('cursor-grok-bot-weekly', 'Grok Bot Weekly', botStatus?.usagePercent,
-        'weekly', botReset, 'Legacy Grok Bot allowance')
+      pushWindow(
+        'cursor-grok-bot-weekly',
+        'Grok Bot Weekly',
+        botStatus?.usagePercent,
+        'weekly',
+        botReset,
+        'Legacy Grok Bot allowance'
+      )
     }
   }
 
@@ -223,7 +269,9 @@ export function buildCursorUsageSnapshot(
     ...parsed,
     configured: true,
     fetchedAt: fetchedAtIso,
-    ...(metadata && !parsed.planFamily ? { error: 'The dashboard did not identify the subscription.' } : {})
+    ...(metadata && !parsed.planFamily
+      ? { error: 'The dashboard did not identify the subscription.' }
+      : {})
   }
 }
 
@@ -255,11 +303,13 @@ export function projectBuildQuota(snapshot: CursorUsageSnapshot): QuotaSnapshotH
       stale: matches && snapshot.stale === true,
       ...(matches && snapshot.planType ? { planType: snapshot.planType } : {}),
       ...(matches && snapshot.error ? { error: snapshot.error } : {}),
-      windows: matches ? snapshot.windows.map((window) => ({
-        ...window,
-        limitLabel: snapshot.stale ? `${window.limitLabel} · Last reading` : window.limitLabel,
-        remainingPercent: 100 - window.usedPercent
-      })) : [],
+      windows: matches
+        ? snapshot.windows.map((window) => ({
+            ...window,
+            limitLabel: snapshot.stale ? `${window.limitLabel} · Last reading` : window.limitLabel,
+            remainingPercent: 100 - window.usedPercent
+          }))
+        : [],
       balances: matches ? snapshot.balances : []
     }
   })
@@ -306,13 +356,27 @@ export async function loadCursorUsageSnapshot(
   try {
     const hasMetadata = Boolean(deps.fetchPlanRpc || deps.fetchBotRpc)
     const [usage, planType, plan, bot] = await Promise.all([
-      deps.fetchUsageRpc(token).then((payload) => ({ payload, error: undefined })).catch((error: unknown) => ({ payload: null, error })),
+      deps
+        .fetchUsageRpc(token)
+        .then((payload) => ({ payload, error: undefined }))
+        .catch((error: unknown) => ({ payload: null, error })),
       deps.readPlanType?.().catch(() => null) ?? Promise.resolve(null),
       deps.fetchPlanRpc?.(token).catch(() => null) ?? Promise.resolve(null),
       deps.fetchBotRpc?.(token).catch(() => null) ?? Promise.resolve(null)
     ])
-    const snapshot = buildCursorUsageSnapshot(usage.payload, fetchedAtIso, planType, hasMetadata ? { plan, bot } : undefined)
-    if (usage.error && !snapshot.windows.length && !snapshot.balances.length && !snapshot.planFamily) throw usage.error
+    const snapshot = buildCursorUsageSnapshot(
+      usage.payload,
+      fetchedAtIso,
+      planType,
+      hasMetadata ? { plan, bot } : undefined
+    )
+    if (
+      usage.error &&
+      !snapshot.windows.length &&
+      !snapshot.balances.length &&
+      !snapshot.planFamily
+    )
+      throw usage.error
     return snapshot
   } catch (error) {
     return emptyCursorUsageSnapshot(fetchedAtIso, {

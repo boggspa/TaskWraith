@@ -327,7 +327,11 @@ export class HostNodePiProvider implements HostNodeProviderInstance {
     const base = this.options.offers
     const xiaomi = await this.readXiaomiModelCatalog((upstream) => this.upstreamKey(upstream))
     if (!xiaomi.length) return base
-    const rows = base.models.map((model) => ({ id: model.modelId, label: model.label, isDefault: model.default }))
+    const rows = base.models.map((model) => ({
+      id: model.modelId,
+      label: model.label,
+      isDefault: model.default
+    }))
     return projectRuntimeModelOffers(base, [...rows, ...xiaomi])
   }
 
@@ -412,7 +416,10 @@ export class HostNodePiProvider implements HostNodeProviderInstance {
    * A Pi model id is `<upstream>/<model>`; the upstream selects both the flag
    * and the credential variable, so an id without one cannot be run.
    */
-  validateThread(thread: HostProviderRunThread, offers = this.options.offers): {
+  validateThread(
+    thread: HostProviderRunThread,
+    offers = this.options.offers
+  ): {
     thread: HostProviderRunThread
     upstream: PiUpstreamId
     modelId: string
@@ -477,7 +484,10 @@ export class HostNodePiProvider implements HostNodeProviderInstance {
       throw new HostNodePiPersistenceError('getThread')
     }
     if (!loaded) throw new HostNodePiValidationError('Pi thread was not found.')
-    const { thread, upstream, modelId } = this.validateThread(loaded, isPiXiaomiUltraspeedWireId(loaded.modelId) ? await this.getOffers() : undefined)
+    const { thread, upstream, modelId } = this.validateThread(
+      loaded,
+      isPiXiaomiUltraspeedWireId(loaded.modelId) ? await this.getOffers() : undefined
+    )
 
     const startedAt = this.isoNow()
     const beginInput = normalizeHostProviderRunBegin({

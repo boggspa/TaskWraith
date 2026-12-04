@@ -143,8 +143,7 @@ describe('SettingsProviderRail', () => {
     )
     const kimi = html.match(/<button[^>]*data-provider="kimi"[^>]*>[\s\S]*?<\/button>/)?.[0] ?? ''
     expect(kimi).toContain('settings-provider-auth-status-dot-partial')
-    const grok =
-      html.match(/<button[^>]*data-provider="grok"[^>]*>[\s\S]*?<\/button>/)?.[0] ?? ''
+    const grok = html.match(/<button[^>]*data-provider="grok"[^>]*>[\s\S]*?<\/button>/)?.[0] ?? ''
     expect(grok).toContain('settings-provider-auth-status-dot-signed-in')
   })
 })

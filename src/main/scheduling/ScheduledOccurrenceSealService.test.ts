@@ -128,10 +128,7 @@ function composed(
   }
 }
 
-function makeService(input: {
-  provider?: ProviderId
-  sealWired?: boolean
-}) {
+function makeService(input: { provider?: ProviderId; sealWired?: boolean }) {
   let current = scheduledTask(input.provider)
   const settings = {} as AppSettings
   const permissions = deriveScheduledSeatPostureMirror({
@@ -192,26 +189,29 @@ function makeService(input: {
 }
 
 describe('ScheduledOccurrenceSealService retired Cursor', () => {
-  it.each([false, true])('refuses retired Cursor with broker advertised = %s', async (advertised) => {
-    const fixture = makeService({})
-    const outcome = await fixture.service.sealSoloOccurrence({
-      task: fixture.current(),
-      ownerRunId: 'cursor-scheduled-run',
-      workspaceRealPath: WORKSPACE,
-      composed: {
-        ...fixture.composed,
-        taskWraithMcpAdvertised: advertised,
-        taskWraithMcpProfileId: advertised ? 'taskwraith-gateway-v1' : null
-      }
-    })
+  it.each([false, true])(
+    'refuses retired Cursor with broker advertised = %s',
+    async (advertised) => {
+      const fixture = makeService({})
+      const outcome = await fixture.service.sealSoloOccurrence({
+        task: fixture.current(),
+        ownerRunId: 'cursor-scheduled-run',
+        workspaceRealPath: WORKSPACE,
+        composed: {
+          ...fixture.composed,
+          taskWraithMcpAdvertised: advertised,
+          taskWraithMcpProfileId: advertised ? 'taskwraith-gateway-v1' : null
+        }
+      })
 
-    expect(outcome).toEqual({
-      ok: false,
-      reason: expect.stringMatching(/Cursor is retired.*chat history/)
-    })
-    expect(fixture.isSoloProviderSealWired).not.toHaveBeenCalled()
-    expect(fixture.persistOccurrenceSeal).not.toHaveBeenCalled()
-  })
+      expect(outcome).toEqual({
+        ok: false,
+        reason: expect.stringMatching(/Cursor is retired.*chat history/)
+      })
+      expect(fixture.isSoloProviderSealWired).not.toHaveBeenCalled()
+      expect(fixture.persistOccurrenceSeal).not.toHaveBeenCalled()
+    }
+  )
 
   it('rejects a composed-provider substitution before evidence derivation', async () => {
     const fixture = makeService({})

@@ -261,7 +261,13 @@ describe('Team follow-ups', () => {
       mode?: 'normal' | 'queue' | 'steer',
       dmTargetParticipantId?: string
     ) =>
-      harness.orchestrator.startRound({ chatId: CHAT_ID, prompt, mode, event, dmTargetParticipantId })
+      harness.orchestrator.startRound({
+        chatId: CHAT_ID,
+        prompt,
+        mode,
+        event,
+        dmTargetParticipantId
+      })
     const completeWave = (...indices: number[]) => {
       for (const index of indices) {
         stream(harness, index, 'Peer answer.')
@@ -313,16 +319,12 @@ describe('Team follow-ups', () => {
     completeWave(2)
     await expectWave(3, 'Second follow-up', ['claude', 'codex'])
     completeWave(3, 4)
-    await vi.waitFor(() =>
-      expect(harness.chat.ensemble?.activeRound?.status).toBe('completed')
-    )
+    await vi.waitFor(() => expect(harness.chat.ensemble?.activeRound?.status).toBe('completed'))
 
     expect(send('@Worker follow-up after completion', 'normal', 'codex').status).toBe('started')
     await expectWave(5, '@Worker follow-up after completion', ['codex'])
     completeWave(5)
-    await vi.waitFor(() =>
-      expect(harness.chat.ensemble?.activeRound?.status).toBe('completed')
-    )
+    await vi.waitFor(() => expect(harness.chat.ensemble?.activeRound?.status).toBe('completed'))
     expect(
       harness.chat.messages
         .filter((message) => message.role === 'user')
@@ -380,8 +382,12 @@ describe('Team follow-ups', () => {
       peer.id === target.id ? target : peer
     )
     expect(
-      harness.orchestrator.steerQueuedPrompt({ chatId: CHAT_ID, index: 0, textPrefix: prompt, event })
-        .status
+      harness.orchestrator.steerQueuedPrompt({
+        chatId: CHAT_ID,
+        index: 0,
+        textPrefix: prompt,
+        event
+      }).status
     ).toBe('steered')
     await vi.waitFor(() => expect(harness.dispatched).toHaveLength(3))
     expect(harness.dispatched[2].ensembleRun?.participantId).toBe(target.id)

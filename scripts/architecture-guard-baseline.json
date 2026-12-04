@@ -40,10 +40,6 @@
     },
     {
       "from": "src/renderer/src/components/Composer.tsx",
-      "to": "src/main/GoalState"
-    },
-    {
-      "from": "src/renderer/src/components/Composer.tsx",
       "to": "src/main/providerChangeQueue"
     },
     {

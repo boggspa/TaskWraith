@@ -2499,7 +2499,8 @@ export const BAKED_IN_RATES: Record<ProviderId, ProviderRateTable> = {
         longContextCachedInputUsdPerMillion: 0.012,
         sourceUrl: 'https://dev.meta.ai/docs/pricing-rate-limits#muse-ember',
         lastVerified: '2026-12-04',
-        notes: 'Meta Model API rates. Prompts over 200K input tokens use the long-context tier in full.'
+        notes:
+          'Meta Model API rates. Prompts over 200K input tokens use the long-context tier in full.'
       }
     ]
   },

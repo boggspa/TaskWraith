@@ -44,7 +44,9 @@ function acceptedSettings() {
 describe('discoverHostStandaloneAntigravity', () => {
   it('discovers authenticated models without a settings file', async () => {
     const capture = vi.fn(async () => ({
-      stdout: 'gemini-3.7-flash-high', stderr: '', code: 0
+      stdout: 'gemini-3.7-flash-high',
+      stderr: '',
+      code: 0
     }))
     const result = await discoverHostStandaloneAntigravity({
       profilePath: profile(),
@@ -245,7 +247,6 @@ describe('discoverHostStandaloneAntigravity', () => {
       detail: 'agy returned no live authenticated models; sign in and retry.'
     })
   })
-
 })
 
 describe('parseHostStandaloneAgyModels', () => {

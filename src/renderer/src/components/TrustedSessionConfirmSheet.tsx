@@ -47,12 +47,16 @@ export function TrustedSessionConfirmSheet({
         </header>
 
         <p className="creative-approval-modal-description">
-          Full Access lets {rosterLabels ? `these enabled members (${rosterLabels.join(', ')})` : 'this chat or participant lane'} use available native tools, run commands
-          outside the workspace sandbox, and change files without TaskWraith approval cards.
+          Full Access lets{' '}
+          {rosterLabels
+            ? `these enabled members (${rosterLabels.join(', ')})`
+            : 'this chat or participant lane'}{' '}
+          use available native tools, run commands outside the workspace sandbox, and change files
+          without TaskWraith approval cards.
         </p>
         <p className="creative-approval-modal-description approval-elevation-caution">
-          Destructive actions, external publishing and media recording are included. Provider sign-in
-          and operating-system permission prompts still apply.
+          Destructive actions, external publishing and media recording are included. Provider
+          sign-in and operating-system permission prompts still apply.
         </p>
 
         <label className="approval-elevation-ack" htmlFor="trusted-session-ack">

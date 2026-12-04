@@ -107,6 +107,4 @@ describe('captureHostStandaloneAgyModels', () => {
     await expect(pending).resolves.toMatchObject({ timedOut: true, code: null })
     expect(child.kill).toHaveBeenCalledTimes(1)
   })
-
-
 })

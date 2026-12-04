@@ -367,7 +367,9 @@ function normalizeAgyControls(value: unknown): AntigravityOfficialAgyLaunchContr
     transport: 'official-agy-cli',
     ...(input.riskConsentAcceptedAt === undefined
       ? {}
-      : { riskConsentAcceptedAt: positiveFinite(input.riskConsentAcceptedAt, 'legacy agy receipt') }),
+      : {
+          riskConsentAcceptedAt: positiveFinite(input.riskConsentAcceptedAt, 'legacy agy receipt')
+        }),
     binarySource: oneOf(input.binarySource, ['path', 'common'], 'agy binary source'),
     binaryProvenanceState: oneOf(
       input.binaryProvenanceState,

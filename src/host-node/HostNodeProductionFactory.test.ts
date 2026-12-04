@@ -597,7 +597,11 @@ it('serves an authenticated cold-profile setup/history workflow and cleans owned
       ? threadReceipt.resultRef.threadId
       : ''
   const statuses = await client.getProviderStatuses()
-  expect(statuses.slice(0, 3).map((status) => status.providerId)).toEqual(['codex', 'claude', 'antigravity'])
+  expect(statuses.slice(0, 3).map((status) => status.providerId)).toEqual([
+    'codex',
+    'claude',
+    'antigravity'
+  ])
   const offers = await client.getProviderOffers('muse')
   const configured = await client.submitCommand(
     make(

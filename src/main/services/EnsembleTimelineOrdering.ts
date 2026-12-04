@@ -281,7 +281,11 @@ export function reuseTeamTailRows(
  * the last entry if it's also content. This is how the "speak,
  * tool, speak, tool" interleaving emerges — tools break the chunk;
  * consecutive content stays in one entry. */
-export function appendTimelineContent(run: TimelineOrderingRun, text: string, newItem = false): void {
+export function appendTimelineContent(
+  run: TimelineOrderingRun,
+  text: string,
+  newItem = false
+): void {
   if (!run.timeline) run.timeline = []
   const last = run.timeline[run.timeline.length - 1]
   if (!newItem && !run.forceNextTimelineContentEntry && last && last.kind === 'content') {

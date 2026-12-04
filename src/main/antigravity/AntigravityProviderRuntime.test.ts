@@ -55,9 +55,13 @@ describe('prepareAntigravityProviderLaunch', () => {
   })
 
   it('uses the installed official binary with no legacy opt-in', async () => {
-    const resolveBinary = vi.fn(async () => ({ binaryPath: '/usr/local/bin/agy', source: 'path' as const }))
+    const resolveBinary = vi.fn(async () => ({
+      binaryPath: '/usr/local/bin/agy',
+      source: 'path' as const
+    }))
     const launch = await prepareAntigravityProviderLaunch(
-      { settings: {}, prompt: 'Inspect the repository.' }, { resolveBinary }
+      { settings: {}, prompt: 'Inspect the repository.' },
+      { resolveBinary }
     )
     expect(launch.mode).toBe('plan')
     expect(launch.args).toContain('--sandbox')

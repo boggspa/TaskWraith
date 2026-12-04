@@ -206,9 +206,7 @@ describe('detectConfiguredProviders — CLI binary probes', () => {
 
       await vi.advanceTimersByTimeAsync(ANTIGRAVITY_CONFIGURED_CATALOG_PROBE_DEADLINE_MS)
 
-      await expect(result).resolves.toEqual(
-        new Set(['kimi', 'ollama', 'grok', 'mistral'])
-      )
+      await expect(result).resolves.toEqual(new Set(['kimi', 'ollama', 'grok', 'mistral']))
     } finally {
       vi.useRealTimers()
     }
@@ -485,14 +483,17 @@ describe('configured AntiGravity discovery', () => {
     try {
       const onDiscoveryComplete = vi.fn()
       const publications: ConfiguredModelPublication[] = []
-      const detector = createConfiguredProviderDetector({
-        ...antigravityDependencies(async () => []),
-        getAntigravityCombinedModels: async (_settings, publication) => {
-          publications.push(publication!)
-          return []
+      const detector = createConfiguredProviderDetector(
+        {
+          ...antigravityDependencies(async () => []),
+          getAntigravityCombinedModels: async (_settings, publication) => {
+            publications.push(publication!)
+            return []
+          },
+          onDiscoveryComplete
         },
-        onDiscoveryComplete
-      }, { staggerMs: 0 })
+        { staggerMs: 0 }
+      )
       detector.start(optedInSettings)
       await vi.runAllTimersAsync()
       const live = [{ id: 'gemini-next-high', label: 'Gemini Next' }]

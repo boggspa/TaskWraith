@@ -276,10 +276,12 @@ describe('ProviderQuotaSnapshots', () => {
         limit_month_total: { used_ratio: 0.25, reset_time: '2026-12-31T12:00:00Z' }
       },
       usage: { used: 25, limit: 100 },
-      limits: [{
-        window: { duration: 300, timeUnit: 'TIME_UNIT_MINUTE' },
-        detail: { used: 100, limit: 100, resetTime: '2026-12-05T01:00:00Z' }
-      }]
+      limits: [
+        {
+          window: { duration: 300, timeUnit: 'TIME_UNIT_MINUTE' },
+          detail: { used: 100, limit: 100, resetTime: '2026-12-05T01:00:00Z' }
+        }
+      ]
     })
     expect(snapshot.windows).toMatchObject([
       { label: '5H', usedPercent: 100 },

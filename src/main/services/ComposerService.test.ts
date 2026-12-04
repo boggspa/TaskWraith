@@ -783,7 +783,9 @@ describe('ComposerService', () => {
   })
 
   it('normalizes a new AntiGravity run without an API key or legacy opt-in', async () => {
-    await expect(compose({ provider: 'antigravity' }, {})).resolves.toMatchObject({ provider: 'antigravity' })
+    await expect(compose({ provider: 'antigravity' }, {})).resolves.toMatchObject({
+      provider: 'antigravity'
+    })
   })
 
   it('admits a new antigravity run once a Gemini API key is configured, with no AGY opt-in', async () => {
@@ -807,7 +809,6 @@ describe('ComposerService', () => {
       const payload = await compose({ provider: 'antigravity' }, {})
       expect(payload.provider).toBe('antigravity')
     } finally {
-
       resetAntigravityGeminiApiKeyConfiguredProbeForTests()
     }
   })

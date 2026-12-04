@@ -20,7 +20,6 @@ import { createFullAccessNativePermissionHandler } from './run/FullAccessNativeD
 
 const probe = new MainSourceProbe('src/main/index.ts', new URL('./index.ts', import.meta.url))
 
-
 type HoldPoint = 'resolve' | 'broker'
 type Lane = (...args: unknown[]) => Promise<void>
 

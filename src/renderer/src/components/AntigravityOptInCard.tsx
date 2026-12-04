@@ -298,18 +298,15 @@ export function AntigravityOptInCard({
         </span>
       </div>
 
-      <h4 className="settings-antigravity-agy-heading">Official <code>agy</code> CLI</h4>
+      <h4 className="settings-antigravity-agy-heading">
+        Official <code>agy</code> CLI
+      </h4>
       <div className="settings-provider-auth-command">
         <code>agy</code>
         <span>Opens the official CLI&apos;s own browser/keyring sign-in.</span>
       </div>
       <div className="settings-provider-auth-actions">
-        <PillButton
-          size="compact"
-          variant="primary"
-          disabled={!onOpenLogin}
-          onClick={onOpenLogin}
-        >
+        <PillButton size="compact" variant="primary" disabled={!onOpenLogin} onClick={onOpenLogin}>
           Open Terminal to sign in
         </PillButton>
         <PillButton

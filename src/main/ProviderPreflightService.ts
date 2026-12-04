@@ -7,10 +7,7 @@ import type {
   ProviderId
 } from './store/types'
 import { toolingControlRows } from './ProviderCapabilities'
-import {
-  CURSOR_RETIRED_MESSAGE,
-  isLiveSelectableProvider
-} from '../shared/retiredProviders'
+import { CURSOR_RETIRED_MESSAGE, isLiveSelectableProvider } from '../shared/retiredProviders'
 import { codexModelRetiresAt, isCodexModelRetired } from '../shared/codexModelLifecycle'
 import {
   isPreviewModelPlaceholder,

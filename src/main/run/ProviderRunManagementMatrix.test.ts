@@ -1,8 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import {
-  RETIRED_PROVIDER_IDS,
-  isLiveSelectableProvider
-} from '../../shared/retiredProviders'
+import { RETIRED_PROVIDER_IDS, isLiveSelectableProvider } from '../../shared/retiredProviders'
 import { PROVIDER_ACTION_ADAPTERS } from '../../shared/providerActionTaxonomy'
 import type { ProviderId } from '../store/types'
 import {

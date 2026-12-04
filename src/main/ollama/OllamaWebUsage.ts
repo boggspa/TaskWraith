@@ -74,10 +74,17 @@ export function buildOllamaWebUsageSnapshot(
     const resetAt = resetDescriptionToIso(resetDescription, now)
     const usedPercent = Math.min(100, (usedUsd / totalUsd) * 100)
     windows.push({
-      id: 'ollama-monthly', label: 'Monthly usage', runs: 0, totalTokens: 0,
+      id: 'ollama-monthly',
+      label: 'Monthly usage',
+      runs: 0,
+      totalTokens: 0,
       limitLabel: `$${usedUsd.toFixed(2)} of $${totalUsd.toFixed(2)} used`,
-      ...(resetAt ? { resetAt } : {}), trackingOnly: false, usedPercent,
-      remainingPercent: 100 - usedPercent, windowKind: 'monthly', limitWindowSeconds: 30 * 86400
+      ...(resetAt ? { resetAt } : {}),
+      trackingOnly: false,
+      usedPercent,
+      remainingPercent: 100 - usedPercent,
+      windowKind: 'monthly',
+      limitWindowSeconds: 30 * 86400
     })
   }
   if (!result.monthly && typeof result.sessionUsedPercent === 'number') {

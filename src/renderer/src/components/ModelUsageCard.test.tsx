@@ -768,10 +768,23 @@ describe('ModelUsageCard', () => {
     }
     const grok = parseGrokUsage('The X Subscription\nWeekly limit: 15%')
     expect(grokUsageMatchesSharedPool(grok, shared)).toBe(true)
-    expect(grokUsageMatchesSharedPool({ ...grok, planLabel: 'SuperGrok', resetAt: shared.resetAt }, shared)).toBe(false)
-    const html = renderToStaticMarkup(<CompactModelUsageGrid quotaEntries={[]} grokUsage={{
-      snapshot: grok, loading: false, errored: false, stale: false
-    }} />)
+    expect(
+      grokUsageMatchesSharedPool(
+        { ...grok, planLabel: 'SuperGrok', resetAt: shared.resetAt },
+        shared
+      )
+    ).toBe(false)
+    const html = renderToStaticMarkup(
+      <CompactModelUsageGrid
+        quotaEntries={[]}
+        grokUsage={{
+          snapshot: grok,
+          loading: false,
+          errored: false,
+          stale: false
+        }}
+      />
+    )
     expect(html).toContain('X Subscription Weekly limit: 15%')
   })
 

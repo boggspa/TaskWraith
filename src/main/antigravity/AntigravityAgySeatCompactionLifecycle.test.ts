@@ -2,14 +2,11 @@ import { EventEmitter } from 'events'
 import { PassThrough } from 'stream'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { ChatMessage } from '../store/types'
-import {
-  convergeHostSeatCompaction
-} from '../HostSeatCompactionConvergence'
+import { convergeHostSeatCompaction } from '../HostSeatCompactionConvergence'
 import {
   runAntigravityAgySeatSummary,
   type RunAntigravityAgySeatSummaryInput
 } from './AntigravityAgySeatCompactionLifecycle'
-
 
 function fakeChild() {
   const child = new EventEmitter() as EventEmitter & {
@@ -41,10 +38,8 @@ async function flush(): Promise<void> {
   await Promise.resolve()
 }
 
-
 afterEach(() => {
   vi.useRealTimers()
-
 })
 
 describe('runAntigravityAgySeatSummary', () => {
@@ -164,7 +159,6 @@ describe('runAntigravityAgySeatSummary', () => {
 })
 
 describe('consent withdrawn during a seat compaction', () => {
-
   // Block new work, let in-flight work finish (Chris, 2026-09-23): the step
   // already running is never killed for a withdrawal, the next step never
   // starts, and the sequence settles with its saved progress and the reason.

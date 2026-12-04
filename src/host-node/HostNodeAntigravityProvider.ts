@@ -223,8 +223,7 @@ export class HostNodeAntigravityProvider implements HostNodeProviderInstance {
       status:
         probe.status === 'ready'
           ? 'ready'
-          : probe.status === 'auth_required' ||
-              probe.status === 'unknown'
+          : probe.status === 'auth_required' || probe.status === 'unknown'
             ? 'auth_required'
             : 'unavailable',
       label: 'AntiGravity',

@@ -24,7 +24,11 @@ describe('mistralApiModelVibeConfig', () => {
   it('pins a runtime-listed API id without changing its wire spelling', () => {
     const { config, entries } = vibeModels('mistral-api:future-coder', null)
     expect(config.env[VIBE_ACTIVE_MODEL_ENV]).toBe('future-coder')
-    expect(entries[0]).toMatchObject({ name: 'future-coder', alias: 'future-coder', provider: 'mistral' })
+    expect(entries[0]).toMatchObject({
+      name: 'future-coder',
+      alias: 'future-coder',
+      provider: 'mistral'
+    })
     expect(mistralApiModelVibeConfig('mistral-vibe:future-coder', null)).toBeNull()
   })
 

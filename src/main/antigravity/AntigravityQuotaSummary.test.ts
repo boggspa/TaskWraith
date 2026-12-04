@@ -1,5 +1,8 @@
 import { describe, expect, it, vi } from 'vitest'
-import { fetchAntigravityCliQuotaSummary, parseAntigravityQuotaSummary } from './AntigravityQuotaSummary'
+import {
+  fetchAntigravityCliQuotaSummary,
+  parseAntigravityQuotaSummary
+} from './AntigravityQuotaSummary'
 
 describe('parseAntigravityQuotaSummary', () => {
   it('preserves the independently reported Argon weekly pool alongside shared Gemini limits', () => {
@@ -108,34 +111,48 @@ describe('parseAntigravityQuotaSummary', () => {
   })
 })
 
-
 describe('fetchAntigravityCliQuotaSummary', () => {
   const resolveBinary = async () => ({ binaryPath: '/usr/local/bin/agy', source: 'path' as const })
   it('reads Gemini and third-party limits from official agy usage JSON', async () => {
-    const capture = vi.fn(async () => JSON.stringify({
-      status: 'SUCCESS',
-      command: {
-        name: 'usage',
-        data: { groups: [
-          { buckets: [{ id: 'gemini-5h', remaining_fraction: 0.41, reset_time: '2026-12-04T01:50:53Z' }] },
-          { buckets: [{ id: '3p-5h', remaining_fraction: 0.79 }] }
-        ] }
-      }
-    }))
+    const capture = vi.fn(async () =>
+      JSON.stringify({
+        status: 'SUCCESS',
+        command: {
+          name: 'usage',
+          data: {
+            groups: [
+              {
+                buckets: [
+                  { id: 'gemini-5h', remaining_fraction: 0.41, reset_time: '2026-12-04T01:50:53Z' }
+                ]
+              },
+              { buckets: [{ id: '3p-5h', remaining_fraction: 0.79 }] }
+            ]
+          }
+        }
+      })
+    )
     const snapshot = await fetchAntigravityCliQuotaSummary({
       resolveBinary,
       capture,
-      env: { PATH: '/usr/local/bin', GEMINI_API_KEY: 'other-lane', GOOGLE_OAUTH_ACCESS_TOKEN: 'other-login' }
+      env: {
+        PATH: '/usr/local/bin',
+        GEMINI_API_KEY: 'other-lane',
+        GOOGLE_OAUTH_ACCESS_TOKEN: 'other-login'
+      }
     })
     expect(capture.mock.calls[0]).toEqual(['/usr/local/bin/agy', { PATH: '/usr/local/bin' }])
     expect(snapshot?.windows?.map(({ id, remainingPercent }) => [id, remainingPercent])).toEqual([
-      ['agy-gemini-5h', 41], ['agy-3p-5h', 79]
+      ['agy-gemini-5h', 41],
+      ['agy-3p-5h', 79]
     ])
     expect(snapshot?.windows?.[0]?.resetAt).toBe('2026-12-04T01:50:53.000Z')
   })
 
   it('lets callers fall back when the official usage command is unavailable', async () => {
-    const capture = vi.fn(async () => { throw new Error('unknown command') })
+    const capture = vi.fn(async () => {
+      throw new Error('unknown command')
+    })
     await expect(fetchAntigravityCliQuotaSummary({ resolveBinary, capture })).resolves.toBeNull()
     expect(parseAntigravityQuotaSummary({ status: 'ERROR', command: { name: 'usage' } })).toBeNull()
   })

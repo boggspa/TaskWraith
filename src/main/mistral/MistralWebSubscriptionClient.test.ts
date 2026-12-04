@@ -1,5 +1,8 @@
 import { describe, expect, it, vi } from 'vitest'
-import { fetchMistralWebSubscription, parseMistralSubscriptionHtml } from './MistralWebSubscriptionClient'
+import {
+  fetchMistralWebSubscription,
+  parseMistralSubscriptionHtml
+} from './MistralWebSubscriptionClient'
 
 /** Synthetic markup shaped like admin.mistral.ai/subscription — the section
  *  headings, two currency figures per bar, and the reset phrase are the whole
@@ -21,28 +24,48 @@ const SIGNED_IN_PAGE = `
 </body></html>`
 
 describe('parseMistralSubscriptionHtml', () => {
-  it.each(['Included Vibe usage', 'Vibe &amp; Studio usage'])('reads %s without borrowing its amounts for API usage', (heading) => {
-    expect(parseMistralSubscriptionHtml(`
+  it.each(['Included Vibe usage', 'Vibe &amp; Studio usage'])(
+    'reads %s without borrowing its amounts for API usage',
+    (heading) => {
+      expect(
+        parseMistralSubscriptionHtml(
+          `
       <h3>Included API usage</h3>
       <h3>${heading}</h3><div>€0.32 &euro;255</div>
       <h3>Pay-as-you-go &amp; spending limit</h3><p>€2,500</p>
-    `, NOW)).toMatchObject({ apiSpent: undefined, vibeSpent: 0.32, vibeAllowance: 255 })
-  })
+    `,
+          NOW
+        )
+      ).toMatchObject({ apiSpent: undefined, vibeSpent: 0.32, vibeAllowance: 255 })
+    }
+  )
 
   it('recovers the escaped Next.js Vibe meter beside the visible API meter', () => {
     const script = String.raw`<script>self.__next_f.push([1,"Vibe \u0026 Studio usage <p>\u20ac5 of \u20ac20</p>"])</script>`
-    expect(parseMistralSubscriptionHtml(`<h3>Included API usage</h3><p>$1 of $10</p>${script}`, NOW))
-      .toMatchObject({ apiSpent: 1, apiCurrency: 'USD', vibeSpent: 5, vibeAllowance: 20, currency: 'EUR' })
+    expect(
+      parseMistralSubscriptionHtml(`<h3>Included API usage</h3><p>$1 of $10</p>${script}`, NOW)
+    ).toMatchObject({
+      apiSpent: 1,
+      apiCurrency: 'USD',
+      vibeSpent: 5,
+      vibeAllowance: 20,
+      currency: 'EUR'
+    })
   })
 
   it('returns rotated session cookies from the subscription response', async () => {
-    const fetcher = vi.fn(async () => new Response(SIGNED_IN_PAGE, {
-      headers: { 'set-cookie': 'session=rotated; Path=/; Secure' }
-    }))
+    const fetcher = vi.fn(
+      async () =>
+        new Response(SIGNED_IN_PAGE, {
+          headers: { 'set-cookie': 'session=rotated; Path=/; Secure' }
+        })
+    )
     vi.stubGlobal('fetch', fetcher)
     try {
       const rotate = vi.fn()
-      expect(await fetchMistralWebSubscription('session=original', NOW, rotate)).toMatchObject({ vibeSpent: 21.3 })
+      expect(await fetchMistralWebSubscription('session=original', NOW, rotate)).toMatchObject({
+        vibeSpent: 21.3
+      })
       expect(rotate).toHaveBeenCalledWith('session=rotated')
     } finally {
       vi.unstubAllGlobals()

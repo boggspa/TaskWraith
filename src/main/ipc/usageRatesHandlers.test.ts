@@ -139,12 +139,21 @@ describe('registerUsageRatesHandlers', () => {
     registerUsageRatesHandlers({
       ...deps,
       fetchCursorUsageSnapshot: async () => ({
-        provider: 'cursor', source: 'cursor-dashboard-usage', configured: true,
-        planFamily: 'x', fetchedAt: '2026-12-04T00:00:00Z', balances: [],
-        windows: [{
-          id: 'x-shared-weekly', label: 'Shared Weekly', limitLabel: 'Shared pool',
-          usedPercent: 10, windowKind: 'weekly'
-        }]
+        provider: 'cursor',
+        source: 'cursor-dashboard-usage',
+        configured: true,
+        planFamily: 'x',
+        fetchedAt: '2026-12-04T00:00:00Z',
+        balances: [],
+        windows: [
+          {
+            id: 'x-shared-weekly',
+            label: 'Shared Weekly',
+            limitLabel: 'Shared pool',
+            usedPercent: 10,
+            windowKind: 'weekly'
+          }
+        ]
       })
     })
     await expect(handlerFor('quota-snapshot-hook:get')({})).resolves.toMatchObject([

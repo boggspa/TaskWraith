@@ -9,10 +9,7 @@
 
 import { createHash } from 'node:crypto'
 
-import {
-  LIVE_SELECTABLE_PROVIDER_IDS,
-  isLiveSelectableProvider
-} from '../shared/retiredProviders'
+import { LIVE_SELECTABLE_PROVIDER_IDS, isLiveSelectableProvider } from '../shared/retiredProviders'
 import type { HostProviderModelProjection } from '../shared/hostProtocol'
 import type {
   HostProviderAuthFlowProjection,

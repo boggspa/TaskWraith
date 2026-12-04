@@ -140,7 +140,9 @@ export function GrokCreditsMeterView({
                 {inlineProvider ? (
                   <>
                     <ProviderLogoTile provider={provider} size={12} />
-                    <span className="model-usage-period-label-text">{providerName} {windowLabel}</span>
+                    <span className="model-usage-period-label-text">
+                      {providerName} {windowLabel}
+                    </span>
                   </>
                 ) : (
                   windowLabel

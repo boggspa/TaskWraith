@@ -32,7 +32,9 @@ const participants: EnsembleParticipant[] = [
 
 describe('ComposerEnsembleToggleButton', () => {
   it('dispatches a changed collaboration mode after closing its popover', () => {
-    const selectionStart = source.indexOf('const selectMode = (nextMode: CollaborationMode): void => {')
+    const selectionStart = source.indexOf(
+      'const selectMode = (nextMode: CollaborationMode): void => {'
+    )
     const selectionEnd = source.indexOf('\n  const modeToggleTitle', selectionStart)
     const selection = source.slice(selectionStart, selectionEnd)
 

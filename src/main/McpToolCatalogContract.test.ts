@@ -170,6 +170,5 @@ describe('TaskWraith MCP tool contract', () => {
 
     expect(golden.toolCount).toBe(current.length)
     expect(digest).toBe(golden.digest)
-
   })
 })
