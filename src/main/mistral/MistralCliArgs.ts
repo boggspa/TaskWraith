@@ -42,6 +42,7 @@
 // `plan` is the read-only tier and is defence-in-depth — the host gate still auto-denies
 // mutations underneath it.
 
+import { mistralRuntimeWireModelId } from '../../shared/mistralRuntimeModelId'
 import type { MistralPlanId } from './MistralQuotaEstimate'
 import { noToolsOverrideClause } from '../providers/NoToolsOverrideClause'
 import {
@@ -253,6 +254,7 @@ export const MISTRAL_DEFAULT_MODEL = MISTRAL_MODEL_MEDIUM
 export function normalizeMistralModel(model: string | null | undefined): string {
   const raw = typeof model === 'string' ? model.trim() : ''
   if (!raw) return MISTRAL_DEFAULT_MODEL
+  if (mistralRuntimeWireModelId(raw, 'vibe') || mistralRuntimeWireModelId(raw, 'api')) return raw
   // A slash means this is a Pi upstream wire id (`mistral/devstral-2512`), not
   // a seat model. Never forward it; the two identities are distinct providers.
   if (raw.includes('/')) return MISTRAL_DEFAULT_MODEL
@@ -280,6 +282,8 @@ export function normalizeMistralModel(model: string | null | undefined): string 
  */
 export function mistralVibeModelAlias(model: string | null | undefined): string {
   const raw = typeof model === 'string' ? model.trim() : ''
+  const runtimeId = mistralRuntimeWireModelId(raw, 'vibe') ?? mistralRuntimeWireModelId(raw, 'api')
+  if (runtimeId) return runtimeId
   const id = raw.toLowerCase()
   if (id === MISTRAL_LARGE_4_VIBE_MODEL_ID) return MISTRAL_LARGE_4_MODEL_ID
   if (id === MISTRAL_DEEPSEEK_VIBE_MODEL_ID) return MISTRAL_DEEPSEEK_MODEL_ID

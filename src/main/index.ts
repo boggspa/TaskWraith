@@ -1823,6 +1823,8 @@ import {
   readMistralVibeConfigModels,
   withMistralVibeContextWindow
 } from '../host-shared/mistral/MistralVibeConfigModels'
+import { modelRequiresApiKey } from '../shared/apiKeyModelIndicator'
+import { createMistralRuntimeModelCatalog, mergeMistralRuntimeModels } from '../host-shared/mistral/MistralRuntimeModelCatalog'
 import { resolveMistralCredentialLaunch } from './mistral/MistralCredentialLane'
 import { createMistralTurnAbortController, runMistralAcpTurn } from './mistral/MistralAcpClient'
 import {
@@ -61917,6 +61919,7 @@ if (isGeminiMcpBridgeProcess) {
     const codexModelCatalog = new RuntimeModelCatalog<CodexRuntimeModel[]>()
     const readClaudeModelCatalog = createClaudeRuntimeCatalog(cliProviderRuntimeDeps)
     const readKimiModelCatalog = createKimiRuntimeModelCatalog()
+    const readMistralModelCatalog = createMistralRuntimeModelCatalog()
     // Single source for per-provider model catalogs: the renderer's picker
     // (get-agent-models IPC) and the paired-device broadcast both call this,
     // so the phone's hierarchical picker can never drift from the desktop's.
@@ -61964,10 +61967,21 @@ if (isGeminiMcpBridgeProcess) {
         return discovered ? publishLiveModels(discovered) : staticFallback
       }
       if (provider === 'mistral') {
-        return withMistralVibeContextWindow(
+        const { binaryPath } = await resolveCliProviderBinary('mistral')
+        const env = createCliEnv({}, binaryPath)
+        const fallback = withMistralVibeContextWindow(
           staticFallback,
-          await readMistralVibeConfigModels(mistralVibeHome(process.env))
+          await readMistralVibeConfigModels(mistralVibeHome(env))
         )
+        if (!binaryPath) return fallback
+        const storedKey = mistralApiKeyStore()?.loadApiKey()
+        const discovered = await readMistralModelCatalog({
+          binary: binaryPath, env, clientVersion: app.getVersion(),
+          apiKey: storedKey?.status === 'ok' ? storedKey.value
+            : mistralAmbientApiKeyEnabled() ? env.MISTRAL_API_KEY : undefined,
+          curatedApiIds: fallback.filter((row) => modelRequiresApiKey(provider, row.id)).map((row) => row.id)
+        })
+        return publishLiveModels(mergeMistralRuntimeModels(fallback, discovered))
       }
       if (provider === 'antigravity') {
         const settings = AppStore.getSettings()

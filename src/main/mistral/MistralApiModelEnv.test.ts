@@ -21,6 +21,13 @@ function vibeModels(model: string, thinking: Parameters<typeof mistralApiModelVi
 }
 
 describe('mistralApiModelVibeConfig', () => {
+  it('pins a runtime-listed API id without changing its wire spelling', () => {
+    const { config, entries } = vibeModels('mistral-api:future-coder', null)
+    expect(config.env[VIBE_ACTIVE_MODEL_ENV]).toBe('future-coder')
+    expect(entries[0]).toMatchObject({ name: 'future-coder', alias: 'future-coder', provider: 'mistral' })
+    expect(mistralApiModelVibeConfig('mistral-vibe:future-coder', null)).toBeNull()
+  })
+
   it('pins Large 4 and maps the saved Max setting to its highest native effort', () => {
     const { config, entries } = vibeModels('mistral-large-4', 'max')
     expect(config.env[VIBE_ACTIVE_MODEL_ENV]).toBe('mistral-large-4')

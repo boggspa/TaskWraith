@@ -26,6 +26,13 @@ import {
   hostProviderCatalogEntry,
   hostProviderOffers
 } from '../host-shared/HostProviderCatalog'
+import {
+  createMistralRuntimeModelCatalog,
+  mergeMistralRuntimeModels
+} from '../host-shared/mistral/MistralRuntimeModelCatalog'
+import { projectRuntimeModelOffers } from '../host-shared/RuntimeModelOffers'
+import { modelRequiresApiKey } from '../shared/apiKeyModelIndicator'
+import { mistralRuntimeWireModelId } from '../shared/mistralRuntimeModelId'
 import type {
   HostProviderAuthFlowProjection,
   HostProviderAuthStatusProjection,
@@ -250,8 +257,29 @@ class HostNodeMistralProviderInstance implements HostNodeProviderInstance {
     private readonly options: HostNodeMistralProviderOptions
   ) {}
 
+  private readonly readModelCatalog = createMistralRuntimeModelCatalog()
+
   async getOffers(): Promise<HostProviderOffersProjection> {
-    return this.offers
+    const { binaryPath } = await this.resources.resolveBinary()
+    if (!binaryPath) return this.offers
+    const env = this.options.environment ?? process.env
+    const fallback = this.offers.models.map((row) => ({
+      id: row.modelId,
+      label: row.label,
+      isDefault: row.default
+    }))
+    const discovered = await this.readModelCatalog({
+      binary: binaryPath,
+      env,
+      clientVersion: 'node-host-v1',
+      apiKey: env.MISTRAL_API_KEY?.trim(),
+      curatedApiIds: fallback
+        .filter((row) => modelRequiresApiKey(PROVIDER_ID, row.id))
+        .map((row) => row.id)
+    })
+    return discovered.length
+      ? projectRuntimeModelOffers(this.offers, mergeMistralRuntimeModels(fallback, discovered))
+      : this.offers
   }
 
   private get resources(): HostNodeProviderResourcePort {
@@ -335,7 +363,13 @@ class HostNodeMistralProviderInstance implements HostNodeProviderInstance {
     if (
       !thread ||
       thread.providerId !== PROVIDER_ID ||
-      !providerModelIsSelectable(this.offers, thread)
+      !providerModelIsSelectable(
+        mistralRuntimeWireModelId(thread.modelId, 'vibe') ||
+          mistralRuntimeWireModelId(thread.modelId, 'api')
+          ? await this.getOffers()
+          : this.offers,
+        thread
+      )
     ) {
       throw new Error(PROVIDER_DISPLAY_NAME + ' thread configuration is not selectable.')
     }

@@ -1,3 +1,4 @@
+import { mistralRuntimeWireModelId } from './mistralRuntimeModelId'
 /**
  * Which model rows earn the API-key glyph.
  *
@@ -90,7 +91,10 @@ export function modelRequiresApiKey(
     return normalizedModel.startsWith(ANTIGRAVITY_GEMINI_API_MODEL_ID_PREFIX)
   }
   if (normalizedProvider === 'mistral') {
-    return !MISTRAL_SUBSCRIPTION_MODELS.has(normalizedModel)
+    return (
+      !mistralRuntimeWireModelId(normalizedModel, 'vibe') &&
+      !MISTRAL_SUBSCRIPTION_MODELS.has(normalizedModel)
+    )
   }
   return false
 }

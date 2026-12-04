@@ -20,6 +20,7 @@
  * config.toml. Opening the session at the run's thinking level means it
  * already reports the requested value, and TaskWraith never sends that write.
  */
+import { mistralRuntimeWireModelId } from '../../shared/mistralRuntimeModelId'
 import { modelRequiresApiKey } from '../../shared/apiKeyModelIndicator'
 import {
   isMistralThinkingCapableModel,
@@ -94,9 +95,10 @@ export function mistralApiModelVibeConfig(
   requestedThinking: MistralThinkingLevel | null | undefined
 ): MistralApiModelVibeConfig | null {
   const alias = typeof model === 'string' ? model.trim() : ''
-  if (!(MISTRAL_SEAT_MODELS as readonly string[]).includes(alias)) return null
+  const runtimeId = mistralRuntimeWireModelId(alias, 'api')
+  if (!runtimeId && !(MISTRAL_SEAT_MODELS as readonly string[]).includes(alias)) return null
   if (!modelRequiresApiKey('mistral', alias)) return null
-  return pinnedModelConfig(alias, alias, requestedThinking)
+  return pinnedModelConfig(alias, runtimeId ?? alias, requestedThinking)
 }
 
 /** Supply the model before ACP opens, even when Vibe's remote catalogue is cold. */

@@ -83,7 +83,10 @@ function booleanValue(raw: string): boolean | undefined {
  * local server the user runs, not a Mistral quota, and must never be treated
  * as one.
  */
-export function parseMistralVibeConfigModels(configBody: string): MistralVibeConfigModel[] {
+export function parseMistralVibeConfigModels(
+  configBody: string,
+  includeOtherProviders = false
+): MistralVibeConfigModel[] {
   const models: MistralVibeConfigModel[] = []
   let inModelTable = false
   let current: Record<string, string> | null = null
@@ -92,7 +95,7 @@ export function parseMistralVibeConfigModels(configBody: string): MistralVibeCon
     if (!current) return
     const alias = stringValue(current.alias ?? '')
     const provider = stringValue(current.provider ?? '') ?? 'mistral'
-    if (alias && provider.toLowerCase() === 'mistral') {
+    if (alias && (includeOtherProviders || provider.toLowerCase() === 'mistral')) {
       const contextWindow = numberValue(current.max_context_length ?? '')
       const supportsImages = booleanValue(current.supports_images ?? '')
       models.push({
@@ -141,11 +144,12 @@ export function parseMistralVibeConfigModels(configBody: string): MistralVibeCon
  * which is the same answer as a config that holds none.
  */
 export async function readMistralVibeConfigModels(
-  vibeHome: string
+  vibeHome: string,
+  includeOtherProviders = false
 ): Promise<MistralVibeConfigModel[]> {
   try {
     const body = await fs.readFile(join(vibeHome, 'config.toml'), 'utf8')
-    return parseMistralVibeConfigModels(body)
+    return parseMistralVibeConfigModels(body, includeOtherProviders)
   } catch {
     return []
   }
