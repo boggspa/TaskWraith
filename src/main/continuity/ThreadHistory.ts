@@ -9,6 +9,7 @@ export interface ThreadHistoryRef {
 
 export interface ThreadHistorySource extends ThreadHistoryRef {
   runId?: string
+  participantId?: string
   role: ChatMessage['role']
   timestamp: string
   toolName?: string
@@ -85,11 +86,25 @@ interface Entry {
   source: ThreadHistorySource
 }
 
-function* historyEntries(messages: readonly ChatMessage[]): Generator<Entry> {
+function seatAttribution(
+  message: ChatMessage,
+  includeTeamSeatAttribution: boolean
+): { participantId?: string } {
+  const id = message.metadata?.ensembleParticipantId
+  return includeTeamSeatAttribution && typeof id === 'string' && id && message.role !== 'user'
+    ? { participantId: id }
+    : {}
+}
+
+function* historyEntries(
+  messages: readonly ChatMessage[],
+  includeTeamSeatAttribution: boolean
+): Generator<Entry> {
   for (let index = messages.length - 1; index >= 0; index -= 1) {
     const message = messages[index]
     const source = {
       messageId: message.id,
+      ...seatAttribution(message, includeTeamSeatAttribution),
       runId: message.runId,
       role: message.role,
       timestamp: message.timestamp
@@ -158,7 +173,8 @@ export async function readThreadHistory(
     offset?: number
     maxBytes?: number
   },
-  readDetail?: ThreadHistoryDetailReader
+  readDetail?: ThreadHistoryDetailReader,
+  includeTeamSeatAttribution = false
 ) {
   const message = messages.find((candidate) => candidate.id === request.messageId)
   if (!message) return { available: false as const, reason: 'message_not_found' }
@@ -168,7 +184,12 @@ export async function readThreadHistory(
     }
     return boundedReply({
       available: true as const,
-      source: { messageId: message.id, runId: message.runId, role: message.role },
+      source: {
+        messageId: message.id,
+        runId: message.runId,
+        role: message.role,
+        ...seatAttribution(message, includeTeamSeatAttribution)
+      },
       representation: 'stored_message',
       ...historyTextPage(message.content, request.offset, request.maxBytes)
     })
@@ -198,7 +219,12 @@ export async function readThreadHistory(
   if (value.value === undefined) return { available: false as const, reason: 'field_not_captured' }
   return boundedReply({
     available: true as const,
-    source: { messageId: message.id, activityId: activity.id, runId: message.runId },
+    source: {
+      messageId: message.id,
+      activityId: activity.id,
+      runId: message.runId,
+      ...seatAttribution(message, includeTeamSeatAttribution)
+    },
     field,
     archived: Boolean(inline.detailRef),
     representation: value.representation,
@@ -216,7 +242,8 @@ export async function searchThreadHistory(
     limit?: number
     searchDetails?: boolean
   },
-  readDetail?: ThreadHistoryDetailReader
+  readDetail?: ThreadHistoryDetailReader,
+  includeTeamSeatAttribution = false
 ): Promise<ThreadHistorySearchResult> {
   const query = (request.query || '').trim()
   if (query.length > 200) throw new Error('History search queries are limited to 200 characters.')
@@ -232,7 +259,7 @@ export async function searchThreadHistory(
   let matchBytes = 2
   let lastRef: ThreadHistoryRef | undefined
   let hasMore = false
-  for (const entry of historyEntries(messages)) {
+  for (const entry of historyEntries(messages, includeTeamSeatAttribution)) {
     if (!cursorFound) {
       cursorFound = sameRef(entry.source, request.before!)
       continue

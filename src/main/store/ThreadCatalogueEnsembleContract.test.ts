@@ -217,6 +217,14 @@ function expectAuthoredSliceSurvives(label: string, projected: EnsembleConfig | 
 }
 
 describe('ensemble authored-slice projection contract', () => {
+  it('preserves Team identity on a paged shell', () => {
+    const record = canonicalChat()
+    record.ensemble = { ...record.ensemble!, collaborationMode: 'team' }
+    const chrome = projectThreadCatalogueChrome(record)
+    expect(chromeEnsemble(chrome)?.collaborationMode).toBe('team')
+    expect(chromeEnsemble(copyThreadCatalogueChrome(chrome))?.collaborationMode).toBe('team')
+  })
+
   it('carries every authored key through copyThreadCatalogueChrome', () => {
     const chrome = copyThreadCatalogueChrome({ ensemble: canonicalEnsemble() })
     expectAuthoredSliceSurvives('chrome', chromeEnsemble(chrome))

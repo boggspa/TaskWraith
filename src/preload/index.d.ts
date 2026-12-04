@@ -2549,6 +2549,7 @@ declare global {
       createChat: (workspaceId: string, workspacePath: string) => Promise<ChatRecord>
       createGlobalChat: () => Promise<ChatRecord>
       createEnsembleChat: (args?: {
+        collaborationMode?: 'team'
         workspaceId?: string
         workspacePath?: string
       }) => Promise<ChatRecord>

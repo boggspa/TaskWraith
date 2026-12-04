@@ -10463,7 +10463,8 @@ function App(): React.JSX.Element {
   }
 
   const handleNewEnsemble = async (
-    workspaceOverride?: Pick<WorkspaceRecord, 'id' | 'path'> | null
+    workspaceOverride?: Pick<WorkspaceRecord, 'id' | 'path'> | null,
+    collaborationMode?: 'team'
   ): Promise<ChatRecord | null> => {
     setActiveWorkspaceBoardId(null)
     if (settings?.ensembleModeEnabled === false) return null
@@ -10491,19 +10492,14 @@ function App(): React.JSX.Element {
     // they are the dominant source of the sidebar-litter the user is hitting.
     // Selecting an existing empty draft is non-destructive; a curated roster is
     // preserved, and busy / running drafts are skipped.
-    const reusableEnsembleDraft = args
-      ? chats.find(
-          (chat) =>
-            chat.chatKind === 'ensemble' &&
-            chat.scope === 'workspace' &&
-            chat.workspaceId === args.workspaceId &&
-            !chat.archived &&
-            isReusableWelcomeChat(chat) &&
-            !runningChatIds.has(chat.appChatId) &&
-            !isChatBusy(chat.appChatId)
-        )
-      : undefined
-    const newChat = reusableEnsembleDraft ?? (await window.api.createEnsembleChat(args))
+    const reusableEnsembleDraft = findReusablePristineDraft(
+      chats,
+      { scope: args ? 'workspace' : 'global', workspaceId: args?.workspaceId, chatKind: 'ensemble', collaborationMode },
+      { isExcluded: (id) => runningChatIds.has(id) || isChatBusy(id) }
+    )
+    const newChat = reusableEnsembleDraft ?? (await window.api.createEnsembleChat(
+      collaborationMode ? { ...args, collaborationMode } : args
+    ))
     setChats((prev) => mergeChatRecord(prev, newChat))
     chatByIdRef.current.set(newChat.appChatId, newChat)
     setCurrentChatIdForNavigation(newChat.appChatId)

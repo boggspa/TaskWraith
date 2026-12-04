@@ -174,8 +174,12 @@ export async function handleRunEnsembleRound(
   if (!Array.isArray(roster)) {
     throw new Error('Ensemble roster is unavailable; reopen the thread and retry.')
   }
+  const isTeam = ensembleChat.ensemble.collaborationMode === 'team'
+  if (isTeam && (payload?.exactPickerParticipantId || payload?.dmTargetParticipantId)) {
+    throw new Error('Team requests go to every enabled peer. Remove the directed recipient.')
+  }
   const dmTargetResolution = resolveEnsembleDmTargetForDispatch({
-    text: prompt,
+    text: isTeam ? '' : prompt,
     participants: roster,
     advisoryParticipantId: payload?.dmTargetParticipantId,
     exactPickerParticipantId: payload?.exactPickerParticipantId
@@ -212,6 +216,7 @@ export async function handleRunEnsembleRound(
   // beginRound via startRound below.
   const steerAbsorbRound = deps.getChat(chatId)?.ensemble?.activeRound
   if (
+    !isTeam &&
     steerAbsorbRound &&
     midRunSteeringAbsorbEligible({
       mode: payload?.mode,

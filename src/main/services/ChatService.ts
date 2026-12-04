@@ -235,7 +235,7 @@ export interface ChatServiceStore {
   getChat: (chatId: string) => ChatRecord | null
   createChat: (workspaceId: string, workspacePath: string) => ChatRecord
   createGlobalChat: () => ChatRecord
-  createEnsembleChat: (args?: { workspaceId?: string; workspacePath?: string }, configuredProviders?: Set<ProviderId>) => ChatRecord
+  createEnsembleChat: (args?: { workspaceId?: string; workspacePath?: string; collaborationMode?: 'team' }, configuredProviders?: Set<ProviderId>) => ChatRecord
   createSubThread: (args: CreateSubThreadInput) => ChatRecord
   createSideChat: (args: CreateSideChatInput) => ChatRecord
   setChatKind: (
@@ -506,9 +506,10 @@ export class ChatService {
     return this.saveChat({ ...current, archived, updatedAt: Date.now() })
   }
 
-  createEnsembleChat(args?: { workspaceId?: string; workspacePath?: string }, configuredProviders?: Set<ProviderId>): ChatRecord {
+  createEnsembleChat(args?: { workspaceId?: string; workspacePath?: string; collaborationMode?: 'team' }, configuredProviders?: Set<ProviderId>): ChatRecord {
+    const team = args?.collaborationMode === 'team' ? { collaborationMode: 'team' as const } : undefined
     if (!args?.workspaceId && !args?.workspacePath) {
-      return this.deps.appStore.createEnsembleChat(undefined, configuredProviders)
+      return this.deps.appStore.createEnsembleChat(team, configuredProviders)
     }
     const workspaceId = requireNonEmptyString(args.workspaceId, 'Workspace id')
     const workspacePath = requireNonEmptyString(args.workspacePath, 'Workspace path')
@@ -517,6 +518,7 @@ export class ChatService {
       throw new Error('Ensemble workspace must be a registered TaskWraith workspace.')
     }
     return this.deps.appStore.createEnsembleChat({
+      ...team,
       workspaceId,
       workspacePath: this.deps.canonicalPath(workspacePath)
     }, configuredProviders)
@@ -2302,7 +2304,14 @@ function preserveCanonicalChatKind(next: ChatRecord, current: ChatRecord | null)
   if (!current) return next
   const storedKind: ChatKind = current.chatKind === 'ensemble' ? 'ensemble' : 'single'
   const incomingKind: ChatKind = next.chatKind === 'ensemble' ? 'ensemble' : 'single'
-  if (storedKind === incomingKind) return next
+  if (storedKind === incomingKind) {
+    if (storedKind !== 'ensemble') return next
+    if (!next.ensemble && current.ensemble) return { ...next, ensemble: current.ensemble }
+    if (next.ensemble && next.ensemble.collaborationMode !== current.ensemble?.collaborationMode) {
+      return { ...next, ensemble: { ...next.ensemble, collaborationMode: current.ensemble?.collaborationMode } }
+    }
+    return next
+  }
   if (
     storedKind === 'single' &&
     incomingKind === 'ensemble' &&
