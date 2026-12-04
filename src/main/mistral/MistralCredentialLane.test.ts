@@ -126,6 +126,19 @@ describe('resolveMistralCredentialLaunch', () => {
     })
   })
 
+  it('opens a newly discovered Vibe model on its native alias without a key', () => {
+    const launch = resolveMistralCredentialLaunch({
+      model: 'mistral-vibe:zai-glm-5-4',
+      resolvedEnv: credentialEnv,
+      storedApiKeyPresent: true,
+      ambientApiKeyAllowed: true
+    })
+    expect(launch.lane).toBe('vibe-subscription')
+    expect(launch.childEnv.VIBE_ACTIVE_MODEL).toBe('zai-glm-5-4')
+    expect(launch.childEnv.MISTRAL_API_KEY).toBeUndefined()
+    expect(launch.childEnv.VIBE_MODELS).toBeUndefined()
+  })
+
   it('pins Large 4 for the working turn and pins the opening at thinking off', () => {
     const result = resolveMistralCredentialLaunch({
       model: 'mistral-large-4',

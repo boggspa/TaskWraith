@@ -30,7 +30,7 @@ import {
 } from '../host-shared/HostProviderCatalog'
 import { type KimiManagedModelRow } from '../host-shared/kimi/KimiManagedModelCatalog'
 import { createKimiRuntimeModelCatalog } from '../host-shared/kimi/KimiRuntimeModelCatalog'
-import { kimiExplicitCliModelAlias } from '../shared/kimiModels'
+import { isKimiManagedRuntimeModelId, kimiExplicitCliModelAlias } from '../shared/kimiModels'
 import { kimiOAuthCredentialFileName } from '../shared/kimiOAuthCredentialSlot'
 import { buildHostToolPresentation } from '../shared/hostToolPresentation'
 import { estimateKimiAcpTokenUsage, kimiAcpVisiblePayloadChars } from '../host-shared/KimiAcpUsage'
@@ -547,9 +547,10 @@ class HostNodeKimiProviderInstance implements HostNodeProviderInstance {
         const advertised = readHostAcpAdvertisedConfigOptions(result)
         const modelOption = advertised.find((option) => option.id === 'model')
         if (
-          modelOption &&
-          modelOption.values.length > 0 &&
-          !modelOption.values.includes(desiredModel)
+          (!modelOption && isKimiManagedRuntimeModelId(thread.modelId)) ||
+          (modelOption &&
+            modelOption.values.length > 0 &&
+            !modelOption.values.includes(desiredModel))
         ) {
           failure =
             'Kimi ACP session does not offer selected model "' +

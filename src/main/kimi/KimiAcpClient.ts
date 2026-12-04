@@ -46,6 +46,8 @@ export interface KimiAcpRunOptions {
   allowResumeFallback?: boolean
   /** Model/thinking selections to re-assert on a resumed native session. */
   resumeConfigOptions?: ReadonlyArray<AcpSessionConfigSelection>
+  /** Runtime-discovered aliases must be acknowledged before any prompt. */
+  requireExactModel?: boolean
   /** Must be `session` for every durable seat, including its first turn. */
   cwdLifetime: 'run' | 'session'
   cwd: string
@@ -130,7 +132,9 @@ export function runKimiAcpTurn(options: KimiAcpRunOptions): KimiAcpRunHandle {
     resumeFallbackPrompt: options.resumeFallbackPrompt,
     allowResumeFallback: options.allowResumeFallback,
     resumeConfigOptions: options.resumeConfigOptions,
-    sessionConfigOptions: recovery ? options.resumeConfigOptions : undefined,
+    sessionConfigOptions:
+      recovery || options.requireExactModel ? options.resumeConfigOptions : undefined,
+    requiredConfigIds: options.requireExactModel ? ['model'] : undefined,
     cwdLifetime: options.cwdLifetime,
     cwd: options.cwd,
     spawnProcess: options.spawnProcess,

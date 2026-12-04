@@ -1,6 +1,11 @@
+import { mistralRuntimeWireModelId } from '../../shared/mistralRuntimeModelId'
 import { modelRequiresApiKey } from '../../shared/apiKeyModelIndicator'
 import { normalizeMistralNativeThinkingLevel } from '../../shared/mistralModels'
-import { mistralApiModelVibeConfig, mistralPlanModelVibeConfig } from './MistralApiModelEnv'
+import {
+  mistralApiModelVibeConfig,
+  mistralPlanModelVibeConfig,
+  VIBE_ACTIVE_MODEL_ENV
+} from './MistralApiModelEnv'
 import {
   MISTRAL_CREDENTIAL_ENV_VARS,
   scrubMistralCredentialEnv,
@@ -67,6 +72,8 @@ export function resolveMistralCredentialLaunch(
   const missingApiKey = lane === 'byok-api-key' && !storedApiKeyAvailable && !ambientApiKeyAvailable
 
   let childEnv = scrubMistralCredentialEnv({ ...input.resolvedEnv })
+  const discoveredVibeAlias = mistralRuntimeWireModelId(input.model, 'vibe')
+  if (discoveredVibeAlias) childEnv[VIBE_ACTIVE_MODEL_ENV] = discoveredVibeAlias
   let introductionChildEnv = childEnv
   let thinkingLevel = input.thinkingLevel ?? null
   if (lane === 'byok-api-key' && !missingApiKey) {

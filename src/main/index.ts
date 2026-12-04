@@ -28185,6 +28185,7 @@ async function runKimiAcpProvider(
             // `/compact` only makes sense against the linked native history. Never
             // turn a stale compaction target into a new empty session.
             allowResumeFallback: production.session.prompt.trim() !== '/compact',
+            requireExactModel: isKimiManagedRuntimeModelId(model),
             resumeConfigOptions: [
               {
                 configId: 'model',
@@ -62084,6 +62085,7 @@ if (isGeminiMcpBridgeProcess) {
     registerRemoteProviderModelsTrigger(() => {
       void remoteProviderModelsPublisher.refresh()
     })
+    app.once('will-quit', remoteProviderModelsPublisher.dispose)
 
     // Dispatch an agent run with explicit sender + event. Extracted Phase
     // C-late from the `run-agent` IPC handler body so bridge-initiated

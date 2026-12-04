@@ -53,6 +53,56 @@ class FakeChild implements AcpChildProcess {
 }
 
 describe('runKimiAcpTurn', () => {
+  it.each([true, false])(
+    'requires a discovered model on a fresh ACP session (available: %s)',
+    async (available) => {
+      const child = new FakeChild()
+      const model = 'kimi-code/k3.1-pro-highspeed'
+      runKimiAcpTurn({
+        prompt: 'hello',
+        cwdLifetime: 'session',
+        cwd: '/private/runtime',
+        requireExactModel: true,
+        resumeConfigOptions: [{ configId: 'model', value: model }],
+        spawnProcess: () => child,
+        onEvent: () => {},
+        onClose: () => {}
+      })
+      child.emit({ id: 1, result: {} })
+      const configOptions = available
+        ? [
+            {
+              id: 'model',
+              currentValue: 'old-model',
+              options: [{ value: model }, { value: 'old-model' }]
+            }
+          ]
+        : []
+      child.emit({ id: 2, result: { sessionId: 'new', configOptions } })
+      if (available) {
+        await vi.waitFor(() =>
+          expect(child.sent().some((frame) => frame.method === 'session/set_config_option')).toBe(
+            true
+          )
+        )
+        const request = child.sent().find((frame) => frame.method === 'session/set_config_option')!
+        expect(request.params).toMatchObject({ configId: 'model', value: model })
+        expect(child.sent().some((frame) => frame.method === 'session/prompt')).toBe(false)
+        child.emit({
+          id: request.id,
+          result: { configOptions: [{ id: 'model', currentValue: model }] }
+        })
+        await vi.waitFor(() =>
+          expect(child.sent().some((frame) => frame.method === 'session/prompt')).toBe(true)
+        )
+        child.finish(0)
+      } else {
+        await vi.waitFor(() => expect(child.killed).toBe(true))
+        expect(child.sent().some((frame) => frame.method === 'session/prompt')).toBe(false)
+      }
+    }
+  )
+
   it('bounds native refusals without asking a human and joins blocked handoff through cleanup', async () => {
     const child = new FakeChild()
     const readiness = createKimiGatewayReadiness()
