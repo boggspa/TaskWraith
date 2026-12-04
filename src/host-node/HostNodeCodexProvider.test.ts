@@ -6,6 +6,7 @@ import type {
   HostProviderRunPort,
   HostProviderRunThread
 } from '../host-runtime/HostProviderRunPort'
+import type { CodexRuntimeModel } from '../host-shared/CodexModelDiscovery'
 import type { HostNodeInteractionResolver } from './HostNodeInteractionRegistry'
 import type { HostNodeProviderCreateInput } from './HostNodeProvider'
 import { createHostNodeCodexProvider, resolveHostNodeCodexPosture } from './HostNodeCodexProvider'
@@ -44,6 +45,7 @@ function thread(overrides: Partial<HostProviderRunThread> = {}): HostProviderRun
 
 function open(
   input: {
+    readonly discoverModels?: () => Promise<CodexRuntimeModel[] | undefined>
     readonly missingBinary?: boolean
     readonly authState?: 'authenticated' | 'unauthenticated' | 'unknown'
     readonly isConfigured?: () => boolean | Promise<boolean>
@@ -98,6 +100,7 @@ function open(
     },
     ...(input.isConfigured ? { isConfigured: input.isConfigured } : {}),
     ...(input.terminalLauncher ? { terminalLauncher: input.terminalLauncher } : {}),
+    discoverModels: input.discoverModels ?? (async () => undefined),
     spawn
   })
   const instance = factory.create({
@@ -231,6 +234,37 @@ describe('HostNodeCodexProvider', () => {
     } finally {
       delete process.env.TASKWRAITH_FULL_ACCESS_BOOTSTRAP_SECRET
     }
+  })
+
+  it('offers and dispatches an exact model ID learned from the app server', async () => {
+    const discoverModels = vi.fn(async () => [
+      {
+        id: 'future-codex',
+        label: 'Future Codex',
+        isDefault: true,
+        supportedReasoningEfforts: [{ reasoningEffort: 'max' }],
+        defaultReasoningEffort: 'max',
+        additionalSpeedTiers: []
+      }
+    ])
+    const { instance, child, spawn } = open({
+      discoverModels,
+      configuredThread: thread({ modelId: 'future-codex', reasoningId: 'max' })
+    })
+    expect((await instance.getOffers?.())?.models[0]).toMatchObject({ modelId: 'future-codex' })
+    const sent = frames(child)
+    const running = instance.run({
+      runId: 'new-model',
+      threadId: 'thread-1',
+      prompt: 'hello',
+      target: {}
+    })
+    await vi.waitFor(() => expect(spawn).toHaveBeenCalledOnce())
+    child.stdout.write(JSON.stringify({ id: 1, result: {} }) + '\n')
+    await vi.waitFor(() => expect(sent.join('')).toContain('"model":"future-codex"'))
+    child.emit('close', 1)
+    await running
+    expect(discoverModels).toHaveBeenCalledOnce()
   })
 
   it('drives the Node-only app-server handshake and settles on its terminal turn notification', async () => {

@@ -8,6 +8,7 @@
  */
 
 import { existsSync } from 'node:fs'
+import { createHash } from 'node:crypto'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { spawn as nodeSpawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
@@ -26,6 +27,15 @@ import {
   hostProviderCatalogEntry,
   hostProviderOffers
 } from '../host-shared/HostProviderCatalog'
+import {
+  discoverCodexRuntimeModels,
+  type CodexRuntimeModel
+} from '../host-shared/CodexModelDiscovery'
+import { withModelDiscoveryProcess } from '../host-shared/ModelDiscoveryProcess'
+import {
+  RuntimeModelCatalog,
+  runtimeModelCatalogFileIdentity
+} from '../host-shared/RuntimeModelCatalog'
 import type {
   HostProviderAuthFlowProjection,
   HostProviderAuthStatusProjection,
@@ -78,6 +88,7 @@ interface ActiveRun {
 export interface HostNodeCodexProviderOptions {
   readonly resources?: HostNodeProviderResourcePort
   readonly spawn?: CodexSpawn
+  readonly discoverModels?: (binary: string) => Promise<CodexRuntimeModel[] | undefined>
   readonly terminalLauncher?: HostNodeProviderTerminalLauncher
   /** Non-secret configured-state probe; explicit resource auth wins when known. */
   readonly isConfigured?: () => boolean | Promise<boolean>
@@ -298,6 +309,7 @@ function codexQuestionResult(
 class HostNodeCodexProviderInstance implements HostNodeProviderInstance {
   readonly providerId = PROVIDER_ID
   private readonly activeRuns = new Map<string, ActiveRun>()
+  private readonly modelCatalog = new RuntimeModelCatalog<CodexRuntimeModel[]>()
 
   constructor(
     private readonly runPort: HostProviderRunPort,
@@ -333,6 +345,54 @@ class HostNodeCodexProviderInstance implements HostNodeProviderInstance {
       authState,
       ...(version ? { version } : {}),
       ...(resolved.error ? { detail: resolved.error } : {})
+    }
+  }
+
+  async getOffers(): Promise<HostProviderOffersProjection> {
+    const { binaryPath } = await this.resources.resolveBinary()
+    if (!binaryPath) return this.offers
+    const home = process.env.CODEX_HOME?.trim() || join(homedir(), '.codex')
+    const identities = await Promise.all(
+      [binaryPath, join(home, 'auth.json'), join(home, 'config.toml')].map(
+        runtimeModelCatalogFileIdentity
+      )
+    )
+    const rows = await this.modelCatalog.read(JSON.stringify(identities), () =>
+      this.options.discoverModels
+        ? this.options.discoverModels(binaryPath)
+        : withModelDiscoveryProcess(
+            {
+              binary: binaryPath,
+              args: ['app-server'],
+              env: hostNodeProviderEnvironment(process.env, { FORCE_COLOR: '0', NO_COLOR: '1' }),
+              protocol: 'codex',
+              clientVersion: 'node-host-v1'
+            },
+            discoverCodexRuntimeModels
+          )
+    )
+    if (!rows?.length) return this.offers
+    const models = rows.map((row) => ({
+      modelId: row.id,
+      label: row.label,
+      available: true,
+      default: row.isDefault,
+      reasoning: row.supportedReasoningEfforts.map(({ reasoningEffort }) => ({
+        reasoningId: reasoningEffort,
+        label:
+          reasoningEffort === 'xhigh'
+            ? 'Extra High'
+            : reasoningEffort.charAt(0).toUpperCase() + reasoningEffort.slice(1),
+        available: true
+      }))
+    }))
+    return {
+      ...this.offers,
+      models,
+      offerRevision: createHash('sha256')
+        .update(this.offers.offerRevision)
+        .update(JSON.stringify(models))
+        .digest('hex')
     }
   }
 
@@ -380,7 +440,11 @@ class HostNodeCodexProviderInstance implements HostNodeProviderInstance {
       throw new Error('Codex prompt must be bounded and control-free.')
     }
     const thread = normalizeHostProviderRunThread(this.runPort.getThread(request.threadId))
-    if (!thread || thread.providerId !== PROVIDER_ID || !modelIsSelectable(this.offers, thread)) {
+    if (
+      !thread ||
+      thread.providerId !== PROVIDER_ID ||
+      !modelIsSelectable(await this.getOffers(), thread)
+    ) {
       throw new Error('Codex thread configuration is not selectable.')
     }
     if (this.activeRuns.has(request.runId)) throw new Error('Codex run already exists.')

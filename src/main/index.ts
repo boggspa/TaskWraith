@@ -1349,10 +1349,8 @@ import {
   previewModelAccessFlagEnabledForProvider,
   previewModelCatalogEnabledForProvider
 } from '../shared/previewModelCatalog'
-import {
-  codexReserveGrantActive,
-  filterCodexDiscoverableModelRows
-} from '../shared/codexReserveModel'
+import { discoverCodexRuntimeModels, type CodexRuntimeModel } from '../host-shared/CodexModelDiscovery'
+import { RuntimeModelCatalog, runtimeModelCatalogFileIdentity } from '../host-shared/RuntimeModelCatalog'
 import {
   GROK_46_MODEL_ID,
   isCursorGrokModelId,
@@ -51255,7 +51253,8 @@ if (isGeminiMcpBridgeProcess) {
           // single unambiguous @alias can direct the round.
           const dmTargetResolution = resolveEnsembleDmTargetForDispatch({
             text,
-            participants: chat.ensemble.participants
+            participants: chat.ensemble.participants,
+            collaborationMode: chat.ensemble.collaborationMode
           })
           const dmTargetError = ensembleDmTargetResolutionError(
             dmTargetResolution,
@@ -51315,6 +51314,11 @@ if (isGeminiMcpBridgeProcess) {
                 prompt: steerProviderPrompt,
                 event: fakeEvent,
                 mode: 'steer',
+                // This observer can prove a fresh start only. Ordinary
+                // Bridge sends can acknowledge a durable Team queue entry.
+                ...(chat.ensemble?.collaborationMode === 'team' && roundStartObserver
+                  ? { requireFreshRound: true }
+                  : {}),
                 ...(roundStartObserver ? { roundStartObserver } : {}),
                 ...(dmTargetParticipantId ? { dmTargetParticipantId } : {}),
                 // A phone steer with one resolved @target has the same directed
@@ -51333,15 +51337,13 @@ if (isGeminiMcpBridgeProcess) {
                 ...(action.origin ? { origin: action.origin } : {})
               })
           )
-          if (
-            !hostRoundObservation &&
-            (result?.status === 'started' || result?.status === 'steered')
-          ) {
+          const queued = result?.status === 'queued'
+          const ok = queued || result?.status === 'started' || result?.status === 'steered'
+          if (queued || (!hostRoundObservation && ok)) {
             // Legacy Bridge callers retain their full-record acknowledgement;
             // Host start evidence follows the detached journal/round observer.
             await AppStore.awaitChatRecordPersisted(action.threadId)
           }
-          const ok = result?.status === 'started' || result?.status === 'steered'
           if (ok) {
             broadcastThreadUpdate(action.threadId, { remoteProjectionSnapshot: false })
             // Started/steered round state is embedded in the task-card ensemble projection.
@@ -61917,6 +61919,7 @@ if (isGeminiMcpBridgeProcess) {
       }
     )
 
+    const codexModelCatalog = new RuntimeModelCatalog<CodexRuntimeModel[]>()
     // Single source for per-provider model catalogs: the renderer's picker
     // (get-agent-models IPC) and the paired-device broadcast both call this,
     // so the phone's hierarchical picker can never drift from the desktop's.
@@ -61983,61 +61986,29 @@ if (isGeminiMcpBridgeProcess) {
         return staticFallback
       }
 
-      // Apply the shared lifecycle schedule to static and live catalogs. This
-      // adds a warning date before sunset, then removes the row automatically
-      // on the date (including stale rows a CLI may continue returning).
-      const codexStaticFallback = staticFallback
-      try {
-        const response: any = await withUnownedCodexClientLifecycle(
-          'model-catalog',
-          async (client) => {
-            await client.ensureStarted(app.getVersion())
-            // `includeHidden` also returns the discovery-hidden rows the CLI
-            // keeps out of its own picker (gpt-reserve, codex-auto-review).
-            // filterCodexDiscoverableModelRows decides which of those may be
-            // shown; the reserve row needs a live grant, so read the account's
-            // rate limits on this same connection rather than a second
-            // lifecycle. A rate-limit failure degrades to "no grant", which
-            // hides the row — never to revealing an unusable model.
-            const [catalog, rateLimits] = await Promise.all([
-              client.request('model/list', { includeHidden: true }, 15_000),
-              client.request('account/rateLimits/read', {}, 15_000).catch(() => null)
-            ])
-            return { catalog, rateLimits }
-          },
-          { borrowActiveProviderClient: true }
-        )
-        const models = Array.isArray(response?.catalog?.data) ? response.catalog.data : []
-        const reserveGrantActive = codexReserveGrantActive(response?.rateLimits)
-        const normalized = activeCodexModelRows(
-          filterCodexDiscoverableModelRows(models, { reserveGrantActive }).map((model: any) => ({
-            id: model.id,
-            label: model.displayName || model.model || model.id,
-            description: model.description,
-            isDefault: Boolean(model.isDefault),
-            supportedReasoningEfforts: codexReasoningEffortsForModel(
-              model.id,
-              Array.isArray(model.supportedReasoningEfforts) ? model.supportedReasoningEfforts : []
-            ),
-            defaultReasoningEffort: model.defaultReasoningEffort || null,
-            additionalSpeedTiers: model.additionalSpeedTiers || []
-          }))
-        )
-        // Merge TaskWraith-appended rows into the live list (staged-rollout GA
-        // models, explicitly runnable discovery-hidden rows, and preview rows
-        // behind the preview flag; the CLI's own row wins the id-dedupe). An
-        // EMPTY live list returns null so we fall back to the FULL static
-        // catalog — never an append-only list missing the CLI-listed rows.
-        const mergedCodexModels = mergeCodexLiveModelRows(normalized, codexStaticFallback, {
-          includePreviewAppends: previewModelCatalogEnabledForProvider('codex', process.env)
-        })
-        const liveModels = mergedCodexModels
-          ? normalizeCodexDefaultModelRows(mergedCodexModels)
-          : codexStaticFallback
-        return publishLiveModels(liveModels)
-      } catch {
-        return codexStaticFallback
-      }
+      const home = taskWraithCodexHome()
+      const resolved = await resolveCliProviderBinary('codex')
+      const identities = await Promise.all([
+        resolved.binaryPath, join(home, 'auth.json'), join(home, 'config.toml')
+      ].map(runtimeModelCatalogFileIdentity))
+      const models = await codexModelCatalog.read(JSON.stringify(identities), () =>
+        withUnownedCodexClientLifecycle('model-catalog', async (client) => {
+          await client.ensureStarted(app.getVersion())
+          const deadline = Date.now() + 15_000
+          return discoverCodexRuntimeModels((method, params) =>
+            client.request(method, params, Math.max(1, deadline - Date.now()))
+          )
+        }, { borrowActiveProviderClient: true })
+      )
+      if (!models) return staticFallback
+      const normalized = activeCodexModelRows(models).map((model) => ({
+        ...model,
+        supportedReasoningEfforts: codexReasoningEffortsForModel(model.id, model.supportedReasoningEfforts)
+      }))
+      const merged = mergeCodexLiveModelRows(normalized, staticFallback, {
+        includePreviewAppends: previewModelCatalogEnabledForProvider('codex', process.env)
+      })
+      return merged ? publishLiveModels(normalizeCodexDefaultModelRows(merged)) : staticFallback
     }
     listUltraTaskModelsRef = listAgentModelsForProvider
     ipcMain.handle('get-agent-models', (_, provider: ProviderId) =>
