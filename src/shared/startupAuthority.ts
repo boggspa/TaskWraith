@@ -8,6 +8,7 @@
  */
 
 export type StartupAuthorityFailureClass =
+  | 'native_helper_missing'
   | 'authority_busy'
   | 'wal_identity_conflict'
   | 'wal_corrupt'
@@ -52,31 +53,31 @@ export function startupAuthorityBlocksMutation(state: StartupAuthorityRecoverySt
 }
 
 export function startupAuthorityNeedsAttention(state: StartupAuthorityRecoveryState): boolean {
-  return startupAuthorityBlocksMutation(state) || state.bootRecoveryIncomplete
+  return (
+    startupAuthorityBlocksMutation(state) ||
+    state.status === 'retrying' ||
+    state.bootRecoveryIncomplete
+  )
 }
 
 /** One line a person can act on, derived from the machine-readable state. */
 export function describeStartupAuthorityState(state: StartupAuthorityRecoveryState): string | null {
   if (state.status === 'available') {
     return state.bootRecoveryIncomplete
-      ? 'Workspace locking is available again. Restart TaskWraith to finish recovering interrupted runs and schedules.'
+      ? 'Restart TaskWraith to finish recovering interrupted runs and schedules.'
       : null
   }
   if (state.status === 'pending') return null
-  if (state.status === 'retrying') return 'Reconnecting to the workspace-lock authority…'
-  if (state.status === 'permanently_failed') {
-    return `Workspace locking is unavailable and will not recover on its own: ${state.failure?.message ?? 'unknown error'}`
-  }
-  return 'Another TaskWraith instance is holding the workspace-lock authority. Workspace edits, run recovery and scheduling stay disabled until it is available.'
+  if (state.status === 'retrying') return 'TaskWraith is reconnecting. You can keep browsing.'
+  return 'You can keep browsing. TaskWraith needs edit coordination to start runs, change files and resume schedules.'
 }
 
 /** Short chip label; the full sentence is the tooltip/body. */
 export function startupAuthorityHeadline(state: StartupAuthorityRecoveryState): string | null {
   switch (state.status) {
     case 'degraded':
-      return 'Workspace locking unavailable'
     case 'permanently_failed':
-      return 'Workspace locking failed'
+      return 'Runs and edits paused'
     case 'retrying':
       return 'Reconnecting…'
     case 'available':

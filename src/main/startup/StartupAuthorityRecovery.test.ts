@@ -121,7 +121,7 @@ describe('StartupAuthorityRecoverySupervisor', () => {
     })
     // The message a person reads must say what is unavailable, not just "error".
     expect(describeStartupAuthorityState(state)).toMatch(
-      /Workspace edits, run recovery and scheduling stay disabled/
+      /start runs, change files and resume schedules/
     )
     supervisor.dispose()
   })
@@ -157,6 +157,23 @@ describe('StartupAuthorityRecoverySupervisor', () => {
     supervisor.dispose()
   })
 
+  it('recovers on request after the development helper is installed', async () => {
+    const clock = fakeScheduler()
+    const open = vi
+      .fn<() => Promise<void>>()
+      .mockRejectedValueOnce(new Error('BridgeDaemonClient: daemon binary not found at /test'))
+      .mockResolvedValue(undefined)
+    const supervisor = new StartupAuthorityRecoverySupervisor({ open, schedule: clock.schedule })
+    expect((await supervisor.runInitialAttempt()).failure).toMatchObject({
+      failureClass: 'native_helper_missing',
+      retryable: false
+    })
+    supervisor.startAutomaticRetries()
+    expect(clock.delays()).toEqual([])
+    expect((await supervisor.retryNow()).status).toBe('available')
+    supervisor.dispose()
+  })
+
   it('never schedules an automatic retry for a permanent failure', async () => {
     const clock = fakeScheduler()
     const open = vi.fn(async () => {
@@ -174,7 +191,7 @@ describe('StartupAuthorityRecoverySupervisor', () => {
       status: 'permanently_failed',
       failure: { failureClass: 'wal_corrupt', retryable: false }
     })
-    expect(describeStartupAuthorityState(supervisor.state())).toMatch(/will not recover on its own/)
+    expect(describeStartupAuthorityState(supervisor.state())).toMatch(/You can keep browsing/)
     expect(open).toHaveBeenCalledTimes(1)
     supervisor.dispose()
   })

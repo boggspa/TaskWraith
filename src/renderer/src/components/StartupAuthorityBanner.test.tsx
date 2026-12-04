@@ -34,13 +34,12 @@ describe('StartupAuthorityBannerView', () => {
         })}
       />
     )
-    expect(html).toContain('data-tone="warning"')
-    expect(html).toContain('Workspace locking unavailable')
-    expect(html).toContain('Workspace edits, run recovery and scheduling stay disabled')
-    expect(html).toContain('role="status"')
+    expect(html).toContain('<details><summary>Runs and edits paused</summary>')
+    expect(html).toContain('You can keep browsing')
+    expect(html).toContain('resume schedules')
   })
 
-  it('offers an explicit retry only for a transient failure', () => {
+  it('offers a retry for contention and keeps corruption details available', () => {
     const transient = renderToStaticMarkup(
       <StartupAuthorityBannerView
         state={state({
@@ -65,16 +64,30 @@ describe('StartupAuthorityBannerView', () => {
         onRetry={vi.fn()}
       />
     )
-    expect(permanent).toContain('data-tone="error"')
+    expect(permanent).toContain('<details><summary>Runs and edits paused</summary>')
     expect(permanent).not.toContain('<button')
     expect(permanent).toContain('corrupt at line 9')
+  })
+
+  it('allows a manual retry after the missing macOS helper has been restored', () => {
+    const html = renderToStaticMarkup(
+      <StartupAuthorityBannerView
+        state={state({
+          status: 'permanently_failed',
+          failure: { failureClass: 'native_helper_missing', retryable: false, message: 'missing' }
+        })}
+        onRetry={vi.fn()}
+      />
+    )
+    expect(html).toContain('<details><summary>Runs and edits paused</summary>')
+    expect(html).toContain('Retry now')
   })
 
   it('disables the button while a retry is in flight', () => {
     const html = renderToStaticMarkup(
       <StartupAuthorityBannerView
         state={state({
-          status: 'degraded',
+          status: 'retrying',
           failure: { failureClass: 'authority_busy', retryable: true, message: 'busy' }
         })}
         onRetry={vi.fn()}

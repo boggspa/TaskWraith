@@ -237,6 +237,8 @@ interface DurableTransition<T> {
   previous: WorkspaceLockWalState
   next: WorkspaceLockWalState
   reconcileMarkers?: boolean
+  /** Markers maintained by a verified live peer during startup recovery. */
+  peerLeaseIds?: ReadonlySet<string>
 }
 
 interface PreparedMarkerState {
@@ -331,8 +333,7 @@ export class WorkspaceLockAuthority {
     // process was down. Classify stale owners before any marker projection:
     // a conclusively dead lease can then be retired without ever writing to
     // the replacement root.
-    await authority.recoverStaleClaims()
-    await authority.renewDerivedMarkers()
+    await authority.recoverStaleClaims({ restoreMarkers: true })
     authority.startMarkerRenewal()
     // The sidecar and the reclaim-only pass start last: nothing here can fail
     // the boot, and a leftover heartbeat from a boot that threw is inert.
@@ -1491,26 +1492,66 @@ export class WorkspaceLockAuthority {
   }
 
   /**
-   * Boot-time truth table: dead/reused => recovered; exact live => retained
-   * (orphan when issued elsewhere); identity unavailable => recovery_blocked.
-   *
-   * Runs from `open()` only. The `orphan_live` relabel it emits fails a live
-   * peer's in-flight `verifyAcquisitionForMutation` (which requires `held`),
-   * which is tolerable once per boot and never from a timer: the periodic
-   * pass is `runPeriodicRecovery`, which emits no relabel.
+   * Recover interrupted owners. On startup an exact live issuing process and
+   * its heartbeat generation distinguish a peer's ongoing edit from an orphan.
+   * Its existing lease still blocks conflicts and its issuer maintains the marker.
    */
-  async recoverStaleClaims(): Promise<WorkspaceLockRecoveryResult> {
-    const observed = this.readWal(false).state.activeLeases
+  async recoverStaleClaims({ restoreMarkers = false } = {}): Promise<WorkspaceLockRecoveryResult> {
+    const { activeLeases: observed, knownMarkers } = this.readWal(false).state
+    if (!observed.length && !(restoreMarkers && knownMarkers.length)) return { decisions: [] }
+    const observedOwners = new Map(observed.map((lease) => [lease.leaseId, lease.owner]))
+    const issuers = new Map(
+      observed.map((lease) => [lease.authorityGeneration, lease.authorityInstanceId])
+    )
+    const peerBeats =
+      restoreMarkers && observed.length
+        ? this.readHolderHeartbeats().heartbeats.filter(
+            (beat) =>
+              beat.pid !== this.dependencies.instance.pid &&
+              issuers.get(beat.generation) === beat.instanceId
+          )
+        : []
     const observations = new Map<number, WorkspaceLockProcessObservation>()
+    const pids = new Set([
+      ...observed.map((lease) => lease.owner.pid),
+      ...peerBeats.map((beat) => beat.pid)
+    ])
     await Promise.all(
-      [...new Set(observed.map((lease) => lease.owner.pid))].map(async (pid) => {
+      [...pids].map(async (pid) => {
         observations.set(pid, await this.dependencies.observeProcess(pid))
       })
+    )
+    const livePeerGenerations = new Set(
+      peerBeats
+        .filter((beat) => {
+          const issuer = observations.get(beat.pid)
+          return (
+            issuer?.state === 'live' && issuer.processBirthIdentity === beat.processBirthIdentity
+          )
+        })
+        .map((beat) => beat.generation)
     )
 
     const committed = await this.commitUnderFence<WorkspaceLockRecoveryResult>(
       (state, byteLength) => {
-        const decisions = state.activeLeases
+        const peerLeaseIds = new Set<string>()
+        const recoveryCandidates = state.activeLeases.filter((lease) => {
+          const observedOwner = observedOwners.get(lease.leaseId)
+          const owner = observations.get(lease.owner.pid)
+          const managedByPeer =
+            lease.status === 'held' &&
+            livePeerGenerations.has(lease.authorityGeneration) &&
+            owner?.state === 'live' &&
+            owner.processBirthIdentity === lease.owner.processBirthIdentity
+          // A peer can acquire or transfer a lease while process observations
+          // are outstanding. Its new owner has never been assessed by this pass.
+          if (!observedOwner || !sameLeaseOwner(observedOwner, lease.owner) || managedByPeer) {
+            peerLeaseIds.add(lease.leaseId)
+            return false
+          }
+          return true
+        })
+        const decisions = recoveryCandidates
           .map((lease) =>
             recoveryDecision(
               lease,
@@ -1525,7 +1566,9 @@ export class WorkspaceLockAuthority {
           return {
             value: { decisions: [] },
             previous: state,
-            next: state
+            next: state,
+            reconcileMarkers: restoreMarkers,
+            peerLeaseIds
           }
         }
         const transitionId = this.nextId('transition')
@@ -1541,7 +1584,8 @@ export class WorkspaceLockAuthority {
         return {
           value: { transitionId, decisions },
           previous: state,
-          next: appended.nextState
+          next: appended.nextState,
+          peerLeaseIds
         }
       }
     )
@@ -1670,6 +1714,8 @@ export class WorkspaceLockAuthority {
   }
 
   async renewDerivedMarkers(): Promise<void> {
+    const { activeLeases, knownMarkers } = this.readWal(false).state
+    if (!activeLeases.length && !knownMarkers.length) return
     const fence = this.newFence(this.generation)
     await this.acquireTransitionFence(fence)
     let released = false
@@ -2173,7 +2219,7 @@ export class WorkspaceLockAuthority {
       const result = action(current.state, current.byteLength)
       this.state = result.next
       if (result.next !== result.previous || result.reconcileMarkers) {
-        this.syncMarkers(result.next)
+        this.syncMarkers(result.next, result.peerLeaseIds)
         result.next = this.state
       }
       released = this.persistence.releaseInstanceFence(fence.fenceId)
@@ -2322,7 +2368,7 @@ export class WorkspaceLockAuthority {
     }
   }
 
-  private syncMarkers(next: WorkspaceLockWalState): void {
+  private syncMarkers(next: WorkspaceLockWalState, peerLeaseIds?: ReadonlySet<string>): void {
     const projectedAt = this.nowIso()
     const expiresAt = new Date(Date.parse(projectedAt) + this.markerLifetimeMs).toISOString()
     const projections = projectWorkspaceLockMarkers(next.activeLeases, {
@@ -2352,6 +2398,7 @@ export class WorkspaceLockAuthority {
 
     const activeErrors: string[] = []
     for (const projection of projections) {
+      if (peerLeaseIds && projection.leaseIds.every((id) => peerLeaseIds.has(id))) continue
       try {
         this.persistence.writeDerivedMarker(
           projection.root,

@@ -166,6 +166,101 @@ function runtimeMarkerContents(root: string): string[] {
 }
 
 describe('WorkspaceLockAuthority', () => {
+  it('only takes the journal boot fence when there is no workspace work to recover', async () => {
+    const h = harness()
+    const fence = vi.spyOn(h.persistence, 'acquireInstanceFence')
+    const write = vi.spyOn(h.persistence, 'writeDerivedMarker')
+    const remove = vi.spyOn(h.persistence, 'removeDerivedMarker')
+    const authority = await openAuthority({
+      persistence: h.persistence,
+      dependencies: h.dependencies
+    })
+    await authority.renewDerivedMarkers()
+    expect(fence).toHaveBeenCalledTimes(1)
+    expect(write).not.toHaveBeenCalled()
+    expect(remove).not.toHaveBeenCalled()
+    expect(walEvents(h.persistence).map((event) => event.kind)).toEqual(['boot'])
+  })
+
+  it('leaves an edit and its marker with the peer that is still running it', async () => {
+    const h = harness()
+    const writer = await openAuthority({ persistence: h.persistence, dependencies: h.dependencies })
+    const runOwner = owner({ lockOwnerId: 'editor', runId: 'run' })
+    const request = {
+      workspacePath: h.workspace,
+      kind: 'file' as const,
+      targetPath: path.join(h.workspace, 'src', 'a.ts')
+    }
+    const edit = await writer.acquire(runOwner, request)
+    if (!edit.ok) throw new Error(edit.message)
+    const write = vi.spyOn(h.persistence, 'writeDerivedMarker')
+    const peer = await openAuthority({
+      persistence: h.persistence,
+      dependencies: {
+        ...h.dependencies,
+        instance: { instanceId: 'peer', pid: 202, processBirthIdentity: 'owner-b-birth' }
+      }
+    })
+    expect(write).not.toHaveBeenCalled()
+    expect(peer.snapshot().leases[0].status).toBe('held')
+    expect(
+      await peer.acquire(owner({ lockOwnerId: 'other', runId: 'other' }), request)
+    ).toMatchObject({
+      ok: false,
+      reason: 'conflict'
+    })
+    expect(await writer.release(edit.tokens[0])).toMatchObject({ ok: true })
+  })
+
+  it('recovers an interrupted edit when the issuer heartbeat names a reused PID', async () => {
+    const h = harness()
+    const writer = await openAuthority({ persistence: h.persistence, dependencies: h.dependencies })
+    const acquired = await writer.acquire(owner({ lockOwnerId: 'editor', runId: 'run' }), {
+      workspacePath: h.workspace,
+      kind: 'file',
+      targetPath: path.join(h.workspace, 'src', 'a.ts')
+    })
+    if (!acquired.ok) throw new Error(acquired.message)
+    h.observations.set(h.dependencies.instance.pid, {
+      state: 'live',
+      processBirthIdentity: 'different-process'
+    })
+    const peer = await openAuthority({
+      persistence: h.persistence,
+      dependencies: {
+        ...h.dependencies,
+        instance: { instanceId: 'peer', pid: 202, processBirthIdentity: 'owner-b-birth' }
+      }
+    })
+    expect(peer.snapshot().leases[0].status).toBe('orphan_live')
+  })
+
+  it('leaves a lease acquired while startup observes an older owner alone', async () => {
+    const h = harness()
+    const writer = await openAuthority({ persistence: h.persistence, dependencies: h.dependencies })
+    const acquireFile = (name: string, pid: number, birth: string) =>
+      writer.acquire(owner({ lockOwnerId: name, runId: name, pid, processBirthIdentity: birth }), {
+        workspacePath: h.workspace,
+        kind: 'file',
+        targetPath: path.join(h.workspace, 'src', name)
+      })
+    expect(await acquireFile('a.ts', 201, 'owner-a-birth')).toMatchObject({ ok: true })
+    const peer = await openAuthority({
+      persistence: h.persistence,
+      dependencies: {
+        ...h.dependencies,
+        instance: { instanceId: 'peer', pid: 203, processBirthIdentity: 'spawned-child-birth' },
+        observeProcess: async (pid) => {
+          if (pid === 201) {
+            expect(await acquireFile('b.ts', 202, 'owner-b-birth')).toMatchObject({ ok: true })
+          }
+          return h.dependencies.observeProcess(pid)
+        }
+      }
+    })
+    expect(peer.snapshot().leases.map((lease) => lease.status)).toEqual(['held', 'held'])
+  })
+
   it('reuses decoded WAL state until an external durable journal append changes its revision', async () => {
     const h = harness()
     const readEvents = vi.spyOn(h.persistence, 'readEvents')
@@ -1967,6 +2062,13 @@ describe('WorkspaceLockAuthority', () => {
       persistence: h.persistence,
       dependencies: h.dependencies
     })
+    expect(
+      await authority.acquire(owner({ lockOwnerId: 'editor', runId: 'run' }), {
+        workspacePath: h.workspace,
+        kind: 'file',
+        targetPath: path.join(h.workspace, 'src', 'a.ts')
+      })
+    ).toMatchObject({ ok: true })
     const foreignFence = {
       instanceId: 'other-instance',
       generation: 99,
@@ -2565,7 +2667,7 @@ describe('WorkspaceLockAuthority holder leases', () => {
       await holder.verifyAcquisitionForMutation(holderOwner, acquired.transitionId)
     ).toMatchObject({ ok: true, acquiredTransitionId: acquired.transitionId })
 
-    // The boot-time relabel is unchanged and stays a boot-only behaviour.
+    // A new instance can also identify the issuer while its edit is in flight.
     const third = await openAuthority({
       persistence: h.persistence,
       dependencies: {
@@ -2574,7 +2676,10 @@ describe('WorkspaceLockAuthority holder leases', () => {
       },
       holderLease: { scanIntervalMs: 60_000, heartbeatIntervalMs: 60_000 }
     })
-    expect(third.snapshot().leases[0].status).toBe('orphan_live')
+    expect(third.snapshot().leases[0].status).toBe('held')
+    expect(
+      await holder.verifyAcquisitionForMutation(holderOwner, acquired.transitionId)
+    ).toMatchObject({ ok: true })
     third.dispose()
     holder.dispose()
     reclaimer.dispose()

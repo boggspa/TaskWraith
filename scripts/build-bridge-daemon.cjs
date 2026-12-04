@@ -58,7 +58,22 @@ if (typeof version !== 'string' || !/^\d+(?:\.\d+){1,2}$/.test(version)) {
   process.exit(6)
 }
 
-if (REQUESTED_ARCH === 'universal') {
+if (process.argv.includes('--ensure-dev')) {
+  // Source launches resolve either SwiftPM configuration. Build only a missing
+  // helper, before Electron starts, and allow browsing if Swift is unavailable.
+  const debugBinary = join(PACKAGE_PATH, '.build', 'debug', 'TaskWraithBridgeDaemon')
+  if (!existsSync(debugBinary) && !existsSync(RELEASE_BINARY_PATH)) {
+    const result = runSwift(
+      ['build', '--package-path', PACKAGE_PATH, '--product', 'TaskWraithBridgeDaemon'],
+      { stdio: 'inherit' }
+    )
+    if (result.status !== 0) {
+      console.warn(
+        '[build-bridge-daemon] Could not build the development helper. Runs and edits may be unavailable.'
+      )
+    }
+  }
+} else if (REQUESTED_ARCH === 'universal') {
   buildUniversal()
 } else {
   buildHost()

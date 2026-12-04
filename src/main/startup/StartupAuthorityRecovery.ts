@@ -68,6 +68,9 @@ const DEFAULT_MAX_DELAY_MS = 30_000
 export function classifyStartupAuthorityFailure(error: unknown): StartupAuthorityFailure {
   const message = error instanceof Error ? error.message : String(error)
   const name = error instanceof Error ? error.name : ''
+  if (message.startsWith('BridgeDaemonClient: daemon binary not found at ')) {
+    return { failureClass: 'native_helper_missing', retryable: false, message }
+  }
   if (
     name === 'WorkspaceLockAuthorityBusyError' ||
     /is committing a workspace-lock transition/i.test(message)
