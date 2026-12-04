@@ -95,11 +95,11 @@ describe('Multiview pane Composer context parity', () => {
     // request from the focused draft — an empty focused draft makes the
     // keypress a silent no-op, a non-empty one steers the WRONG chat.
     expect(builder).toContain(
-      'handleSteer: () => handleSteerMultiviewPane(viewerPaneIndex, viewerChatId)'
+      'handleSteerMultiviewPane(viewerPaneIndex, viewerChatId, exactPickerParticipantId)'
     )
     expect(paneSteerStart).toBeGreaterThan(-1)
     // The pane steer targets its own chat, draft, and attachments…
-    expect(paneSteer).toContain('handleSteerRef.current(undefined, undefined, {')
+    expect(paneSteer).toMatch(/handleSteerRef\.current\(\s*undefined,\s*undefined,\s*\{/)
     expect(paneSteer).toContain('chat: paneChat,')
     expect(paneSteer).toContain('prompt: panePrompt,')
     expect(paneSteer).toContain(
@@ -113,6 +113,7 @@ describe('Multiview pane Composer context parity', () => {
     expect(paneSteer).toContain('multiview.paneRefs[paneIndex]?.relockToLatest()')
     // handleSteer forwards the pane target into the request builder…
     expect(steerEnd).toBeGreaterThan(steerStart)
+    expect(steer).toContain('...(exactPickerParticipantId ? { exactPickerParticipantId } : {})')
     expect(steer).toContain('buildRunRequest(overrideModel, existingPrompt, target)')
     // …and only a steer of the visible chat may flip the global thinking badge.
     const ensembleThinkGate = steer.indexOf(

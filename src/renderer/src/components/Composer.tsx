@@ -436,7 +436,7 @@ export interface ComposerProps {
   handleSelectParticipant: any
   handleSelectWorkspace: any
   handleSetAgenticWorkspaceGrant: any
-  handleSteer: any
+  handleSteer?: (exactPickerParticipantId?: string) => void | Promise<void>
   handleSteerToQueuedMessage: any
   handleToggleWelcomeEnsemble: any
   handleTrustWorkspaceClick: any
@@ -2860,7 +2860,11 @@ function ComposerInner(props: ComposerProps): React.JSX.Element {
                     entries={queuedMessagesAboveRowEntries}
                     onEdit={handleEditQueuedMessage}
                     onDelete={handleDeleteQueuedMessage}
-                    onSteer={handleSteerToQueuedMessage}
+                    onSteer={
+                      isCurrentTeamChat && isCurrentChatRunning
+                        ? undefined
+                        : handleSteerToQueuedMessage
+                    }
                     onReorder={handleReorderQueuedMessages}
                   />
                 </div>
@@ -3262,8 +3266,10 @@ function ComposerInner(props: ComposerProps): React.JSX.Element {
                         // chat busy enough for steer, not already busy
                         // steering. Each linked surface must provide its
                         // own chat-scoped handler; the detached default
-                        // omits one and falls through to `handleRun`.
+                        // omits one. Team uses the ordinary send path to queue
+                        // the next request with its exact recipient and context.
                         if (
+                          !isCurrentTeamChat &&
                           settings?.midRunInputBehavior === 'steer' &&
                           isCurrentChatRunning &&
                           typeof handleSteer === 'function' &&
@@ -3272,7 +3278,7 @@ function ComposerInner(props: ComposerProps): React.JSX.Element {
                           !isSteerBusyForCurrentChat
                         ) {
                           e.preventDefault()
-                          void handleSteer()
+                          void handleSteer(exactPickerParticipantTarget(prompt))
                           return
                         }
                         triggerSendConfirmation()

@@ -18005,7 +18005,8 @@ function App(): React.JSX.Element {
     // Rewind-from-message restart hints for the post-cancel replacement round
     // (see handleEditAndResendFromHere): resume the rotation at the captured
     // seat, skip the opening preamble, and do not echo the edited prompt row.
-    rewind?: { resumeFromParticipantId?: string; suppressPromptEcho?: boolean }
+    rewind?: { resumeFromParticipantId?: string; suppressPromptEcho?: boolean },
+    exactPickerParticipantId?: string
   ) => {
     const request = buildRunRequest(overrideModel, existingPrompt, target)
     if (!runRequestHasContent(request)) {
@@ -18075,9 +18076,7 @@ function App(): React.JSX.Element {
         fanoutPolicy,
         ...(dmTargetParticipantId ? { dmTargetParticipantId } : {}),
         ...(rewind ? { rewind } : {}),
-        ...(request.exactPickerParticipantId
-          ? { exactPickerParticipantId: request.exactPickerParticipantId }
-          : {}),
+        ...(exactPickerParticipantId ? { exactPickerParticipantId } : {}),
         imageAttachments: request.imageAttachments.map((attachment) => ({
           id: attachment.id,
           path: attachment.path,
@@ -18325,18 +18324,24 @@ function App(): React.JSX.Element {
   const handleSteerRef = useRef(handleSteer)
   handleSteerRef.current = handleSteer
 
-  const handleSideSteer = (): void => {
+  const handleSideSteer = (exactPickerParticipantId?: string): void => {
     if (!sideChat) return
-    void handleSteerRef.current(undefined, undefined, {
-      chat: sideChat,
-      prompt: sidePrompt,
-      imageAttachments:
-        imageAttachmentsByChatIdRef.current[sideChat.appChatId] || EMPTY_IMAGE_ATTACHMENTS,
-      approvalMode: sideSelectedApprovalMode,
-      workflowMode: sideComposerWorkflowMode,
-      sessionTrust: sideSelectedPermission === 'full_access',
-      claimProjectReferenceContext: true
-    })
+    void handleSteerRef.current(
+      undefined,
+      undefined,
+      {
+        chat: sideChat,
+        prompt: sidePrompt,
+        imageAttachments:
+          imageAttachmentsByChatIdRef.current[sideChat.appChatId] || EMPTY_IMAGE_ATTACHMENTS,
+        approvalMode: sideSelectedApprovalMode,
+        workflowMode: sideComposerWorkflowMode,
+        sessionTrust: sideSelectedPermission === 'full_access',
+        claimProjectReferenceContext: true
+      },
+      undefined,
+      exactPickerParticipantId
+    )
   }
 
   const handleScheduleRun = async () => {
@@ -24801,7 +24806,8 @@ function App(): React.JSX.Element {
       // back-compat readers. Iterate the array so the stack shows
       // every pending entry with its own Edit / Delete / Steer.
       const ensembleRound = sourceChat.ensemble?.activeRound
-      if (ensembleRound && isEnsembleActiveRoundDispatchLive(ensembleRound)) {
+      const isTeam = sourceChat.ensemble?.collaborationMode === 'team'
+      if (ensembleRound && (isTeam || isEnsembleActiveRoundDispatchLive(ensembleRound))) {
         const prompts =
           Array.isArray(ensembleRound.queuedPrompts) && ensembleRound.queuedPrompts.length > 0
             ? ensembleRound.queuedPrompts
@@ -24813,11 +24819,14 @@ function App(): React.JSX.Element {
           sourceChat.ensemble?.participants.find((p) => p.enabled)?.provider ||
           'codex'
         for (let idx = 0; idx < prompts.length; idx += 1) {
+          const queuedEntry = ensembleRound.queuedPromptEntries?.[idx]
           entries.push({
             id: `ensemble-queued-${ensembleRound.roundId}-${idx}`,
             provider: ensembleProvider,
-            providerDisplayLabel: 'Ensemble',
-            prompt: prompts[idx]
+            providerDisplayLabel: isTeam ? 'Team' : 'Ensemble',
+            prompt: prompts[idx],
+            dmTargetParticipantId:
+              queuedEntry?.prompt === prompts[idx] ? queuedEntry.dmTargetParticipantId : undefined
           })
         }
       }
@@ -29549,7 +29558,7 @@ function App(): React.JSX.Element {
     void cancelLinkedChatRun(paneChat)
   }, [])
   const handleSteerMultiviewPane = useCallback(
-    (paneIndex: number, chatId: string) => {
+    (paneIndex: number, chatId: string, exactPickerParticipantId?: string) => {
       const paneChat = chatByIdRef.current.get(chatId)
       if (!paneChat) return
       const panePrompt = composerDraftState.getDraft(chatId)
@@ -29557,19 +29566,25 @@ function App(): React.JSX.Element {
       // Steer is a composer gesture in this pane's transcript; relock the pane,
       // never the host transcript (handleSteer's own relock is focused-gated).
       multiview.paneRefs[paneIndex]?.relockToLatest()
-      void handleSteerRef.current(undefined, undefined, {
-        chat: paneChat,
-        prompt: panePrompt,
-        claimProjectReferenceContext: true,
-        // Full Access is a focused-renderer grant, not pane-owned state.
-        // A resting pane must never inherit it from whichever chat is focused.
-        sessionTrust:
-          paneIndex === multiview.focusedPaneIndex && currentChatIdRef.current === chatId
-            ? sessionTrust
-            : false,
-        imageAttachments: paneAttachments,
-        discordContextSelection: discordContextSelectionByChatIdRef.current[chatId] || null
-      })
+      void handleSteerRef.current(
+        undefined,
+        undefined,
+        {
+          chat: paneChat,
+          prompt: panePrompt,
+          claimProjectReferenceContext: true,
+          // Full Access is a focused-renderer grant, not pane-owned state.
+          // A resting pane must never inherit it from whichever chat is focused.
+          sessionTrust:
+            paneIndex === multiview.focusedPaneIndex && currentChatIdRef.current === chatId
+              ? sessionTrust
+              : false,
+          imageAttachments: paneAttachments,
+          discordContextSelection: discordContextSelectionByChatIdRef.current[chatId] || null
+        },
+        undefined,
+        exactPickerParticipantId
+      )
     },
     [multiview.focusedPaneIndex, multiview.paneRefs, sessionTrust]
   )
@@ -30720,7 +30735,8 @@ function App(): React.JSX.Element {
     handleSelectExistingWorkspace,
     handleSelectWorkspace,
     handleSetAgenticWorkspaceGrant,
-    handleSteer,
+    handleSteer: (exactPickerParticipantId) =>
+      handleSteer(undefined, undefined, undefined, undefined, exactPickerParticipantId),
     handleToggleWelcomeEnsemble,
     handleTrustWorkspaceClick,
     markPersistentSessionRestartNeeded,
@@ -31497,7 +31513,8 @@ function App(): React.JSX.Element {
         // focused draft — in a resting pane that made Enter a silent no-op
         // mid-round (or steered the wrong chat when the focused draft was
         // non-empty).
-        handleSteer: () => handleSteerMultiviewPane(viewerPaneIndex, viewerChatId),
+        handleSteer: (exactPickerParticipantId) =>
+          handleSteerMultiviewPane(viewerPaneIndex, viewerChatId, exactPickerParticipantId),
         isCurrentChatBusyForSteer: paneIsChatBusyForSteer,
         isSteerBusyForCurrentChat: paneIsSteerBusyForCurrentChat,
         steerIndicatorMessage: paneSteerIndicatorMessage,

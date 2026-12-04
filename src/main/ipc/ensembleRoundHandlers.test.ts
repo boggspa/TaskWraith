@@ -2,7 +2,7 @@ import type { IpcMainInvokeEvent } from 'electron'
 import { describe, expect, it, vi, type Mock } from 'vitest'
 import type { EnsembleOrchestrator } from '../services/EnsembleOrchestrator'
 import type { PdfAttachmentLike } from '../services/PdfAttachmentRenderService'
-import type { ChatRecord, EnsembleRoundState } from '../store/types'
+import type { ChatRecord, EnsembleParticipant, EnsembleRoundState } from '../store/types'
 import {
   handleRunEnsembleRound,
   type EnsembleRoundHandlerDeps,
@@ -22,7 +22,7 @@ interface Harness {
   setEnsembleModeEnabled: (enabled: boolean) => void
 }
 
-function makeChat(activeRound?: EnsembleRoundState): ChatRecord {
+function makeChat(activeRound?: EnsembleRoundState, collaborationMode?: 'team'): ChatRecord {
   return {
     appChatId: 'chat-1',
     title: 'Ensemble test',
@@ -35,7 +35,8 @@ function makeChat(activeRound?: EnsembleRoundState): ChatRecord {
       enabled: true,
       maxParticipants: 5,
       participants: [],
-      activeRound
+      activeRound,
+      collaborationMode
     }
   }
 }
@@ -130,6 +131,88 @@ describe('handleRunEnsembleRound payload guards', () => {
 })
 
 describe('handleRunEnsembleRound delegation', () => {
+  const teamPeers: EnsembleParticipant[] = [
+    {
+      id: 'codex-reviewer',
+      provider: 'codex',
+      role: 'Reviewer',
+      model: 'gpt-5.6-terra',
+      enabled: true,
+      order: 1,
+      instructions: '',
+      permissionPresetId: 'read_only'
+    },
+    {
+      id: 'claude-reviewer',
+      provider: 'claude',
+      role: 'Reviewer',
+      model: 'claude-sonnet-4-7',
+      enabled: true,
+      order: 2,
+      instructions: '',
+      permissionPresetId: 'read_only'
+    }
+  ]
+
+  it.each([
+    ['normal', 'started'],
+    ['queue', 'queued'],
+    ['steer', 'queued']
+  ] as const)(
+    'keeps the exact recipient of a Team %s follow-up and persists the receipt',
+    async (mode, status) => {
+      const harness = makeHarness()
+      const round: EnsembleRoundState = {
+        roundId: 'team-live',
+        status: status === 'started' ? 'completed' : 'running',
+        prompt: 'original',
+        startedAt: '2026-09-05T00:00:00.000Z',
+        participants: []
+      }
+      const chat = makeChat(round, 'team')
+      chat.ensemble!.participants = teamPeers
+      harness.getChat.mockReturnValue(chat)
+      harness.deps.ensembleRoundLiveForSteerAbsorb = () => true
+      const receipt = { status, roundId: round.roundId }
+      harness.startRound.mockReturnValue(receipt)
+      const prompt = '@Reviewer Check the previous answer.'
+      const result = await handleRunEnsembleRound(
+        harness.deps,
+        harness.event,
+        payload({
+          mode,
+          prompt,
+          exactPickerParticipantId: 'claude-reviewer'
+        })
+      )
+      expect(result).toBe(receipt)
+      expect(harness.startRound).toHaveBeenCalledWith(
+        expect.objectContaining({
+          chatId: 'chat-1',
+          mode,
+          prompt,
+          dmTargetParticipantId: 'claude-reviewer'
+        })
+      )
+      expect(harness.absorbMidRunSteering).not.toHaveBeenCalled()
+      expect(harness.awaitChatRecordPersisted).toHaveBeenCalledWith('chat-1')
+    }
+  )
+
+  it('keeps a Team-wide address roster-wide even if the renderer supplies an advisory seat', async () => {
+    const harness = makeHarness()
+    const chat = makeChat(undefined, 'team')
+    chat.ensemble!.participants = teamPeers
+    harness.getChat.mockReturnValue(chat)
+    harness.startRound.mockReturnValue({ status: 'started' })
+    await handleRunEnsembleRound(
+      harness.deps,
+      harness.event,
+      payload({ prompt: '@All Compare the answers.', dmTargetParticipantId: 'codex-reviewer' })
+    )
+    expect(harness.startRound.mock.calls[0][0]).not.toHaveProperty('dmTargetParticipantId')
+  })
+
   it('absorbs live steering and persists it before returning without starting a round', async () => {
     const harness = makeHarness()
     const round: EnsembleRoundState = {

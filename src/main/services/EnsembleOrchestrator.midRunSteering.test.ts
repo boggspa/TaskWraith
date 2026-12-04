@@ -245,6 +245,152 @@ async function reachFinalLiveSeat(harness: Harness): Promise<string> {
   return result.roundId!
 }
 
+describe('Team follow-ups', () => {
+  it('drains queued and directed follow-ups in order and starts a directed prompt after completion', async () => {
+    const harness = makeHarness({
+      participants: [
+        participant('codex', 'codex', 1, { permissionPresetId: 'read_only' }),
+        participant('claude', 'claude', 2, { permissionPresetId: 'read_only' }),
+        participant('disabled', 'grok', 3, { enabled: false })
+      ]
+    })
+    harness.chat.ensemble!.collaborationMode = 'team'
+    const event = { sender: {} as Electron.WebContents }
+    const send = (
+      prompt: string,
+      mode?: 'normal' | 'queue' | 'steer',
+      dmTargetParticipantId?: string
+    ) =>
+      harness.orchestrator.startRound({ chatId: CHAT_ID, prompt, mode, event, dmTargetParticipantId })
+    const completeWave = (...indices: number[]) => {
+      for (const index of indices) {
+        stream(harness, index, 'Peer answer.')
+        complete(harness, index)
+      }
+    }
+    const expectWave = async (startIndex: number, prompt: string, peers: string[]) => {
+      await vi.waitFor(() => expect(harness.dispatched).toHaveLength(startIndex + peers.length))
+      const wave = harness.dispatched.slice(startIndex)
+      expect(wave.map((run) => run.ensembleRun?.participantId).sort()).toEqual(peers)
+      const round = harness.chat.ensemble?.activeRound
+      expect(round?.prompt).toBe(prompt)
+      expect(wave.every((run) => run.ensembleRun?.roundId === round?.roundId)).toBe(true)
+    }
+
+    const opening = send('Opening question')
+    expect(opening.status).toBe('started')
+    await expectWave(0, 'Opening question', ['claude', 'codex'])
+    expect(send('@Reviewer first follow-up', 'queue', 'claude')).toEqual({
+      status: 'queued',
+      roundId: opening.roundId
+    })
+    expect(send('Second follow-up', 'steer')).toEqual({
+      status: 'queued',
+      roundId: opening.roundId
+    })
+    expect(harness.chat.ensemble?.activeRound?.queuedPromptEntries).toEqual([
+      expect.objectContaining({
+        prompt: '@Reviewer first follow-up',
+        dmTargetParticipantId: 'claude'
+      }),
+      expect.objectContaining({ prompt: 'Second follow-up' })
+    ])
+    expect(harness.dispatched).toHaveLength(2)
+    expect(harness.cancelRun).not.toHaveBeenCalled()
+
+    completeWave(0)
+    await vi.waitFor(() => {
+      const seats = harness.chat.ensemble?.activeRound?.participants
+      expect(seats?.some((seat) => seat.status === 'answered')).toBe(true)
+    })
+    expect(harness.dispatched).toHaveLength(2)
+    completeWave(1)
+    await expectWave(2, '@Reviewer first follow-up', ['claude'])
+    expect(harness.dispatched[2].prompt).toContain('The user addressed this request only to you.')
+    expect(harness.chat.ensemble?.activeRound?.roundId).not.toBe(opening.roundId)
+    expect(harness.chat.ensemble?.activeRound?.queuedPrompts).toEqual(['Second follow-up'])
+
+    completeWave(2)
+    await expectWave(3, 'Second follow-up', ['claude', 'codex'])
+    completeWave(3, 4)
+    await vi.waitFor(() =>
+      expect(harness.chat.ensemble?.activeRound?.status).toBe('completed')
+    )
+
+    expect(send('@Worker follow-up after completion', 'normal', 'codex').status).toBe('started')
+    await expectWave(5, '@Worker follow-up after completion', ['codex'])
+    completeWave(5)
+    await vi.waitFor(() =>
+      expect(harness.chat.ensemble?.activeRound?.status).toBe('completed')
+    )
+    expect(
+      harness.chat.messages
+        .filter((message) => message.role === 'user')
+        .map((message) => message.content)
+    ).toEqual([
+      'Opening question',
+      '@Reviewer first follow-up',
+      'Second follow-up',
+      '@Worker follow-up after completion'
+    ])
+    expect(harness.cancelRun).not.toHaveBeenCalled()
+  })
+
+  it('preserves a queued Team prompt if its selected peer becomes unavailable', async () => {
+    const target = participant('claude', 'claude', 2, {
+      permissionPresetId: 'read_only'
+    })
+    const harness = makeHarness({
+      participants: [participant('codex', 'codex', 1, { permissionPresetId: 'read_only' }), target]
+    })
+    harness.chat.ensemble!.collaborationMode = 'team'
+    const event = { sender: {} as Electron.WebContents }
+    harness.orchestrator.startRound({ chatId: CHAT_ID, prompt: 'Opening question', event })
+    await vi.waitFor(() => expect(harness.dispatched).toHaveLength(2))
+    const prompt = '@Reviewer Check this follow-up.'
+    expect(
+      harness.orchestrator.startRound({
+        chatId: CHAT_ID,
+        prompt,
+        mode: 'steer',
+        dmTargetParticipantId: target.id,
+        event
+      }).status
+    ).toBe('queued')
+    harness.chat.ensemble!.participants = harness.chat.ensemble!.participants.map((peer) =>
+      peer.id === target.id ? { ...peer, enabled: false } : peer
+    )
+    for (const index of [0, 1]) {
+      stream(harness, index, 'Peer answer.')
+      complete(harness, index)
+    }
+    await vi.waitFor(() => {
+      expect(
+        harness.chat.messages.some((message) =>
+          message.content.includes('Team peer "claude" is disabled.')
+        )
+      ).toBe(true)
+    })
+    expect(harness.dispatched).toHaveLength(2)
+    expect(harness.chat.ensemble?.activeRound?.queuedPromptEntries).toEqual([
+      expect.objectContaining({ prompt, dmTargetParticipantId: target.id })
+    ])
+
+    harness.chat.ensemble!.participants = harness.chat.ensemble!.participants.map((peer) =>
+      peer.id === target.id ? target : peer
+    )
+    expect(
+      harness.orchestrator.steerQueuedPrompt({ chatId: CHAT_ID, index: 0, textPrefix: prompt, event })
+        .status
+    ).toBe('steered')
+    await vi.waitFor(() => expect(harness.dispatched).toHaveLength(3))
+    expect(harness.dispatched[2].ensembleRun?.participantId).toBe(target.id)
+    stream(harness, 2, 'Recovered peer answer.')
+    complete(harness, 2)
+    await vi.waitFor(() => expect(harness.chat.ensemble?.activeRound?.status).toBe('completed'))
+  })
+})
+
 describe('EnsembleOrchestrator mid-run steering', () => {
   it('absorbs a final-hop interjection and delivers it in the same round', async () => {
     const harness = makeHarness()

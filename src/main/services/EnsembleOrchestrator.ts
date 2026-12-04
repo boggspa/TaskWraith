@@ -1366,6 +1366,7 @@ interface QueuedRoundEntry {
   discordContextSnapshots?: DiscordContextSnapshot[]
   /** P1 F6 — Use-next selection for this queued entry (re-resolved per seat). */
   projectReferenceContextSelection?: ProjectReferenceContextSelection
+  origin?: ChatMessageOrigin
 }
 
 interface YieldReturnFrame {
@@ -2926,12 +2927,15 @@ export class EnsembleOrchestrator {
   ): string | null {
     const targetId = entry.dmTargetParticipantId
     if (!targetId) return null
-    const targetExists = this.deps
-      .getChat(chatId)
-      ?.ensemble?.participants.some((participant) => participant.id === targetId)
-    return targetExists
-      ? null
-      : `Directed queued prompt preserved but not dispatched because participant "${targetId}" is no longer in the roster.`
+    const ensemble = this.deps.getChat(chatId)?.ensemble
+    const target = ensemble?.participants.find((participant) => participant.id === targetId)
+    if (!target) {
+      return `Directed queued prompt preserved but not dispatched because participant "${targetId}" is no longer in the roster.`
+    }
+    if (ensemble?.collaborationMode === 'team' && !target.enabled) {
+      return `Directed queued prompt preserved but not dispatched because Team peer "${targetId}" is disabled.`
+    }
+    return null
   }
 
   private resolveQueuedPrompt(
@@ -3445,26 +3449,24 @@ export class EnsembleOrchestrator {
     // round's lifetime; queued prompts get the same treatment so a
     // mid-round /discuss queue entry still flips its eventual round.
     const imageAttachments = normalizeEnsembleImageAttachments(input.imageAttachments)
-    const teamChat = this.deps.getChat(input.chatId)?.ensemble?.collaborationMode === 'team'
-    if (teamChat && input.dmTargetParticipantId)
-      throw new Error('Team requests go to every enabled peer. Remove the directed recipient.')
-    const parsed = teamChat ? { prompt: input.prompt, selfReflective: false } : parseSelfReflectivePrefix(input.prompt)
+    const ensemble = this.deps.getChat(input.chatId)?.ensemble
+    const teamChat = ensemble?.collaborationMode === 'team'
+    const parsed = teamChat
+      ? { prompt: input.prompt, selfReflective: false }
+      : parseSelfReflectivePrefix(input.prompt)
     const prompt =
       parsed.prompt.trim() ||
       (imageAttachments.length > 0 ? 'Please inspect the attached file(s).' : '')
     if (!prompt) return { status: 'ignored' }
-    if (
-      input.dmTargetParticipantId &&
-      !input.prepareFreshChat &&
-      !this.deps
-        .getChat(input.chatId)
-        ?.ensemble?.participants.some(
-          (participant) => participant.id === input.dmTargetParticipantId
-        )
-    ) {
-      throw new Error(
-        `Directed Ensemble target "${input.dmTargetParticipantId}" is no longer in the roster.`
+    if (input.dmTargetParticipantId && !input.prepareFreshChat) {
+      const target = ensemble?.participants.find(
+        (participant) => participant.id === input.dmTargetParticipantId
       )
+      if (!target || (teamChat && !target.enabled)) {
+        throw new Error(
+          `Directed Ensemble target "${input.dmTargetParticipantId}" is ${target ? 'disabled' : 'no longer in the roster'}.`
+        )
+      }
     }
     const imageThumbnails = normalizeEnsembleImageThumbnails(input.imageThumbnails)
     let existing = this.roundsByChatId.get(input.chatId)
@@ -3515,9 +3517,9 @@ export class EnsembleOrchestrator {
       }
     }
     if (existing && !existing.cancelled) {
-      if (isTeamRoundId(existing.roundId)) return { status: 'busy', roundId: existing.roundId }
+      const teamRound = isTeamRoundId(existing.roundId)
       this.cancelWakeupsOnUserInput(existing)
-      if (input.mode === 'steer') {
+      if (input.mode === 'steer' && !teamRound) {
         // Never cancel + beginRound for a live round. Absorb every shape into
         // the current round; fresh rounds are only for idle chats.
         const absorption = this.absorbMidRunSteeringWithReceipt({
@@ -3542,46 +3544,14 @@ export class EnsembleOrchestrator {
           })
           return { status: 'steered', roundId: existing.roundId }
         }
-        // Absorb unavailable — queue instead of interrupting the live round.
-        existing.queuedPrompts.push({
-          id: this.nextQueuedPromptId(input.chatId),
-          prompt: promptWithAttachmentReferences(prompt, imageAttachments),
-          ...(input.dmTargetParticipantId
-            ? { dmTargetParticipantId: input.dmTargetParticipantId }
-            : {}),
-          imageAttachments,
-          ...(imageThumbnails.length ? { imageThumbnails } : {}),
-          ...(input.externalPathGrants?.length
-            ? { externalPathGrants: [...input.externalPathGrants] }
-            : {}),
-          fanoutPolicy: resolveRequestedEnsembleFanoutPolicy(
-            this.deps.getChat(input.chatId)?.ensemble,
-            input
-          ),
-          discordContextSnapshots: normalizeDiscordContextSnapshots(input.discordContextSnapshots),
-          ...(input.projectReferenceContextSelection
-            ? { projectReferenceContextSelection: input.projectReferenceContextSelection }
-            : {})
-        })
-        this.updateChatRound(input.chatId, (round) =>
-          round ? { ...round, ...this.queuedPromptFields(existing.queuedPrompts) } : round
-        )
-        return { status: 'queued', roundId: existing.roundId }
       }
-      // Multi-entry queue: append rather than overwrite. The
-      // chat-round state mirrors the runtime's `queuedPrompts` so the
-      // renderer's stack picks up every entry.
-      //
-      // 1.0.5-EW43a — push a structured entry so the dequeue site
-      // (line ~2150) can carry the attachments through to the
-      // follow-up round. The prompt string still gets the
-      // `promptWithAttachmentReferences` treatment so the
-      // persisted/displayed form retains the text references the
-      // renderer + transcript expect. Persistence keeps that string mirror and
-      // a versioned structured mirror for restart-safe recovery.
+      // Team peers share one prompt snapshot per wave. Both Send and Steer
+      // queue for the next wave. Panels also use the queue when a steer
+      // cannot be absorbed into the live round.
       existing.queuedPrompts.push({
         id: this.nextQueuedPromptId(input.chatId),
-        prompt: promptWithAttachmentReferences(prompt, imageAttachments),
+        prompt: teamRound ? prompt : promptWithAttachmentReferences(prompt, imageAttachments),
+        ...(teamRound && input.origin ? { origin: input.origin } : {}),
         ...(input.dmTargetParticipantId
           ? { dmTargetParticipantId: input.dmTargetParticipantId }
           : {}),
@@ -14329,17 +14299,12 @@ export class EnsembleOrchestrator {
     const coordinatedPanel = !isTeam && !dmTargetParticipantId && Boolean(collaborationPermissionPreset(chat))
     const openingSeat = coordinatedPanel ? panelOpeningSeat(config, getOrderedEnsembleParticipants(config, prompt)) : undefined
     const panelBossId = config.bossmanParticipantId || (!dmTargetParticipantId ? openingSeat?.id : undefined)
-    if (isTeam && dmTargetParticipantId)
-      throw new Error('Team requests go to every enabled peer. Remove the directed recipient.')
     if (isTeam && !concurrentLanesEnabled())
       throw new Error('Team execution requires the host concurrent-lanes setting.')
     const roundId = `${isTeam ? 'team' : 'ensemble'}-${this.deps.now()}-${Math.random().toString(36).slice(2)}`
     const orderedFull = isTeam ? teamPeerRoster(chat.ensemble) : getOrderedEnsembleParticipants(chat.ensemble, prompt)
     // A2 (1.0.3) — when DM, filter to just the targeted participant.
-    // We still allow disabled participants when explicitly targeted —
-    // the user clicked their chip and held Cmd, that's an unambiguous
-    // intent. Unknown ids fail closed; widening a stale directed request to
-    // the full roster would violate the user's routing boundary.
+    // A directed Team prompt requires an enabled peer in the current roster.
     const dmTargetParticipant = dmTargetParticipantId
       ? chat.ensemble.participants.find((participant) => participant.id === dmTargetParticipantId)
       : undefined
@@ -14347,6 +14312,9 @@ export class EnsembleOrchestrator {
       throw new Error(
         `Directed Ensemble target "${dmTargetParticipantId}" is no longer in the roster.`
       )
+    }
+    if (isTeam && dmTargetParticipant && !dmTargetParticipant.enabled) {
+      throw new Error(`Directed Ensemble target "${dmTargetParticipant.id}" is disabled.`)
     }
     // Rewind resume (contract v1.1, FORK A): the cancelled round's rotation
     // state was destroyed with its runtime, so the renderer captured the
@@ -14371,6 +14339,7 @@ export class EnsembleOrchestrator {
     })
     const backgroundParticipants = requestedParticipants.filter(
       (participant) =>
+        !isTeam &&
         isBackgroundParticipant(participant) &&
         (participant.id === dmTargetParticipant?.id ||
           backgroundMentionResolution.participantIds.has(participant.id))
@@ -14732,7 +14701,12 @@ export class EnsembleOrchestrator {
       // annotation itself cannot be persisted.
     }
     try {
-      this.finishRound(runtime.chatId, runtime.roundId, 'failed')
+      this.finishRound(
+        runtime.chatId,
+        runtime.roundId,
+        'failed',
+        isTeamRoundId(runtime.roundId) ? { queuedPromptEntries: runtime.queuedPrompts } : {}
+      )
     } catch {
       // If the round projection cannot be persisted, still notify terminal
       // ownership. The callback itself is guarded by completeCheckpoint.
@@ -14949,8 +14923,7 @@ export class EnsembleOrchestrator {
             `${work.unanswered.length} Team member(s) ended without an answer.`
           )
         }
-        this.finishRound(runtime.chatId, runtime.roundId, succeeded && pending.length === 0 ? 'completed' : 'failed')
-        this.clearRuntimeIfCurrent(runtime)
+        this.finishTeamRound(runtime, succeeded && pending.length === 0 ? 'completed' : 'failed')
       }
       return
     }
@@ -20893,6 +20866,52 @@ export class EnsembleOrchestrator {
           })
         : round
     )
+  }
+
+  private finishTeamRound(runtime: ActiveRoundRuntime, status: 'completed' | 'failed'): void {
+    const { chatId, roundId, queuedPrompts, sender } = runtime
+    // Preserve the full queue on the closing round until its successor takes
+    // ownership. A failed launch or restart can then recover the same head.
+    this.finishRound(chatId, roundId, status, { queuedPromptEntries: queuedPrompts })
+    this.clearRuntimeIfCurrent(runtime)
+
+    const [next, ...remaining] = queuedPrompts
+    if (!next || this.hostAdmissionStopping) return
+    const blockedReason =
+      next.restartRecoveryBlockedReason || this.queuedTargetUnavailableReason(chatId, next)
+    if (blockedReason) {
+      this.appendRoundStatus(chatId, roundId, blockedReason)
+      return
+    }
+    try {
+      this.beginRound(
+        chatId,
+        next.prompt,
+        sender,
+        next.dmTargetParticipantId,
+        next.imageAttachments,
+        next.imageThumbnails,
+        remaining,
+        false,
+        next.externalPathGrants,
+        undefined,
+        next.fanoutPolicy,
+        next.discordContextSnapshots,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        next.projectReferenceContextSelection,
+        undefined,
+        next.origin
+      )
+    } catch (error) {
+      if (this.deps.getChat(chatId)?.ensemble?.activeRound?.roundId === roundId) {
+        const reason = error instanceof Error ? error.message : String(error)
+        this.appendRoundStatus(chatId, roundId, `Queued Team prompt preserved. ${reason}`)
+      }
+    }
   }
 
   private finishRound(

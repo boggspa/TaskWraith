@@ -60,7 +60,8 @@ describe('composer steer gesture (solo live steering lane)', () => {
     expect(composerSource).toContain('hasProjectReferenceContext')
     expect(composerSource).toContain('Boolean(currentDiscordContextSelection)')
     expect(steerBranch).toContain('isSteerBusyForCurrentChat')
-    expect(steerBranch).toContain('void handleSteer()')
+    expect(steerBranch).toContain('!isCurrentTeamChat')
+    expect(steerBranch).toContain('void handleSteer(exactPickerParticipantTarget(prompt))')
   })
 
   it('linked side-chat surfaces replace the detached default with a real steer handler', () => {

@@ -47,7 +47,7 @@
  * mention that promotes the speaker.
  */
 
-import type { EnsembleParticipant, ProviderId } from '../store/types'
+import type { EnsembleConfig, EnsembleParticipant, ProviderId } from '../store/types'
 import {
   resolveEnsembleGroupMentionToken,
   type EnsembleGroupMentionId
@@ -599,9 +599,12 @@ export type EnsembleDmTargetResolution =
 export function resolveEnsembleDmTargetForDispatch(input: {
   text: string
   participants: EnsembleParticipant[]
+  collaborationMode?: EnsembleConfig['collaborationMode']
   advisoryParticipantId?: string
   exactPickerParticipantId?: string
 }): EnsembleDmTargetResolution {
+  const isBackgroundTarget = (participant: EnsembleParticipant): boolean =>
+    input.collaborationMode !== 'team' && participant.stageRole === 'background'
   const structuredTargets = Array.from(
     input.text.matchAll(/\]\(ensemble-dm:\/\/([^)\s]+)\)/g)
   )
@@ -627,7 +630,7 @@ export function resolveEnsembleDmTargetForDispatch(input: {
         reason: 'disabled'
       }
     }
-    if (participant.stageRole === 'background') return { kind: 'background' }
+    if (isBackgroundTarget(participant)) return { kind: 'background' }
     return {
       kind: 'target',
       participantId: participant.id,
@@ -664,7 +667,7 @@ export function resolveEnsembleDmTargetForDispatch(input: {
       const selected = candidates.find(
         (candidate) => candidate.id === exactPickerParticipantId
       )
-      if (selected && selected.enabled !== false && selected.stageRole !== 'background') {
+      if (selected && selected.enabled !== false && !isBackgroundTarget(selected)) {
         return { kind: 'target', participantId: selected.id, source: 'picker' }
       }
     }
@@ -682,7 +685,7 @@ export function resolveEnsembleDmTargetForDispatch(input: {
   // BG is an allocation signal, not a request to collapse the whole panel
   // into a single-seat DM. Main routes it to a detached lane while foreground
   // participants retain their normal round.
-  if (participantMentions.some((match) => match.participant.stageRole === 'background')) {
+  if (participantMentions.some((match) => isBackgroundTarget(match.participant))) {
     return { kind: 'background' }
   }
   const ids = [...new Set(participantMentions.map((match) => match.participant.id))]
@@ -713,7 +716,7 @@ export function resolveEnsembleDmTargetForDispatch(input: {
         reason: 'disabled'
       }
     }
-    if (participant.stageRole === 'background') {
+    if (isBackgroundTarget(participant)) {
       return {
         kind: 'invalid-advisory-target',
         participantId: advisoryParticipantId,

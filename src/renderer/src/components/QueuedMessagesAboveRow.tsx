@@ -70,7 +70,7 @@ interface QueuedMessagesAboveRowProps {
   entries: QueuedMessageRowEntry[]
   onEdit: (id: string) => void
   onDelete: (id: string) => void
-  onSteer: (id: string) => void
+  onSteer?: (id: string) => void
   onReorder: (orderedIds: string[]) => void
 }
 
@@ -187,7 +187,7 @@ function QueuedMessagesAboveRowImpl({
             canMoveDown={index < entries.length - 1}
             onEdit={() => onEdit(entry.id)}
             onDelete={() => onDelete(entry.id)}
-            onSteer={() => onSteer(entry.id)}
+            onSteer={onSteer ? () => onSteer(entry.id) : undefined}
             nowMs={nowMs}
             onMoveUp={() => handleMove(entry.id, -1)}
             onMoveDown={() => handleMove(entry.id, 1)}
@@ -223,7 +223,7 @@ interface QueuedMessageRowProps {
   canMoveDown: boolean
   onEdit: () => void
   onDelete: () => void
-  onSteer: () => void
+  onSteer?: () => void
   onMoveUp: () => void
   onMoveDown: () => void
   onDragStart: () => void
@@ -374,7 +374,7 @@ function QueuedMessageRow({
           >
             {scheduleCountdown === 'due now' ? 'Due' : scheduleCountdown}
           </span>
-        ) : (
+        ) : onSteer ? (
           <button
             type="button"
             className="queued-messages-row-action queued-messages-row-action-steer"
@@ -388,7 +388,7 @@ function QueuedMessageRow({
           >
             ↳ Steer
           </button>
-        )}
+        ) : null}
         <button
           type="button"
           className="queued-messages-row-action queued-messages-row-action-edit"

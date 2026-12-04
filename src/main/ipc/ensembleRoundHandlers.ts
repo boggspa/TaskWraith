@@ -175,12 +175,10 @@ export async function handleRunEnsembleRound(
     throw new Error('Ensemble roster is unavailable; reopen the thread and retry.')
   }
   const isTeam = ensembleChat.ensemble.collaborationMode === 'team'
-  if (isTeam && (payload?.exactPickerParticipantId || payload?.dmTargetParticipantId)) {
-    throw new Error('Team requests go to every enabled peer. Remove the directed recipient.')
-  }
   const dmTargetResolution = resolveEnsembleDmTargetForDispatch({
-    text: isTeam ? '' : prompt,
+    text: prompt,
     participants: roster,
+    collaborationMode: ensembleChat.ensemble.collaborationMode,
     advisoryParticipantId: payload?.dmTargetParticipantId,
     exactPickerParticipantId: payload?.exactPickerParticipantId
   })
@@ -212,8 +210,8 @@ export async function handleRunEnsembleRound(
   // Mid-run steering: any steer into a LIVE round is absorbed — appended
   // immediately and delivered at the next hop — instead of cancelling
   // the active speaker and restarting. Attachments / DM / grants /
-  // discord context merge onto the live runtime. Idle chats still
-  // beginRound via startRound below.
+  // discord context merge onto the live runtime. Team follow-ups and idle
+  // chats go through startRound below.
   const steerAbsorbRound = deps.getChat(chatId)?.ensemble?.activeRound
   if (
     !isTeam &&
@@ -265,9 +263,13 @@ export async function handleRunEnsembleRound(
     ...(projectReferenceContextSelection ? { projectReferenceContextSelection } : {}),
     ...(rewind ? { rewind } : {})
   })
-  if (ensembleStartResult?.status === 'started' || ensembleStartResult?.status === 'steered') {
-    // Durability barrier: the round-started record must be durable (journal
-    // fsync; the Host copy follows in the background) before success.
+  if (
+    ensembleStartResult?.status === 'started' ||
+    ensembleStartResult?.status === 'steered' ||
+    ensembleStartResult?.status === 'queued'
+  ) {
+    // Acknowledge only after the accepted prompt is durable (journal fsync;
+    // the Host copy follows in the background).
     await deps.awaitChatRecordPersisted(chatId)
   }
   return ensembleStartResult

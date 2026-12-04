@@ -906,7 +906,10 @@ describe('Team peers using host admission', () => {
     }
     h.orchestrator.startRound(send)
     await vi.waitFor(() => expect(h.dispatched).toHaveLength(2))
-    expect(h.orchestrator.startRound(send).status).toBe('busy')
+    expect(h.orchestrator.startRound({ ...send, requireFreshRound: true }).status).toBe('busy')
+    expect(
+      h.orchestrator.startRound({ ...send, prompt: 'Queued before stop.' }).status
+    ).toBe('queued')
     for (const peer of h.dispatched) {
       expect(sign).toHaveBeenCalledWith(
         peer.approvalMode,
@@ -926,6 +929,8 @@ describe('Team peers using host admission', () => {
     }
     await admission.scheduler.whenIdle()
     expect(h.chats.get(record.appChatId)?.ensemble?.activeRound?.status).toBe('cancelled')
+    expect(h.dispatched).toHaveLength(2)
+    expect(h.chats.get(record.appChatId)?.ensemble?.activeRound?.queuedPrompts).toEqual([])
   })
 
   it('starts all enabled peers before one settles and finishes without a synthesis turn', async () => {

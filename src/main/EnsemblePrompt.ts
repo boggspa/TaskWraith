@@ -2297,6 +2297,11 @@ function participantPromptProjection(
 function buildTeamPeerPrompt(input: BuildEnsemblePromptInput): EnsembleParticipantPromptProjection {
   const { chat, config, participant, roundId } = input
   const peers = config.participants.filter((seat) => seat.enabled)
+  const round = chat.ensemble?.activeRound
+  const isDirected = round?.roundId === roundId && round.dmTargetParticipantId === participant.id
+  const requestScope = isDirected
+    ? 'The user addressed this request only to you. Handle it yourself and share your result in the thread.'
+    : "All enabled peers start the same request concurrently. Work together on the user's requested outcome."
   const tokens = buildParticipantTokenMap(config.participants)
   const history = projectTaggedTranscript(
     input.chatContextTurns === 0 ? [] : chat.messages, input.chatContextTurns ?? 6, tokens,
@@ -2307,7 +2312,7 @@ function buildTeamPeerPrompt(input: BuildEnsemblePromptInput): EnsembleParticipa
   const prompt = [
     input.instructionContext?.enabled ? buildUserInstructionBlock(input.instructionContext) : '',
     ...skillHookContextLines(input),
-    `You are Team peer ${JSON.stringify(participant.id)}. All enabled peers start the same request concurrently. Work together on the user's requested outcome. For discussion or plan-only requests, report your contribution without editing.
+    `You are Team peer ${JSON.stringify(participant.id)}. ${requestScope} For discussion or plan-only requests, report your contribution without editing.
 Peers: ${JSON.stringify(peers.map(({ id, provider, role }) => ({ id, provider, role })))}`,
     'If blackboard_post is available, coordinate through key "__team_tasks__". Pass value as a JSON command: {"action":"list"} to see work, {"action":"propose","id":"short-stable-id","objective":"concrete work","paths":["relative/path"]} to add it, {"action":"claim","id":"short-stable-id"} to claim it, and {"action":"finish","id":"short-stable-id","status":"done","result":"evidence and caveats"} to return it. Use status "blocked" when you cannot finish. Read the list first, reuse matching tasks, and check claim success before editing. Declare the paths you intend to edit. Use {"action":"wait","ids":["task-id"],"timeoutSeconds":20} when another task owns a dependency or a file. Check the returned task state before acting. If tools or a prerequisite are unavailable, report that and keep your contribution within scope.',
     participant.instructions ? `Your configured seat instructions: ${participant.instructions}` : '',
