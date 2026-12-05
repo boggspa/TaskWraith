@@ -1090,6 +1090,7 @@ public final class RemoteSessionModel: ObservableObject {
 
     public func handleRemoteWake(reason: String, timeoutMs: Int = 10_000) async -> Bool {
         guard hasStoredPairing else { return false }
+        let expectedHost = pinnedMacIdentityB64 ?? selectedHostId
         logConnection("remote-wake", "\(reason) phase=\(Self.phaseLabel(phase))")
         if Self.shouldRehydrateAfterWake(reason: reason) {
             pendingWakeRehydrate = true
@@ -1102,7 +1103,7 @@ public final class RemoteSessionModel: ObservableObject {
             let attempt = connectAttempt
             let socketAlive = await probeConnectedHealth(peer: false)
             guard connectAttempt == attempt else {
-                return await waitForRemoteWakeConnection(timeoutMs: timeoutMs)
+                return await waitForRemoteWakeConnection(timeoutMs: timeoutMs, expectedHost: expectedHost)
             }
             if socketAlive {
                 // Rehydrate content on a genuinely-alive wake (RC1), EXCEPT on
@@ -1123,16 +1124,21 @@ public final class RemoteSessionModel: ObservableObject {
         case .idle, .error:
             requestReconnect(.apns)
         }
-        return await waitForRemoteWakeConnection(timeoutMs: timeoutMs)
+        return await waitForRemoteWakeConnection(timeoutMs: timeoutMs, expectedHost: expectedHost)
     }
 
-    private func waitForRemoteWakeConnection(timeoutMs: Int) async -> Bool {
-        var waitedMs = 0
-        while waitedMs < timeoutMs {
-            if case .connected = phase { return true }
-            guard !Task.isCancelled else { return false }
+    private func waitForRemoteWakeConnection(timeoutMs: Int, expectedHost: String?) async -> Bool {
+        let deadline = ContinuousClock.now + .milliseconds(max(0, timeoutMs))
+        while ContinuousClock.now < deadline {
+            guard !Task.isCancelled, !isDemo,
+                expectedHost == (pinnedMacIdentityB64 ?? selectedHostId)
+            else { return false }
+            switch phase {
+            case .connected: return true
+            case .idle: return false
+            default: break
+            }
             await TWRetryDelay.sleep(milliseconds: 250)
-            waitedMs += 250
         }
         return false
     }
@@ -1461,8 +1467,6 @@ public final class RemoteSessionModel: ObservableObject {
     // screen shows, and a network-path monitor that re-dials the INSTANT a
     // new route (the tunnel, a Wi-Fi join) appears.
 
-    private var autoReconnectTask: Task<Void, Never>?
-    private var delayedSocketClosedReconnectTask: Task<Void, Never>?
     private var socketClosedRedialDelayMs: Int {
         #if DEBUG
             if let override = socketClosedRedialDelayMsForTesting { return override }
@@ -1474,15 +1478,10 @@ public final class RemoteSessionModel: ObservableObject {
     private var socketHealthTask: Task<Bool, Never>?
     private var peerHealthTask: Task<Bool, Never>?
     private var healthProbeGeneration = 0
-    private var autoReconnectAttempt = 0
     private var pathMonitor: NWPathMonitor?
     private var lastPathSignature = ""
-    private var trustedReconnectAttempt: Int?
-    /// Single-flight policy for APNs / foreground / path / health wakes.
-    private var reconnectCoordinator = ReconnectCoordinator()
-    /// True while a trusted dial is walking the relay doors — the wake banner
-    /// announces once per dial, not once per queued action.
-    private var reconnectDialInFlight: Bool { reconnectCoordinator.inFlight }
+    private let connectionSupervisor = RemoteConnectionSupervisor()
+    private var isPairingFromQR = false
     #if DEBUG
         /// How many times `reconnectTrusted()` actually began a dial — the
         /// number the reconnect-storm regression test pins.
@@ -1491,12 +1490,12 @@ public final class RemoteSessionModel: ObservableObject {
         /// Backoff-ladder rung. The storm's second half was this being zeroed
         /// on every dial, pinning the retry timer at its 1.5s first rung.
         var autoReconnectAttemptForTesting: Int {
-            get { autoReconnectAttempt }
-            set { autoReconnectAttempt = newValue }
+            get { connectionSupervisor.retryAttempt }
+            set { connectionSupervisor.retryAttempt = newValue }
         }
 
         /// In-flight flag the disconnect-invalidation regression pins.
-        var reconnectCoordinatorInFlightForTesting: Bool { reconnectCoordinator.inFlight }
+        var reconnectCoordinatorInFlightForTesting: Bool { connectionSupervisor.inFlight }
 
         /// Shrink the `handleSocketClosed` 1.2s delayed redial in tests.
         var socketClosedRedialDelayMsForTesting: Int?
@@ -1528,42 +1527,13 @@ public final class RemoteSessionModel: ObservableObject {
         monitor.start(queue: .global(qos: .utility))
     }
 
-    /// Re-walk after a failed trusted reconnect: 1.5s, 3s, 6s, 12s, 24s,
-    /// then every 30s while the error screen is up. Cancelled by success,
-    /// disconnect/forget, or a newer reconnect of any kind.
-    private func scheduleAutoReconnect() {
-        guard hasStoredPairing else { return }
-        autoReconnectTask?.cancel()
-        let attempt = autoReconnectAttempt
-        autoReconnectAttempt += 1
-        let delaySeconds = min(30.0, 1.5 * pow(2.0, Double(min(attempt, 4))))
-        autoReconnectTask = Task { [weak self] in
-            await TWRetryDelay.sleep(nanoseconds: UInt64(delaySeconds * 1_000_000_000))
-            guard !Task.isCancelled else { return }
-            await MainActor.run {
-                guard let self, self.hasStoredPairing else { return }
-                if case .error = self.phase { self.requestReconnect(.resume) }
-            }
-        }
-    }
-
-    private func cancelAutoReconnect(resetAttempts: Bool) {
-        autoReconnectTask?.cancel()
-        autoReconnectTask = nil
-        if resetAttempts { autoReconnectAttempt = 0 }
-    }
-
     private func cancelHealthChecks() {
         healthProbeGeneration += 1
         socketHealthTask?.cancel()
         peerHealthTask?.cancel()
         socketHealthTask = nil
         peerHealthTask = nil
-    }
-
-    private func cancelDelayedSocketClosedReconnect() {
-        delayedSocketClosedReconnectTask?.cancel()
-        delayedSocketClosedReconnectTask = nil
+        hostLivenessProbeLedger.reset()
     }
 
     private func prepareHostProjectionOffline(hostIdentity: String) {
@@ -1802,9 +1772,7 @@ public final class RemoteSessionModel: ObservableObject {
         RelayCandidates.isLocalNetworkHost(host)
     }
 
-    /// Monotonic stamp for connect attempts so the dial watchdog only fires
-    /// against ITS OWN attempt (a newer scan/reconnect invalidates it).
-    private var connectAttempt = 0
+    private var connectAttempt: Int { connectionSupervisor.generation }
     /// The bootstrap's full candidate set, persisted into the pairing
     /// record on establish (T70 multi-door reconnects).
     private var lastRelayUrls: [String]?
@@ -1825,7 +1793,7 @@ public final class RemoteSessionModel: ObservableObject {
                 relayUrls: bootstrap.relayUrls, fallback: bootstrap.relayUrl))
         cancelHealthChecks()
         teardown()
-        trustedReconnectAttempt = nil
+        isPairingFromQR = true
         // Connecting to a DIFFERENT host than the active one (e.g. adding a
         // second host from the pairing screen): wipe the outgoing host's cached
         // projection so its transcripts/usage/diffs never bleed into the new
@@ -1840,9 +1808,11 @@ public final class RemoteSessionModel: ObservableObject {
         lastRelayUrls = bootstrap.relayUrls
         lastHostPlatform = bootstrap.hostPlatform
         phase = .connecting
-        connectAttempt += 1
-        let attempt = connectAttempt
-        Task {
+        connectionSupervisor.startDial(
+            budgetSeconds: Double(RelayCandidates.walkBudgetMs(for: candidates)) / 1000,
+            resetBackoff: true
+        ) { [weak self] attempt in
+            guard let self else { return }
             var lastFailure: String? = nil
             walk: for candidate in candidates {
                 guard self.connectAttempt == attempt else { return }
@@ -1873,6 +1843,7 @@ public final class RemoteSessionModel: ObservableObject {
                 scoped.relayUrl = candidate
                 do {
                     try await client.scan(scoped)
+                    guard self.connectAttempt == attempt else { return }
                     try await client.connect()
                 } catch {
                     lastFailure = TransportErrorCopy.friendlyMessage(
@@ -1909,6 +1880,8 @@ public final class RemoteSessionModel: ObservableObject {
             }
             guard self.connectAttempt == attempt else { return }
             self.teardown()
+            self.isPairingFromQR = false
+            self.connectionSupervisor.markFailed()
             self.phase = .error(
                 lastFailure
                     ?? "Couldn't reach the Mac on any advertised address — refresh the QR and try again."
@@ -1920,15 +1893,14 @@ public final class RemoteSessionModel: ObservableObject {
     /// from the relay directory, no QR. The Mac pinned this phone's identity
     /// at first pairing, so it accepts silently (and denies anyone else).
     public func reconnectTrusted() {
-        guard !isDemo else { return }  // demo is standalone — never auto-redial
-        guard let record = pairingStore.load().selectedHost else { return }
-        guard identityReady() else { return }
+        requestReconnect(.user)
+    }
+
+    private func startTrustedDial(_ record: PairedHostRecord, resetBackoff: Bool) {
+        isPairingFromQR = false
         #if DEBUG
             trustedReconnectDialsForTesting += 1
         #endif
-        // A fresh walk supersedes any queued auto-retry (attempt count keeps
-        // growing so the backoff curve survives across walks).
-        cancelAutoReconnect(resetAttempts: false)
         // T70 — walk every door the pairing record knows. Wi-Fi stays LAN
         // first; cellular/expensive paths try the WSS front door first.
         let remoteFirst = preferRemoteRelayFirst(
@@ -1952,19 +1924,11 @@ public final class RemoteSessionModel: ObservableObject {
         lastHostPlatform = record.hostPlatform
         relayUrl = record.relayUrl
         phase = .connecting
-        connectAttempt += 1
-        let attempt = connectAttempt
-        trustedReconnectAttempt = attempt
-        // Supervise this attempt against the walk it ACTUALLY performs, not a
-        // single dial: the coordinator's default 15s was shorter than the
-        // candidate walk below (5+5+12+12 = 34s for a LAN+relay pairing), so
-        // any wake past 15s — and a foregrounded app issues plenty — read a
-        // healthy in-flight walk as timed out and superseded it, tearing the
-        // client down mid-establish and restarting from the first door.
-        // Forever, until the user force-quit.
-        reconnectCoordinator.markAttemptStarted(
-            budgetSeconds: Double(RelayCandidates.walkBudgetMs(for: candidates)) / 1000)
-        Task {
+        connectionSupervisor.startDial(
+            budgetSeconds: Double(RelayCandidates.walkBudgetMs(for: candidates)) / 1000,
+            resetBackoff: resetBackoff
+        ) { [weak self] attempt in
+            guard let self else { return }
             var lastFailure: String? = nil
             var sawAtsSkip = false
             for candidate in candidates {
@@ -1982,6 +1946,7 @@ public final class RemoteSessionModel: ObservableObject {
                 // the live attempt).
                 self.teardown()
                 self.phase = .connecting
+                self.relayUrl = candidate
                 let client: RelayTransportClient
                 do {
                     client = try RelayTransportClient(identitySeed: self.identitySeed)
@@ -1998,19 +1963,10 @@ public final class RemoteSessionModel: ObservableObject {
                         relayUrl: candidate,
                         macIdentityPubKey: record.macIdentityPubKey,
                         timeoutMs: budgetMs)
+                    guard self.connectAttempt == attempt else { return }
                     try await client.connectAndWaitEstablished(timeoutMs: budgetMs)
-                    // A newer attempt (e.g. switchHost(to: another host) or a
-                    // fresh pairing) superseded us while we awaited establish —
-                    // do NOT persist this host's door / clear the self-heal
-                    // stamp under the new host's identity. Matches the guard the
-                    // rest of the walk already enforces per candidate.
                     guard self.connectAttempt == attempt else { return }
                     self.logConnection("door-ok", Self.relayHostLabel(candidate))
-                    self.relayUrl = candidate
-                    self.trustedReconnectAttempt = nil
-                    // Refresh the record so the v1 field tracks the
-                    // door that actually works from here.
-                    self.persistCurrentPairing()
                     return
                 } catch {
                     lastFailure = TransportErrorCopy.friendlyMessage(
@@ -2022,7 +1978,6 @@ public final class RemoteSessionModel: ObservableObject {
             guard self.connectAttempt == attempt else { return }
             self.logConnection("walk-failed", lastFailure ?? "no door reachable")
             self.teardown()
-            self.trustedReconnectAttempt = nil
             var detail =
                 lastFailure
                 ?? "Couldn't reach \(record.macDisplayName) — is TaskWraith running on your Mac?"
@@ -2039,14 +1994,8 @@ public final class RemoteSessionModel: ObservableObject {
                     + "once with the Mac's current QR to add its Tailscale door."
             }
             self.phase = .error(detail)
-            // FAILED, not merely finished: this arms the coordinator's redial
-            // floor so the APNs backlog that follows a notification wake defers
-            // to the ladder below instead of buying a walk per queued push.
-            self.reconnectCoordinator.markAttemptFailed()
-            // Self-heal: cold cellular launches race the VPN tunnel — keep
-            // re-walking on a backoff (the path monitor also fires the
-            // moment a new route appears, whichever comes first).
-            self.scheduleAutoReconnect()
+            self.connectionSupervisor.markFailed()
+            self.scheduleReconnectRetry()
         }
     }
 
@@ -2063,16 +2012,15 @@ public final class RemoteSessionModel: ObservableObject {
         requestReconnect(.foreground)
     }
 
-    /// Single-flight reconnect entry — coalesces competing wakes via
-    /// `ReconnectCoordinator`. Supersedes only on timeout / half-open-from-
-    /// connected / explicit `.user` generation bump.
+    /// Feed all automatic and user reconnect requests into the same supervisor.
     public func requestReconnect(
         _ reason: ReconnectWakeReason,
         socketAlive: Bool? = nil
     ) {
-        guard !isDemo else { return }
-        guard hasStoredPairing else { return }
-        let action = reconnectCoordinator.evaluate(
+        guard !isDemo, !isPairingFromQR || reason == .user,
+            let record = pairingStore.load().selectedHost, identityReady()
+        else { return }
+        let action = connectionSupervisor.evaluate(
             reason: reason,
             phase: phase,
             socketAlive: socketAlive)
@@ -2086,14 +2034,7 @@ public final class RemoteSessionModel: ObservableObject {
         case .probeHealth:
             verifyConnectedSocket()
         case .start, .supersede:
-            // Only an explicit user request earns a fresh fast retry ladder.
-            // Resetting on EVERY dial pinned the documented 1.5s→30s backoff
-            // at its first rung forever: each auto-retry went through here,
-            // zeroed the counter, failed, and rescheduled at 1.5s — a
-            // permanent flap rather than a curve that backs off. Success
-            // resets it via cancelAutoReconnect(resetAttempts: true).
-            if reason == .user { autoReconnectAttempt = 0 }
-            reconnectTrusted()
+            startTrustedDial(record, resetBackoff: reason == .user)
         }
     }
 
@@ -2109,6 +2050,11 @@ public final class RemoteSessionModel: ObservableObject {
             // teardown on the alive path (keeps RC5 masked).
             guard !socketAlive else {
                 self.rehydrateAfterAliveWake()
+                if self.client != nil {
+                    // The Mac probe informs the liveness display only. Commands
+                    // can already use the authenticated link.
+                    _ = await self.probeConnectedHealth(peer: true)
+                }
                 return
             }
             // Half-open from connected — allowed supersede source (b).
@@ -2215,6 +2161,21 @@ public final class RemoteSessionModel: ObservableObject {
     public var offlineOutboxOverflowCount: Int { offlineOutboxDrainer.queue.overflowCount }
     public func offlineOutboxCount(forThread threadId: String) -> Int {
         offlineOutboxDrainer.queue.count(forThread: threadId)
+    }
+
+    public var offlineOutboxHeldPrompts: [QueuedComposerSend] { offlineOutboxDrainer.queue.held }
+    public var offlineOutboxHeldCount: Int { offlineOutboxDrainer.queue.heldCount }
+
+    public func sendAgainOfflineOutboxHeldPrompt(id: String) {
+        guard offlineOutboxDrainer.release(id: id) else { return }
+        objectWillChange.send()
+        scheduleOfflineOutboxFlush()
+    }
+
+    public func discardOfflineOutboxHeldPrompt(id: String) {
+        if offlineOutboxDrainer.discard(id: id) {
+            objectWillChange.send()
+        }
     }
 
     /// Deliver everything the outbox is holding, oldest first.
@@ -2342,10 +2303,11 @@ public final class RemoteSessionModel: ObservableObject {
             if !report.deferred.isEmpty {
                 parts.append("\(report.deferred.count) still waiting")
             }
-            guard !parts.isEmpty else { return }
-            self.lastActionMessage =
-                "Prompts saved while your Mac wasn't answering — "
-                + parts.joined(separator: ", ") + "."
+            let summary = parts.isEmpty ? nil
+                : "Prompts saved while your Mac wasn't answering — "
+                    + parts.joined(separator: ", ") + "."
+            self.lastActionMessage = [summary, report.unconfirmedNotice]
+                .compactMap { $0 }.joined(separator: " ")
         }
     }
 
@@ -2424,7 +2386,11 @@ public final class RemoteSessionModel: ObservableObject {
         fullProjectionResyncInFlight = true
         let attempt = connectAttempt
         Task { [weak self] in
-            defer { self?.fullProjectionResyncInFlight = false }
+            defer {
+                if self?.connectAttempt == attempt, self?.client === client {
+                    self?.fullProjectionResyncInFlight = false
+                }
+            }
             var backoffNs: UInt64 = 400_000_000
             for _ in 0..<3 {
                 guard let self, self.connectAttempt == attempt, case .connected = self.phase
@@ -2579,15 +2545,10 @@ public final class RemoteSessionModel: ObservableObject {
     }
 
     public func disconnect() {
-        cancelAutoReconnect(resetAttempts: true)
+        connectionSupervisor.invalidate()
+        isPairingFromQR = false
+        pendingWakeRehydrate = false
         cancelHealthChecks()
-        cancelDelayedSocketClosedReconnect()
-        trustedReconnectAttempt = nil
-        // Invalidate in-flight `reconnectTrusted` walks (they key off this
-        // generation) and drop coordinator bookkeeping so a later genuine wake
-        // is `.start`, not `.supersede` against a ghost flight.
-        connectAttempt += 1
-        reconnectCoordinator.invalidate()
         teardown()
         phase = .idle
         taskCards = []
@@ -3036,6 +2997,7 @@ public final class RemoteSessionModel: ObservableObject {
         workspaceBoards = []
         ensemblePresets = []
         threadWorkspaceHints = [:]
+        pendingThreadSnapshotScopeWait.removeAll()
         deniedRemoteWorkspaceIds = []
         revokedThreadWorkspaceHints = [:]
         demoFileEdits = [:]
@@ -3565,8 +3527,6 @@ public final class RemoteSessionModel: ObservableObject {
             }
             return
         }
-        cancelAutoReconnect(resetAttempts: true)
-        cancelHealthChecks()
         pinnedMacIdentityB64 = nil
         relayUrl = nil
         lastRelayUrls = nil
@@ -3614,26 +3574,28 @@ public final class RemoteSessionModel: ObservableObject {
         scheduleReconnectAfterUnexpectedClose()
     }
 
-    /// Delay then `reconnectIfStale()`. Stored so `disconnect()` / demo / host-switch
-    /// can cancel it; the captured `connectAttempt` is a second guard if cancel
-    /// loses a race with the sleep finishing.
     private func scheduleReconnectAfterUnexpectedClose() {
+        if case .awaitingMacConfirm = phase, isPairingFromQR {
+            isPairingFromQR = false
+            connectionSupervisor.markFailed()
+            phase = .error("Connection lost.")
+            return
+        }
         guard case .connected = phase else { return }
+        cancelHealthChecks()
         if hasStoredPairing {
             phase = .error("Connection lost — reconnecting…")
-            let attempt = connectAttempt
-            cancelDelayedSocketClosedReconnect()
-            let delayMs = UInt64(socketClosedRedialDelayMs)
-            delayedSocketClosedReconnectTask = Task { [weak self] in
-                await TWRetryDelay.sleep(milliseconds: delayMs)
-                guard !Task.isCancelled else { return }
-                await MainActor.run {
-                    guard let self, self.connectAttempt == attempt, !self.isDemo else { return }
-                    self.reconnectIfStale()
-                }
-            }
+            scheduleReconnectRetry(initialCloseDelayMs: socketClosedRedialDelayMs)
         } else {
             phase = .error("Connection lost.")
+        }
+    }
+
+    private func scheduleReconnectRetry(initialCloseDelayMs: Int? = nil) {
+        guard hasStoredPairing else { return }
+        connectionSupervisor.scheduleRetry(initialCloseDelayMs: initialCloseDelayMs) { [weak self] in
+            guard let self, case .error = self.phase else { return }
+            self.requestReconnect(.resume)
         }
     }
 
@@ -3644,6 +3606,8 @@ public final class RemoteSessionModel: ObservableObject {
         projectionSnapshotCoalescer.reset()
         projectionEnvelopeBatchCoalescer.reset()
         projectionBatchAssembler.reset()
+        loadingThreadSnapshots.removeAll()
+        fullProjectionResyncInFlight = false
         let client = self.client
         self.client = nil
         Task { await client?.close() }
@@ -3711,9 +3675,9 @@ public final class RemoteSessionModel: ObservableObject {
                 hostProjection.clear(removePersistedSnapshot: false)
             }
         }
-        cancelAutoReconnect(resetAttempts: true)
+        isPairingFromQR = false
+        connectionSupervisor.markEstablished()
         phase = .connected
-        reconnectCoordinator.markAttemptFinished()
         logConnection("established", relayUrl.map(Self.relayHostLabel) ?? "")
         wasEverConnected = true
         persistWasEverConnectedFlag()
@@ -3762,10 +3726,10 @@ public final class RemoteSessionModel: ObservableObject {
                 }
             }
         }
+        reassertWatchedThreadToHost()
         if let visible = visibleThreadId {
             requestThreadSnapshot(visible, bypassVisibleStreamSuppression: true)
         }
-        reassertWatchedThreadToHost()
         requestPushAuthorizationIfNeeded()
         sendPendingApnsTokenIfReady()
     }
@@ -4464,16 +4428,20 @@ public final class RemoteSessionModel: ObservableObject {
         #if DEBUG
             lastWatchedThreadAssertionAppChatIdForTesting = visibleThreadId
         #endif
-        guard !isDemo, client != nil else { return }
-        send(BridgeAction.setWatchedThread(appChatId: visibleThreadId), silent: true)
+        guard !isDemo, case .connected = phase, client != nil else { return }
+        send(
+            BridgeAction.setWatchedThread(appChatId: visibleThreadId),
+            silent: true, allowReconnect: false)
     }
 
     private func sendNullWatchedThreadToHost() {
         #if DEBUG
             lastWatchedThreadAssertionAppChatIdForTesting = nil
         #endif
-        guard !isDemo, client != nil else { return }
-        send(BridgeAction.setWatchedThread(appChatId: nil), silent: true)
+        guard !isDemo, case .connected = phase, client != nil else { return }
+        send(
+            BridgeAction.setWatchedThread(appChatId: nil),
+            silent: true, allowReconnect: false)
     }
 
     /// Scene-phase hook: background sends null watch; foreground reasserts.
@@ -5176,7 +5144,7 @@ public final class RemoteSessionModel: ObservableObject {
 
     private var pendingThreadRefresh: [String: Task<Void, Never>] = [:]
     private var pendingThreadSnapshotScopeWait: Set<String> = []
-    private var loadingThreadSnapshots: Set<String> = []
+    private var loadingThreadSnapshots: [String: UUID] = [:]
     #if DEBUG
         private(set) var threadSnapshotPullAttemptsForTesting = 0
         private(set) var lastWatchedThreadAssertionAppChatIdForTesting: String? = nil
@@ -5243,7 +5211,7 @@ public final class RemoteSessionModel: ObservableObject {
         }
 
         func isLoadingThreadSnapshotForTesting(_ threadId: String) -> Bool {
-            loadingThreadSnapshots.contains(threadId)
+            loadingThreadSnapshots[threadId] != nil
         }
 
         func seedStreamingStateForTesting(threadId: String, runId: String = "run-test") {
@@ -5312,7 +5280,7 @@ public final class RemoteSessionModel: ObservableObject {
         let ready = pendingThreadSnapshotScopeWait.filter { remoteScopeForThread($0) != nil }
         for threadId in ready {
             pendingThreadSnapshotScopeWait.remove(threadId)
-            requestThreadSnapshot(threadId)
+            requestThreadSnapshot(threadId, bypassVisibleStreamSuppression: threadId == visibleThreadId)
         }
     }
 
@@ -7005,27 +6973,32 @@ public final class RemoteSessionModel: ObservableObject {
             return
         }
         pendingThreadSnapshotScopeWait.remove(threadId)
+        let requestToken = UUID()
         if beforeRowId == nil {
-            guard !loadingThreadSnapshots.contains(threadId) else { return }
-            loadingThreadSnapshots.insert(threadId)
+            guard loadingThreadSnapshots[threadId] == nil else { return }
+            loadingThreadSnapshots[threadId] = requestToken
             #if DEBUG
                 threadSnapshotPullAttemptsForTesting += 1
             #endif
         }
         let params = BridgeAction.threadSnapshotRequest(
             workspaceId: workspaceId, threadId: threadId, limit: limit, beforeRowId: beforeRowId)
+        let attempt = connectAttempt
         Task {
             defer {
-                if beforeRowId == nil {
-                    loadingThreadSnapshots.remove(threadId)
+                if loadingThreadSnapshots[threadId] == requestToken {
+                    loadingThreadSnapshots[threadId] = nil
                 }
             }
+            guard connectAttempt == attempt else { return }
             do {
                 let actionAck = try await self.requestFileAction(params)
+                guard connectAttempt == attempt else { return }
                 if let thread = actionAck.data?.thread {
                     self.mergeThreadSnapshot(thread, key: threadId)
                 }
             } catch {
+                guard connectAttempt == attempt else { return }
                 // Mirror the send() guard (line ~4241): a background snapshot ack can time out
                 // even while the socket is healthy (slow Mac, heavy op right after connect).
                 // Emit calm copy when connected so the alarming "may be busy or asleep" banner
@@ -7225,7 +7198,7 @@ public final class RemoteSessionModel: ObservableObject {
             wakeRefreshGeneration[threadKey] = nil
             inspectorTabByThread[threadKey] = nil
             pendingThreadSnapshotScopeWait.remove(threadKey)
-            loadingThreadSnapshots.remove(threadKey)
+            loadingThreadSnapshots[threadKey] = nil
             loadingPreviousThreadRows.remove(threadKey)
             pendingThreadRefresh[threadKey]?.cancel()
             pendingThreadRefresh[threadKey] = nil
@@ -7662,8 +7635,8 @@ public final class RemoteSessionModel: ObservableObject {
                 return false
             }
         }
-        // Bound the ack to remaining budget. Skip the 6s peer preflight — the wake
-        // already joined the shared health probe.
+        // The wake already spent its share of the background budget. Submit on
+        // the ready link with only the remaining acknowledgement window.
         return await withCheckedContinuation { (continuation: CheckedContinuation<Bool, Never>) in
             send(
                 BridgeAction.approvalReply(
@@ -7672,7 +7645,7 @@ public final class RemoteSessionModel: ObservableObject {
                 timeoutMs: ackTimeout,
                 successLabel: label,
                 navigateToThreadId: context.threadId,
-                skipPeerPreflight: true,
+                allowReconnect: false,
                 onAck: { accepted in continuation.resume(returning: accepted) })
         }
     }
@@ -7733,7 +7706,7 @@ public final class RemoteSessionModel: ObservableObject {
         /// fire the notification-tap + scenePhase.active race against it.
         func markJustEstablishedForTesting(at now: Date = Date()) {
             phase = .connected
-            reconnectCoordinator.markAttemptFinished(at: now)
+            connectionSupervisor.markEstablished(at: now)
         }
         /// Fire the delayed-redial path without a live transport client.
         func simulateUnexpectedSocketCloseForTesting() {
@@ -8452,10 +8425,16 @@ public final class RemoteSessionModel: ObservableObject {
                     }
                 } catch {
                     self.lastActionMessage = error.localizedDescription
-                    // We never obtained a verdict from the Mac, so this is
-                    // "could not ask", not "was refused".
-                    onActionDeliveryVerdict?(.unreachable)
-                    onActionUnsent?()
+                    switch error {
+                    case PairedHostSessionError.unavailable,
+                        PairedHostSessionError.capabilityUnavailable:
+                        onActionDeliveryVerdict?(.unreachable)
+                        onActionUnsent?()
+                    default:
+                        // An error can come from the command or its receipt
+                        // lookup. Preserve the prompt without auto-replaying it.
+                        onActionDeliveryVerdict?(.unconfirmed("the Mac never confirmed it"))
+                    }
                 }
             }
             scheduleThreadRefreshAfterUserAction(thread)
@@ -8508,138 +8487,68 @@ public final class RemoteSessionModel: ObservableObject {
         scheduleThreadRefreshAfterUserAction(thread)
     }
 
-    /// Run one action against a computer we have proved alive. A relay socket
-    /// can remain healthy while the Mac sleeps, so the transport first asks for
-    /// an encrypted pong. If that proof fails, re-resolve the trusted pairing
-    /// once and give network-wake / a just-opened lid a bounded chance to bring
-    /// the Mac back before returning a user-safe error. The action itself has
-    /// not been sent when `hostUnavailable` is thrown, so this one retry cannot
-    /// duplicate a mutation.
+    /// Submit immediately on the authenticated link. Only a failure before
+    /// submission may wait for a reconnect and try the action again.
     private func requestActionAckWithWake(
         _ params: [String: Any], timeoutMs: Int, announceWake: Bool = true,
-        skipPeerPreflight: Bool = false
+        allowReconnect: Bool = true
     ) async throws -> AckResult {
-        // `[String: Any]` is not Sendable. Freeze it to immutable bytes before
-        // crossing from MainActor to the transport actor; the same bytes are
-        // safe to reuse only because a host-unavailable preflight sends no
-        // application action.
         let paramsData = try JSONSerialization.data(withJSONObject: params)
-        if skipPeerPreflight {
-            // Already proved alive on the notification-approval wake path.
-            // Do not spend another 6s peer ping or a 12s recover wait — that is
-            // what blew the ~30s background window.
-            guard case .connected = phase, let activeClient = client else {
-                throw TransportError.hostUnavailable
-            }
-            return try await activeClient.requestSerialized(
-                "bridge.requestActionAck",
-                paramsData: paramsData,
-                timeoutMs: timeoutMs,
-                skipPeerPreflight: true)
-        }
+        let hostIdentity = pinnedMacIdentityB64 ?? selectedHostId
         if case .connected = phase, let activeClient = client {
-            if await probeConnectedHealth(peer: true) {
-                do {
-                    return try await activeClient.requestSerialized(
-                        "bridge.requestActionAck",
-                        paramsData: paramsData,
-                        timeoutMs: timeoutMs,
-                        skipPeerPreflight: true)
-                } catch TransportError.hostUnavailable {
-                    // Fall through to a fresh trusted reconnect. No app action was
-                    // transmitted; RelayTransportClient fails before enqueueing it.
-                } catch {
-                    throw error
-                }
-            } else if client === activeClient, case .connected = phase {
-                // The Mac did not answer the encrypted ping. That is two very
-                // different situations, and only one of them is worth a dial:
-                //   - the SOCKET is dead (background kill, relay reap) → re-dial;
-                //   - the socket is live and the Mac is merely busy or asleep →
-                //     a re-dial lands on the same silent Mac, and tearing this
-                //     session down to get there was the reconnect storm: every
-                //     establish restarts the Mac's post-establish sweep, whose
-                //     starved pong fails the next preflight, which dialled again.
-                // Hold the session, give the Mac one more probe window, then
-                // fail honestly. The liveness banner already reads "connection
-                // up, Mac hasn't replied" with Retry for exactly this state.
-                if await probeConnectedHealth(peer: false) {
-                    if await probeConnectedHealth(peer: true), client === activeClient {
-                        do {
-                            return try await activeClient.requestSerialized(
-                                "bridge.requestActionAck",
-                                paramsData: paramsData,
-                                timeoutMs: timeoutMs,
-                                skipPeerPreflight: true)
-                        } catch TransportError.hostUnavailable {
-                            // Socket gone between the probes — dial below.
-                        } catch {
-                            throw error
-                        }
-                    } else {
-                        logConnection("peer-silent", "link up — holding session, no dial")
-                        #if DEBUG
-                            peerSilentHoldsForTesting += 1
-                        #endif
-                        throw TransportError.hostUnavailable
-                    }
+            do {
+                return try await requestActionAck(paramsData, timeoutMs: timeoutMs, via: activeClient)
+            } catch TransportError.hostUnavailable {
+                if client === activeClient {
+                    handleSocketClosed()
                 }
             }
         }
 
-        guard hasStoredPairing else { throw TransportError.hostUnavailable }
-        // Only the action that actually STARTS a wake dial announces one. A
-        // burst arriving while a dial is already in flight coalesces in the
-        // coordinator (below) and just waits — re-announcing per action made
-        // "Trying to wake your Mac…" strobe once per queued action and read
-        // as a storm even when exactly one dial was running.
-        if announceWake, !reconnectDialInFlight {
+        guard allowReconnect, hasStoredPairing, !Task.isCancelled,
+            hostIdentity == (pinnedMacIdentityB64 ?? selectedHostId)
+        else { throw TransportError.hostUnavailable }
+
+        if case .connected = phase, let activeClient = client {
+            return try await requestActionAck(paramsData, timeoutMs: timeoutMs, via: activeClient)
+        }
+
+        if announceWake, !connectionSupervisor.inFlight {
             lastActionMessage = "Trying to wake your Mac…"
         }
         recoverFromUnavailableHostForAction()
-        guard await waitForRemoteWakeConnection(timeoutMs: 12_000), let retryClient = client
+        guard await waitForRemoteWakeConnection(timeoutMs: 12_000, expectedHost: hostIdentity),
+            !Task.isCancelled, hostIdentity == (pinnedMacIdentityB64 ?? selectedHostId),
+            let retryClient = client
         else { throw TransportError.hostUnavailable }
-        return try await retryClient.requestSerialized(
-            "bridge.requestActionAck", paramsData: paramsData, timeoutMs: timeoutMs)
+        return try await requestActionAck(paramsData, timeoutMs: timeoutMs, via: retryClient)
     }
 
-    /// Recovery for an action whose peer-liveness preflight failed. It MUST go
-    /// through the single-flight coordinator.
-    ///
-    /// A bare `reconnectTrusted()` here was the reconnect-storm amplifier: EVERY
-    /// phone→host action funnels through `requestActionAckWithWake`, so a burst
-    /// of them (an establish fires setWatchedThread + threadSnapshotRequest +
-    /// gitSnapshot + the APNs registration at once) each started its OWN dial.
-    /// `reconnectTrusted()` opens with `teardown()`, which nils the client its
-    /// siblings are mid-`request()` on — their `checkPeerAlive()` then fails
-    /// instantly (`guard established`), reports `hostUnavailable`, and dials
-    /// again. Self-sustaining: after a host restart on 2026-07-28 the phone
-    /// re-established the E2EE session 152 times over ONE live transport
-    /// (host log: 152 "post-establish rehydrate snapshot sent", a single
-    /// "transport established", and 38 "[e2ee] clientAuth signature invalid"
-    /// from overlapping handshakes) until iOS killed the app.
-    ///
-    /// The coordinator collapses the burst: the first failure starts/supersedes
-    /// one dial and flips `phase` to `.connecting` synchronously, so every
-    /// sibling coalesces into it (`.ignore`) and simply waits for that dial via
-    /// `waitForRemoteWakeConnection`. A genuinely asleep Mac still gets its
-    /// wake dial — only the duplicates are dropped.
+    private func requestActionAck(
+        _ paramsData: Data, timeoutMs: Int, via client: RelayTransportClient
+    ) async throws -> AckResult {
+        try Task.checkCancellation()
+        #if DEBUG
+            if let override = actionRequestOverrideForTesting {
+                return try await override(paramsData)
+            }
+        #endif
+        return try await client.requestSerialized(
+            "bridge.requestActionAck", paramsData: paramsData, timeoutMs: timeoutMs,
+            skipPeerPreflight: true)
+    }
+
     private func recoverFromUnavailableHostForAction() {
         requestReconnect(.health, socketAlive: false)
     }
 
     #if DEBUG
-        /// Test seam for the storm guarantee: N concurrent action recoveries
-        /// must produce exactly ONE trusted dial.
         func recoverFromUnavailableHostForActionForTesting() {
             recoverFromUnavailableHostForAction()
         }
 
-        /// Round 6: how many times a peer-silent-but-link-up verdict held the
-        /// session instead of dialling.
-        private(set) var peerSilentHoldsForTesting = 0
-        /// A client with no socket, so `phase == .connected && client != nil`
-        /// holds and the action path reaches its probes (which tests override).
+        var actionRequestOverrideForTesting: ((Data) async throws -> AckResult)?
+
         func installBareClientForTesting() {
             client = try? RelayTransportClient(identitySeed: identitySeed)
         }
@@ -8669,7 +8578,7 @@ public final class RemoteSessionModel: ObservableObject {
         navigateToThreadId: String? = nil,
         navigateOnAck: Bool = true,
         silent: Bool = false,
-        skipPeerPreflight: Bool = false,
+        allowReconnect: Bool = true,
         onThreadCreated: ((String?) -> Void)? = nil,
         onUnsent: (() -> Void)? = nil,
         /// ONE typed terminal verdict, fired EXACTLY ONCE per send, classified
@@ -8694,7 +8603,7 @@ public final class RemoteSessionModel: ObservableObject {
             do {
                 let ack = try await self.requestActionAckWithWake(
                     params, timeoutMs: timeoutMs, announceWake: !silent,
-                    skipPeerPreflight: skipPeerPreflight)
+                    allowReconnect: allowReconnect)
                 await MainActor.run {
                     let accepted = Self.actionAckSucceeded(ack)
                     let threadId = accepted ? (Self.threadId(from: ack) ?? navigateToThreadId) : nil
@@ -8742,10 +8651,8 @@ public final class RemoteSessionModel: ObservableObject {
                         verdictIsUnreachable
                             ? .unreachable
                             : .rejected(Self.actionFailureMessage(error, phase: self.phase)))
-                    // Only restore composer content when peer preflight proves
-                    // the app action was never transmitted. An ack timeout is
-                    // ambiguous (the run may have started), so never invite a
-                    // duplicate by restoring on every generic failure.
+                    // Restore composer content only when the transport proves
+                    // this action was never submitted.
                     if case TransportError.hostUnavailable = error { onUnsent?() }
                     if !silent {
                         self.lastActionMessage = Self.actionFailureMessage(error, phase: self.phase)
@@ -8799,14 +8706,8 @@ public final class RemoteSessionModel: ObservableObject {
         return true
     }
 
-    /// One delivery classification for the bridge's outer ack. An outer
-    /// `ok:false` is not a Mac-authored refusal: no action verdict arrived, so
-    /// the outbox must keep the prompt as unreachable rather than label it
-    /// declined.
     nonisolated static func actionDeliveryVerdict(_ ack: AckResult) -> OfflineOutboxDelivery {
-        if actionAckSucceeded(ack) { return .delivered }
-        if !ack.ok { return .unreachable }
-        return .rejected("your Mac declined it")
+        OfflineOutboxDelivery.verdict(forAck: ack)
     }
 
     private static func threadId(from ack: AckResult) -> String? {

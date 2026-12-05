@@ -753,116 +753,151 @@ struct ReconnectCachedRecoveryTests {
     }
 }
 
-/// Round 6 (2026-09-15, user-reported on device: Home Screen AND notification
-/// opens both storm): every earlier round bounded how many dials a burst of
-/// WAKES could buy. None touched what happens after a successful establish —
-/// the phone fires its establish-time actions, each demands an encrypted pong
-/// within 6s, and the Mac's pong is queued behind the projection snapshot it
-/// is streaming (and behind its post-establish chat-store sweep). The missed
-/// pong was read as "host unavailable" → `.health socketAlive:false` from
-/// `.connected` → teardown of a healthy session → walk → establish → sweep →
-/// missed pong → … A re-dial can never help against a busy Mac; only a dead
-/// SOCKET is worth one.
-@Suite("Reconnect storm — peer-silent hold")
+@Suite("Reconnect storm — command acknowledgements")
 @MainActor
 struct ReconnectStormPeerSilentTests {
     private static let unroutableRelay = "ws://reconnect-storm-peer.invalid:9"
 
-    @Test("a silent Mac behind a live socket holds the session instead of dialling")
-    func peerSilentOnLiveSocketDoesNotDial() async {
+    @Test("a command timeout holds the authenticated session")
+    func commandTimeoutDoesNotDial() async throws {
         let model = makePairedModel()
-        model.markJustEstablishedForTesting(
-            at: Date().addingTimeInterval(-(ReconnectCoordinator.defaultPostEstablishGrace + 1)))
-        model.installBareClientForTesting()
-        model.peerHealthOverrideForTesting = { false }  // no pong, twice
-        model.socketHealthOverrideForTesting = { true }  // but the link is up
-
-        var threw = false
-        do {
-            _ = try await model.requestActionAckWithWakeForTesting(["method": "setWatchedThread"])
-        } catch TransportError.hostUnavailable {
-            threw = true
-        } catch {
-            Issue.record("unexpected error \(error)")
-        }
-
-        #expect(threw, "the action must still fail honestly")
-        #expect(model.peerSilentHoldsForTesting == 1)
-        #expect(
-            model.trustedReconnectDialsForTesting == 0,
-            "a busy Mac behind a live socket bought a fresh relay-door walk — the storm")
-        if case .connected = model.phase {
-            // expected: the session survives
-        } else {
-            Issue.record("phase became \(String(describing: model.phase)) instead of staying connected")
-        }
-        model.forgetAllHosts()
-    }
-
-    @Test("a notification wake checks the socket while an action waits on the Mac")
-    func notificationWakeDoesNotTreatSilentPeerAsDeadSocket() async {
-        let model = makePairedModel()
-        model.markJustEstablishedForTesting(
-            at: Date().addingTimeInterval(-(ReconnectCoordinator.defaultPostEstablishGrace + 1)))
-        model.installBareClientForTesting()
-
-        let peerStarted = AsyncStream<Void>.makeStream()
-        let releasePeer = AsyncStream<Void>.makeStream()
-        let wakeStarted = AsyncStream<Void>.makeStream()
-        model.peerHealthOverrideForTesting = {
-            peerStarted.continuation.yield(())
-            var releases = releasePeer.stream.makeAsyncIterator()
-            _ = await releases.next()
-            return false
-        }
-        model.socketHealthOverrideForTesting = { true }
-        model.remoteWakeBeganHookForTesting = {
-            wakeStarted.continuation.yield(())
-        }
-
-        let action = Task {
-            try await model.requestActionAckWithWakeForTesting(["method": "setWatchedThread"])
-        }
-        var peerStarts = peerStarted.stream.makeAsyncIterator()
-        _ = await peerStarts.next()
-        let wake = Task {
-            await model.handleRemoteWake(
-                reason: RemoteSessionModel.approvalAckWakeReason, timeoutMs: 0)
-        }
-        var wakeStarts = wakeStarted.stream.makeAsyncIterator()
-        _ = await wakeStarts.next()
-        releasePeer.continuation.finish()
-
-        #expect(await wake.value)
-        _ = await action.result
-        #expect(model.trustedReconnectDialsForTesting == 0)
-        #expect(model.phase == .connected)
-        model.forgetAllHosts()
-    }
-
-    /// Teeth: the SAME silent peer over a DEAD socket is the case a dial fixes.
-    @Test("a silent Mac behind a dead socket still dials")
-    func peerSilentOnDeadSocketDials() async {
-        let model = makePairedModel()
+        defer { model.forgetAllHosts() }
         model.markJustEstablishedForTesting(
             at: Date().addingTimeInterval(-(ReconnectCoordinator.defaultPostEstablishGrace + 1)))
         model.installBareClientForTesting()
         model.peerHealthOverrideForTesting = { false }
-        model.socketHealthOverrideForTesting = { false }
+        var submissions = 0
+        model.actionRequestOverrideForTesting = { _ in
+            submissions += 1
+            return AckResult(ok: false, result: nil, error: "timeout")
+        }
 
-        // The dial path then waits up to 12s for the walk (ATS-rejected, so it
-        // fails at once); poll for the dial rather than racing a fixed sleep
-        // against the rest of the suite sharing the MainActor.
+        let ack = try await model.requestActionAckWithWakeForTesting(["method": "setWatchedThread"])
+        #expect(ack.error == "timeout")
+        #expect(submissions == 1)
+        #expect(model.healthProbeStartsForTesting == 0)
+        #expect(model.trustedReconnectDialsForTesting == 0)
+        #expect(model.phase == .connected)
+    }
+
+    @Test("a notification wake checks the socket while an action awaits its ack")
+    func notificationWakeDoesNotWaitForActionAck() async throws {
+        let model = makePairedModel()
+        defer { model.forgetAllHosts() }
+        model.markJustEstablishedForTesting(
+            at: Date().addingTimeInterval(-(ReconnectCoordinator.defaultPostEstablishGrace + 1)))
+        model.installBareClientForTesting()
+
+        let submitted = AsyncStream<Void>.makeStream()
+        let releaseAck = AsyncStream<Void>.makeStream()
+        model.actionRequestOverrideForTesting = { _ in
+            submitted.continuation.yield(())
+            var releases = releaseAck.stream.makeAsyncIterator()
+            _ = await releases.next()
+            return AckResult(ok: false, result: nil, error: "timeout")
+        }
+        model.socketHealthOverrideForTesting = { true }
+        let action = Task {
+            try await model.requestActionAckWithWakeForTesting(["method": "setWatchedThread"])
+        }
+        var submissions = submitted.stream.makeAsyncIterator()
+        _ = await submissions.next()
+        let woke = await model.handleRemoteWake(
+            reason: RemoteSessionModel.approvalAckWakeReason, timeoutMs: 0)
+        releaseAck.continuation.finish()
+
+        #expect(woke)
+        #expect(try await action.value.error == "timeout")
+        #expect(model.healthProbeStartsForTesting == 1)
+        #expect(model.trustedReconnectDialsForTesting == 0)
+        #expect(model.phase == .connected)
+    }
+
+    @Test("a command that never reached the transport can trigger one dial")
+    func unsentCommandCanDial() async {
+        let model = makePairedModel()
+        defer { model.forgetAllHosts() }
+        model.markJustEstablishedForTesting()
+        model.installBareClientForTesting()
+        model.actionRequestOverrideForTesting = { _ in throw TransportError.hostUnavailable }
+
         let action = Task { try await model.requestActionAckWithWakeForTesting(["method": "x"]) }
         for _ in 0..<40 where model.trustedReconnectDialsForTesting == 0 {
             try? await Task.sleep(nanoseconds: 50_000_000)
         }
 
-        #expect(model.peerSilentHoldsForTesting == 0)
-        #expect(model.trustedReconnectDialsForTesting == 1, "a dead socket must still earn a dial")
+        #expect(model.trustedReconnectDialsForTesting == 1)
         action.cancel()
         _ = await action.result
-        model.forgetAllHosts()
+    }
+
+    @Test("re-establishing refreshes the watched thread while its previous request is pending")
+    func reestablishRefreshesSelectedThread() async throws {
+        let model = makePairedModel()
+        defer { model.forgetAllHosts() }
+        model.visibleThreadId = "thread-1"
+        model.rememberThreadWorkspace("thread-1", workspaceId: "ws-1")
+        model.markJustEstablishedForTesting()
+        model.installBareClientForTesting()
+        model.seedStreamingStateForTesting(threadId: "thread-1")
+
+        let releaseOld = AsyncStream<Void>.makeStream()
+        let releaseNew = AsyncStream<Void>.makeStream()
+        defer {
+            releaseOld.continuation.finish()
+            releaseNew.continuation.finish()
+        }
+        var pulls = 0
+        var watches: [String] = []
+        model.actionRequestOverrideForTesting = { data in
+            let params = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
+            let encoded = try #require(params["payloadBase64"] as? String)
+            let bytes = try #require(Data(base64Encoded: encoded))
+            let payload = try #require(JSONSerialization.jsonObject(with: bytes) as? [String: Any])
+            if payload["kind"] as? String == "setWatchedThread",
+                let thread = payload["appChatId"] as? String
+            {
+                watches.append(thread)
+            }
+            if payload["kind"] as? String == "threadSnapshotRequest" {
+                pulls += 1
+                let pull = pulls
+                let release = pull == 1 ? releaseOld.stream : releaseNew.stream
+                var releases = release.makeAsyncIterator()
+                _ = await releases.next()
+                let title = pull == 1 ? "Old session" : "Recovered session"
+                let body = """
+                    {"accepted":true,"executed":true,"data":{"thread":{
+                    "threadId":"thread-1","workspaceId":"ws-1","notes":"\(title)","totalRows":0}}}
+                    """
+                return AckResult(ok: true, result: Data(body.utf8), error: nil)
+            }
+            return AckResult(ok: true, result: nil, error: nil)
+        }
+
+        model.requestThreadSnapshot("thread-1", bypassVisibleStreamSuppression: true)
+        for _ in 0..<50 where pulls < 1 {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        #expect(pulls == 1)
+        model.disconnect()
+        model.installBareClientForTesting()
+        model.applySessionEstablishedForTesting()
+        for _ in 0..<50 where pulls < 2 {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        #expect(pulls == 2)
+        releaseOld.continuation.finish()
+        await Task.yield()
+        #expect(model.isLoadingThreadSnapshotForTesting("thread-1"))
+        #expect(model.threadSnapshots["thread-1"]?.notes != "Old session")
+        releaseNew.continuation.finish()
+
+        for _ in 0..<50 where model.isLoadingThreadSnapshotForTesting("thread-1") {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        #expect(model.threadSnapshots["thread-1"]?.notes == "Recovered session")
+        #expect(watches == ["thread-1"])
     }
 
     private func makePairedModel() -> RemoteSessionModel {
