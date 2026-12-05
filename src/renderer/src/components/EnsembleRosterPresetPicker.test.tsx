@@ -70,6 +70,16 @@ describe('EnsembleRosterPresetPicker', () => {
     })
   })
 
+  it('keeps preset apply available during a live Team round, deferred to the boundary', () => {
+    expect(
+      rosterPresetInteractionState({ ...ensemble(), collaborationMode: 'team' }, true)
+    ).toEqual({
+      canSave: true,
+      canApply: true,
+      applyAtBoundary: true
+    })
+  })
+
   it('summarizes saved roster contents for the picker menu', () => {
     const message = rosterPresetMenuMeta(preset(3))
 

@@ -2069,6 +2069,80 @@ describe('EnsembleParticipantsAboveRow', () => {
     expect(html).not.toContain('Participant changes are locked while a round is running.')
   })
 
+  it('keeps add, remove and rename live during a Team round, same as Panel', () => {
+    const chat = makeChat([
+      makeParticipant({ id: 'ensemble-claude', provider: 'claude', role: 'Explorer', order: 1 }),
+      makeParticipant({ id: 'ensemble-codex', provider: 'codex', role: 'Worker', order: 2 })
+    ])
+    chat.ensemble!.collaborationMode = 'team'
+    chat.ensemble!.activeRound = {
+      roundId: 'team-live',
+      status: 'running',
+      prompt: 'Team work.',
+      startedAt: '2026-07-10T10:00:00.000Z',
+      participants: [
+        {
+          participantId: 'ensemble-claude',
+          provider: 'claude',
+          role: 'Explorer',
+          order: 1,
+          status: 'running'
+        }
+      ]
+    }
+    const html = renderToStaticMarkup(
+      <EnsembleParticipantsAboveRow
+        chat={chat}
+        selectedParticipantId="ensemble-codex"
+        onSelectParticipant={() => undefined}
+        onChatChange={() => undefined}
+        onPatchParticipant={() => undefined}
+        onLiveRosterMutation={() => undefined}
+        providerGroups={buildEnsembleAddProviderGroups(false, false, {
+          snapshot: { ready: true, providerIds: ['codex'] }
+        })}
+      />
+    )
+
+    expect(html).toMatch(/class="ensemble-above-add-participant"(?![^>]*disabled)/)
+    expect(html).toMatch(/class="ensemble-above-remove-participant"(?![^>]*disabled)/)
+    expect(html).toContain('Remove this teammate from the live roster.')
+    expect(html).not.toContain('Participant changes are locked while a round is running.')
+  })
+
+  it('leaves Team live roster controls disabled when no live mutation lane is wired', () => {
+    const chat = makeChat([
+      makeParticipant({ id: 'ensemble-claude', provider: 'claude', role: 'Explorer', order: 1 }),
+      makeParticipant({ id: 'ensemble-codex', provider: 'codex', role: 'Worker', order: 2 })
+    ])
+    chat.ensemble!.collaborationMode = 'team'
+    chat.ensemble!.activeRound = {
+      roundId: 'team-live',
+      status: 'running',
+      prompt: 'Team work.',
+      startedAt: '2026-07-10T10:00:00.000Z',
+      participants: [
+        {
+          participantId: 'ensemble-claude',
+          provider: 'claude',
+          role: 'Explorer',
+          order: 1,
+          status: 'running'
+        }
+      ]
+    }
+    const html = renderToStaticMarkup(
+      <EnsembleParticipantsAboveRow
+        chat={chat}
+        selectedParticipantId="ensemble-codex"
+        onSelectParticipant={() => undefined}
+        onChatChange={() => undefined}
+      />
+    )
+
+    expect(html).toMatch(/class="ensemble-above-remove-participant"[^>]*disabled/)
+  })
+
   // Boss — a gold crown renders before the assigned participant's role,
   // and "Boss" is woven into the chip's accessible name/title. The crown
   // glyph itself is decorative (aria-hidden).

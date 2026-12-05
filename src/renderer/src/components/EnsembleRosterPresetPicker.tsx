@@ -163,12 +163,14 @@ export function rosterPresetInteractionState(
   ensemble: EnsembleConfig | null | undefined,
   roundRunning: boolean
 ): { canSave: boolean; canApply: boolean; applyAtBoundary: boolean } {
+  // Team and Panel both accept a preset apply during a live round. Main defers
+  // the apply to the round boundary, so a live round labels the apply as
+  // "applies at boundary" instead of disabling it.
   const available = Boolean(ensemble)
-  const canApply = available && !(roundRunning && ensemble?.collaborationMode === 'team')
   return {
     canSave: available,
-    canApply,
-    applyAtBoundary: canApply && roundRunning
+    canApply: available,
+    applyAtBoundary: available && roundRunning
   }
 }
 

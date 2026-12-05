@@ -1019,8 +1019,11 @@ export function EnsembleParticipantsAboveRow({
   // action. When it is wired, render only that action so read fan-out does not
   // surface two adjacent Skip buttons for the same orchestration moment.
   const hasContextualSkipAction = canSkipReadFanout && onSkipReadFanout !== undefined
-  const canEditLiveParticipants = !isRoundRunning || (!isTeam && onPatchParticipant !== undefined)
-  const canMutateLiveRoster = !isRoundRunning || (!isTeam && onLiveRosterMutation !== undefined)
+  // Team and Panel share one live lane: while a round runs, add/remove/rename
+  // and seat edits go to main, which applies them at the next safe boundary.
+  // Gating Team out here left those edits blocked for the whole run.
+  const canEditLiveParticipants = !isRoundRunning || onPatchParticipant !== undefined
+  const canMutateLiveRoster = !isRoundRunning || onLiveRosterMutation !== undefined
   const canAddParticipant =
     canMutateLiveRoster && participants.length < MAX_ENSEMBLE_PARTICIPANTS
   // Seat-position-aligned `grid-column` spans for the wrapped balanced-rows
@@ -1688,7 +1691,11 @@ export function EnsembleParticipantsAboveRow({
                 : selectedParticipantId === configuredAuthority.bossmanParticipantId
                   ? 'Assign another Boss before removing this participant.'
                 : isTeam
-                  ? participants.length <= 1 ? 'A Team must retain one participant.' : 'Remove the selected teammate.'
+                  ? participants.length <= 1
+                    ? 'A Team must retain one participant.'
+                    : isRoundRunning
+                      ? 'Remove this teammate from the live roster. An executing seat is removed when its current execution finishes.'
+                      : 'Remove the selected teammate.'
                   : isRoundRunning
                   ? participants.length <= 1
                     ? 'A Panel must retain one participant.'
