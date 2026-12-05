@@ -91,6 +91,16 @@ public actor RelayTransportClient {
     private var session: E2eeSession?
     private var bootstrap: PairingBootstrapPayload?
     private var wsTask: URLSessionWebSocketTask?
+    /// Session id of the socket we last dialled. A duplicate connect() on the
+    /// SAME session must not open a second socket: the relay evicts the
+    /// incumbent seat pre-handshake on arrival (server.ts takeover, 4006), so a
+    /// duplicate dial tore down the healthy session it meant to recover.
+    private var dialledSessionId: String?
+    /// The session instance the current socket dialled. scan/resolveAndScan
+    /// installs a NEW E2eeSession via createSession — even for the same
+    /// sessionId — so the coalescing guard keys on the instance, not just the
+    /// id, and a rescan can never coalesce onto the old socket's crypto state.
+    private var dialledSession: E2eeSession?
     private let urlSession: URLSession
 
     private var established = false
@@ -123,6 +133,17 @@ public actor RelayTransportClient {
     public var currentSessionId: String? { bootstrap?.sessionId }
     var establishedWaiterCount: Int { establishedWaiters.count }
     var receivedFrameCount: UInt64 { inboundFrameCount }
+    // Test seams (internal, like the ones above): simulate a dialled socket and
+    // its establishment state without standing up a relay.
+    var activeSocketTaskForTesting: URLSessionWebSocketTask? { wsTask }
+    func installSocketForTesting(_ task: URLSessionWebSocketTask?, established: Bool) {
+        wsTask = task
+        self.established = established
+        if task != nil {
+            dialledSession = session
+            dialledSessionId = bootstrap?.sessionId
+        }
+    }
     public nonisolated var identityPublicKeyBase64: String { identityPubKeyB64 }
 
     // ── Pairing entry points ──────────────────────────────────────────────────
@@ -240,7 +261,29 @@ public actor RelayTransportClient {
 
     // ── Connection ────────────────────────────────────────────────────────────
 
+    /// Single-flight dial. A connect on a live socket for the SAME session is a
+    /// no-op (or a coalesce while the handshake is still in flight): a second
+    /// socket on the same sessionId makes the relay evict the incumbent seat
+    /// pre-handshake (server.ts takeover, close 4006), so a duplicate dial tore
+    /// down the healthy session it meant to "recover" — the reconnect storm's
+    /// transport-level amplifier. Re-dial only when the socket is actually gone
+    /// or the session changed; use forceConnect() for an explicit re-dial.
     public func connect() throws {
+        guard let bootstrap, let session else { throw TransportError.notScanned }
+        if wsTask != nil, dialledSession === session, dialledSessionId == bootstrap.sessionId {
+            return
+        }
+        try dial()
+    }
+
+    /// Explicit re-dial even when a live socket exists for the same session
+    /// (e.g. after learning the seat was evicted).
+    public func forceConnect() throws {
+        guard bootstrap != nil, session != nil else { throw TransportError.notScanned }
+        try dial()
+    }
+
+    private func dial() throws {
         guard let bootstrap, let session else { throw TransportError.notScanned }
         let base = bootstrap.relayUrl.hasSuffix("/")
             ? String(bootstrap.relayUrl.dropLast()) : bootstrap.relayUrl
@@ -256,6 +299,8 @@ public actor RelayTransportClient {
         request.setValue(TWProtocol.id, forHTTPHeaderField: "x-taskwraith-protocol")
         let task = urlSession.webSocketTask(with: request)
         wsTask = task
+        dialledSession = session
+        dialledSessionId = bootstrap.sessionId
         task.resume()
         session.start()
         Task { await self.drainAndTransmit() }
@@ -313,7 +358,9 @@ public actor RelayTransportClient {
         failEstablishedWaiters(TransportError.hostUnavailable)
     }
 
-    public func reconnect() throws { try connect() }
+    /// Explicit re-dial — preserves the old reconnect() meaning (always a fresh
+    /// socket). Plain connect() is single-flight; see its doc comment.
+    public func reconnect() throws { try forceConnect() }
 
     public func close() {
         established = false
