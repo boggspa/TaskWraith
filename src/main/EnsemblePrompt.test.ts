@@ -4213,6 +4213,39 @@ describe('slim resumed-turn prompt shape', () => {
     expect(prompt).toContain('blackboard_read')
   })
 
+  it('includes shared Blackboard entries when composing a Team peer prompt', () => {
+    const note = {
+      id: 'bb-team',
+      chatId: 'chat-1',
+      roundId: 'round-1',
+      participantId: 'codex',
+      key: 'team-review',
+      value: 'Review is ready.',
+      category: 'fact' as const,
+      scope: 'session' as const,
+      createdAt: '2026-05-24T00:00:01.000Z'
+    }
+    const config: EnsembleConfig = {
+      ...ensemble,
+      collaborationMode: 'team',
+      blackboard: [
+        note,
+        { ...note, id: 'bb-old-round', key: 'old-round-only', scope: 'round' }
+      ]
+    }
+    const prompt = buildEnsembleParticipantPrompt({
+      chat: { ...chat(), ensemble: config },
+      config,
+      participant: config.participants.find((entry) => entry.id === 'claude')!,
+      currentPrompt: 'Continue.',
+      roundId: 'round-2'
+    })
+    expect(prompt).toContain('Team blackboard (shared reference data)')
+    expect(prompt).toContain('team-review: Review is ready.')
+    expect(prompt).not.toContain('old-round-only')
+    expect(prompt).toContain('use blackboard_read to check shared notes and polls')
+  })
+
   it('flags unseen-count on the full-briefing blackboard digest and stays quiet when all seen', () => {
     const base = chat()
     const blackboard = [
