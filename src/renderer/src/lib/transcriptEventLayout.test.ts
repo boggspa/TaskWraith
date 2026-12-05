@@ -109,6 +109,37 @@ describe('transcript speaker headings', () => {
       )
     ]).toEqual(['answer'])
   })
+
+  it('gives every Team section its own heading, even for the same member', () => {
+    const messages = [
+      message('first reply', 'assistant', 'a'),
+      tool('first work', 'a'),
+      message('second reply', 'assistant', 'a'),
+      tool('second work', 'a'),
+      message('other member', 'assistant', 'b')
+    ]
+    const starts = new Set(['first reply', 'second reply'])
+    expect([
+      ...transcriptSpeakerContinuations(rows(messages), [], new Set(), new Map(), starts)
+    ]).toEqual(['first work', 'second work'])
+    // Without section starts the same member's consecutive rows share one heading.
+    expect([...transcriptSpeakerContinuations(rows(messages), [], new Set())]).toEqual([
+      'first work',
+      'second reply',
+      'second work'
+    ])
+  })
+
+  it('treats a grouped tool row as a section start when any constituent opens one', () => {
+    const grouped: ChatMessage = {
+      ...tool('tool-group-t1', 'a'),
+      metadata: { groupedToolMessageIds: ['t1', 't2'] }
+    }
+    const messages = [message('reply', 'assistant', 'a'), grouped]
+    expect([
+      ...transcriptSpeakerContinuations(rows(messages), [], new Set(), new Map(), new Set(['t1']))
+    ]).toEqual([])
+  })
 })
 
 describe('adjacent seat change stacks', () => {

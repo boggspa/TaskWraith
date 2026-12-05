@@ -3941,7 +3941,10 @@ describe('Team transcript', () => {
     )
 
     const rowIds = Array.from(html.matchAll(/data-message-id="([^"]+)"/g), (match) => match[1])
-    expect(rowIds).toEqual(['m0', 'claude-opening', 'codex-progress', 'peer-thinking', 'claude-reply'])
+    // Provider Hub ordering: Claude's thinking and shell stack stays with the
+    // opening it follows rather than landing under Codex's progress note, and
+    // Claude's later reply opens its own section.
+    expect(rowIds).toEqual(['m0', 'claude-opening', 'peer-thinking', 'codex-progress', 'claude-reply'])
     expect(html).toContain('message-meta provider-codex')
     expect(html).toContain('message-meta provider-claude')
     expect(html).toContain('provider-brand-logo-claude is-static message-meta-agent-icon')
@@ -3950,6 +3953,77 @@ describe('Team transcript', () => {
     expect(html).toContain('Thought')
     expect(html).toContain('1 command')
     expect(html).not.toContain('data-fanout-slot')
+  })
+
+  it('keeps concurrent peers in their own sections and opens a heading per reply', () => {
+    const codex = ensembleParticipant()
+    const claude = ensembleParticipant({
+      id: 'claude-reviewer',
+      role: 'Reviewer',
+      provider: 'claude',
+      model: 'claude-sonnet-4-6',
+      order: 1
+    })
+    const roundId = 'team-live'
+    const base = (id: string, seat: EnsembleParticipant, kind: string): ChatMessage => ({
+      id,
+      runId: `${seat.id}-run`,
+      role: 'assistant',
+      content: id,
+      timestamp: '2026-01-01T00:00:00.000Z',
+      metadata: {
+        kind,
+        ensembleRoundId: roundId,
+        ensembleParticipantId: seat.id,
+        ensembleProvider: seat.provider,
+        ensembleModel: seat.model,
+        ensembleRole: seat.role
+      }
+    })
+    const work = (id: string, seat: EnsembleParticipant): ChatMessage => ({
+      ...base(id, seat, 'ensembleParticipantTools'),
+      role: 'tool',
+      content: '',
+      toolActivities: [
+        {
+          id: `${id}-activity`,
+          displayName: 'Shell',
+          toolName: 'shell',
+          category: 'shell',
+          status: 'success',
+          metadata: { ensembleProvider: seat.provider }
+        }
+      ]
+    })
+    const reply = (id: string, seat: EnsembleParticipant): ChatMessage =>
+      base(id, seat, 'ensembleParticipant')
+    const messages: ChatMessage[] = [
+      { ...msg(0), metadata: { kind: 'ensembleRoundPrompt', ensembleRoundId: roundId } },
+      reply('claude-1', claude),
+      reply('codex-1', codex),
+      work('claude-work-a', claude),
+      work('codex-work-a', codex),
+      work('claude-work-b', claude),
+      reply('claude-2', claude)
+    ]
+    const chat = activeEnsembleChat(codex)
+    chat.ensemble = { ...chat.ensemble!, participants: [codex, claude] }
+    const html = renderToStaticMarkup(
+      <TranscriptPanel {...makeProps({ currentChat: chat, messages, virtualize: false })} />
+    )
+
+    const rowIds = Array.from(html.matchAll(/data-message-id="([^"]+)"/g), (match) => match[1])
+    // Claude's two tool messages are adjacent once sectioned, so they fold into one stack.
+    expect(rowIds).toEqual([
+      'm0',
+      'claude-1',
+      'tool-group-claude-work-a',
+      'codex-1',
+      'codex-work-a',
+      'claude-2'
+    ])
+    // Only the work rows follow their own heading; every reply draws a new one.
+    expect(html.match(/is-speaker-continuation/g)?.length).toBe(2)
   })
 })
 

@@ -6,13 +6,21 @@ interface LayoutRow {
   msg: ChatMessage
 }
 
+const EMPTY_SECTION_START_IDS: ReadonlySet<string> = new Set()
+
 /** Layout uses the complete projected list, before virtualization. A row
- * entering the viewport must not acquire a second speaker heading. */
+ * entering the viewport must not acquire a second speaker heading.
+ *
+ * `sectionStartIds` are Team member sections (see `teamTranscriptSections`):
+ * the first row of each one always draws its own heading, even when the same
+ * member spoke immediately before, because a new reply is a new transcript
+ * event. They still hand the foreground seat on like any other speaker row. */
 export function transcriptSpeakerContinuations(
   rows: readonly LayoutRow[],
   runs: readonly ChatRun[],
   hiddenRowKeys: ReadonlySet<string>,
-  headerMessages: ReadonlyMap<string, ChatMessage> = new Map()
+  headerMessages: ReadonlyMap<string, ChatMessage> = new Map(),
+  sectionStartIds: ReadonlySet<string> = EMPTY_SECTION_START_IDS
 ): Set<string> {
   const runsById = new Map(runs.map((run) => [run.runId, run]))
   const continuations = new Set<string>()
@@ -76,10 +84,27 @@ export function transcriptSpeakerContinuations(
           run?.requestedModel ||
           ''
     ])
-    if (speaker === previousSpeaker) continuations.add(row.rowKey)
+    if (speaker === previousSpeaker && !startsTeamSection(row.msg, message, sectionStartIds)) {
+      continuations.add(row.rowKey)
+    }
     previousSpeaker = speaker
   }
   return continuations
+}
+
+/** A grouped tool row starts a section when any constituent row does. */
+function startsTeamSection(
+  row: ChatMessage,
+  header: ChatMessage,
+  sectionStartIds: ReadonlySet<string>
+): boolean {
+  if (sectionStartIds.size === 0) return false
+  for (const message of header === row ? [row] : [row, header]) {
+    if (sectionStartIds.has(message.id)) return true
+    const grouped = message.metadata?.groupedToolMessageIds
+    if (Array.isArray(grouped) && grouped.some((id) => sectionStartIds.has(id))) return true
+  }
+  return false
 }
 
 export type SeatChangeStackPosition = 'start' | 'middle' | 'end'

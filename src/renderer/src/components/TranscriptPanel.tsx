@@ -330,6 +330,7 @@ import {
   adjacentSeatChangeStacks,
   transcriptSpeakerContinuations
 } from '../lib/transcriptEventLayout'
+import { projectTeamTranscriptSections } from '../lib/teamTranscriptSections'
 import { PillButton } from './PillButton'
 import {
   TranscriptMessageContextMenu,
@@ -2746,7 +2747,7 @@ export const TranscriptPanel = memo(function TranscriptPanel({
       ),
     [ownedExecutionViews]
   )
-  const visibleMessages = useMemo(() => {
+  const filteredTranscriptMessages = useMemo(() => {
     if (isWelcomeChat) return EMPTY_CHAT_MESSAGES
     // Queued-run cards were removed from the transcript; keep historical
     // records equally quiet. Routine Ensemble receipts are NOT dropped here:
@@ -2763,6 +2764,22 @@ export const TranscriptPanel = memo(function TranscriptPanel({
         )
     )
   }, [isWelcomeChat, liveOwnedExecutionIds, resolvedMessages])
+  // Team peers run concurrently, so the saved rows are in global arrival
+  // order. Draw them as Provider Hub does: each member's work stays with the
+  // reply it belongs to and every reply opens its own section. Presentation
+  // only — `resolvedMessages` (copy, recall, the runtime) keeps arrival order,
+  // and every row keeps its identity so the grouping caches below stay valid.
+  //
+  // `visibleMessages` is the DISPLAY order (grouping, run boundaries, lookups).
+  // Anything that reasons about chronology — file-diff snapshots and close-out
+  // evidence replay edits in array order and keep the LATEST on overflow —
+  // must read `arrivalOrderMessages`, never the projection.
+  const teamTranscriptProjection = useMemo(
+    () => projectTeamTranscriptSections(filteredTranscriptMessages),
+    [filteredTranscriptMessages]
+  )
+  const visibleMessages = teamTranscriptProjection.messages
+  const arrivalOrderMessages = filteredTranscriptMessages
   const hasLiveContextCompactionProgress = useMemo(
     () => contextCompactionProgress.some((event) => event.status === 'started'),
     [contextCompactionProgress]
@@ -2953,7 +2970,7 @@ export const TranscriptPanel = memo(function TranscriptPanel({
   const resolveFileChangeDiffText = useCallback(
     (
       summary: DiffFileSummary,
-      evidenceMessages: ChatMessage[] | null = visibleMessages
+      evidenceMessages: ChatMessage[] | null = arrivalOrderMessages
     ): { diffText?: string; snapshot?: boolean } => {
       if (summary.diffText?.trim()) return { diffText: summary.diffText }
       // Tombstoned historical close-outs may not have a durable evidence
@@ -2978,7 +2995,7 @@ export const TranscriptPanel = memo(function TranscriptPanel({
       const diffText = cache.byPath.get(summary.path) || undefined
       return diffText ? { diffText, snapshot: true } : {}
     },
-    [currentChat?.workspacePath, currentWorkspacePath, visibleMessages]
+    [currentChat?.workspacePath, currentWorkspacePath, arrivalOrderMessages]
   )
   const openFileChangeDiffPreview = useCallback(
     (
@@ -4663,7 +4680,8 @@ export const TranscriptPanel = memo(function TranscriptPanel({
       projectedRows.map((row) => ({ rowKey: row.rowKey, msg: displayMessages[row.index] })),
       currentChat?.runs || [],
       hiddenRowKeys,
-      headerMessages
+      headerMessages,
+      teamTranscriptProjection.sectionStartIds
     )
   }, [
     projectedRows,
@@ -4671,7 +4689,8 @@ export const TranscriptPanel = memo(function TranscriptPanel({
     currentChat?.runs,
     hiddenRowKeys,
     superGroupByRowKey,
-    expandedSuperGroups
+    expandedSuperGroups,
+    teamTranscriptProjection.sectionStartIds
   ])
   const [pendingFocusTarget, setPendingFocusTarget] = useState<{
     messageId: string
@@ -7388,7 +7407,7 @@ export const TranscriptPanel = memo(function TranscriptPanel({
                             ? new Map(displayFileChangeSummaries.map((item) => [item.path, item]))
                             : null
                           const closeoutEvidenceMessages = closeoutScopedEvidenceMessages(
-                            visibleMessages,
+                            arrivalOrderMessages,
                             msg
                           )
                           const resolveCloseoutFileChangeSummary = (
