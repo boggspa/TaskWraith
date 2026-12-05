@@ -16,6 +16,24 @@ interface RunEventReplayCacheEntry {
 }
 
 const replayCache = new Map<string, RunEventReplayCacheEntry>()
+// Source bytes approximate retained replay size. Keep headroom for parsing
+// and for the rest of the main process by evicting least recently used replays.
+const MAX_CACHED_SOURCE_BYTES = 32 * 1024 * 1024
+const MAX_CACHED_RUNS = 32
+
+function rememberReplay(runId: string, entry: RunEventReplayCacheEntry): void {
+  replayCache.delete(runId)
+  if (entry.size > MAX_CACHED_SOURCE_BYTES) return
+
+  let bytes = entry.size
+  for (const cached of replayCache.values()) bytes += cached.size
+  for (const [oldestId, oldest] of replayCache) {
+    if (bytes <= MAX_CACHED_SOURCE_BYTES && replayCache.size < MAX_CACHED_RUNS) break
+    replayCache.delete(oldestId)
+    bytes -= oldest.size
+  }
+  replayCache.set(runId, entry)
+}
 
 export function clearRunEventReplayCache(): void {
   replayCache.clear()
@@ -59,13 +77,14 @@ export async function getRunEventReplayAsync(
 
   const cached = replayCache.get(runId)
   if (cached && isCacheHit(cached, stat)) {
+    rememberReplay(runId, cached)
     return cached.replay
   }
 
   try {
     const events = await readAsync(filePath)
     const replay = createRunEventReplay(runId, events)
-    replayCache.set(runId, { mtimeMs: stat.mtimeMs, size: stat.size, replay })
+    rememberReplay(runId, { mtimeMs: stat.mtimeMs, size: stat.size, replay })
     return replay
   } catch (e) {
     replayCache.delete(runId)
@@ -98,13 +117,14 @@ export function getRunEventReplaySync(
 
   const cached = replayCache.get(runId)
   if (cached && isCacheHit(cached, stat)) {
+    rememberReplay(runId, cached)
     return cached.replay
   }
 
   try {
     const events = readSync(filePath)
     const replay = createRunEventReplay(runId, events)
-    replayCache.set(runId, { mtimeMs: stat.mtimeMs, size: stat.size, replay })
+    rememberReplay(runId, { mtimeMs: stat.mtimeMs, size: stat.size, replay })
     return replay
   } catch (e) {
     replayCache.delete(runId)

@@ -324,7 +324,7 @@ import {
   parseRunEventLine,
   safeRunEventFileName
 } from '../RunEventStore'
-import { queryRunEventFilesAsync } from './runEventStreamingQuery'
+import { nodeRunEventQueryReader, queryRunEventFilesAsync } from './runEventStreamingQuery'
 import {
   getRunEventReplayAsync as getRunEventReplayCachedAsync,
   getRunEventReplaySync as getRunEventReplayCachedSync
@@ -5043,7 +5043,7 @@ async function readRunEventFileAsync(
   const accepts = runEventLinePrefilter(kinds)
   try {
     const events: RunEventRecord[] = []
-    for (const line of (await fs.promises.readFile(filePath, 'utf-8')).split(/\r?\n/)) {
+    for await (const line of nodeRunEventQueryReader.lines(filePath)) {
       if (accepts && !accepts(line)) continue
       const event = parseRunEventLine(line)
       if (event) events.push(event)
