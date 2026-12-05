@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { knownModelContextWindow, resolveContextWindow } from './contextWindows'
+import * as mistralModels from './mistralModels'
 
 interface ParsedEntry {
   key: string
@@ -21,12 +22,21 @@ function extractBlock(source: string, pattern: RegExp, label: string): string {
 }
 
 function parseTypeScriptEntries(block: string, label: string): ParsedEntry[] {
+  const constants: Readonly<Record<string, unknown>> = mistralModels
   const entries = [
-    ...block.matchAll(/^\s*(?:'([^']+)'|([A-Za-z0-9_-]+)):\s*([0-9_]+),?\s*(?:\/\/.*)?$/gm)
-  ].map((match) => ({
-    key: match[1] ?? match[2],
-    value: Number(match[3].replaceAll('_', ''))
-  }))
+    ...block.matchAll(
+      /^[ \t]*(?:'([^']+)'|([\w-]+)|\[([^\]\n]+)\]):[ \t]*([^,\s]+),?[ \t]*(?:\/\/.*)?$/gm
+    )
+  ].map(([, quoted, bare, computed, rawValue]) => {
+    const key = computed ? constants[computed] : (quoted ?? bare)
+    const value = /^[0-9_]+$/.test(rawValue)
+      ? Number(rawValue.replaceAll('_', ''))
+      : constants[rawValue]
+    if (typeof key !== 'string' || typeof value !== 'number') {
+      throw new Error(`${label} contains an unresolved TypeScript row: ${computed ?? key}`)
+    }
+    return { key, value }
+  })
   expect(entries.length, `${label} TypeScript table must not be empty`).toBeGreaterThan(0)
   return entries
 }
