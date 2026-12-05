@@ -156,8 +156,7 @@ describe('handleRunEnsembleRound delegation', () => {
 
   it.each([
     ['normal', 'started'],
-    ['queue', 'queued'],
-    ['steer', 'queued']
+    ['queue', 'queued']
   ] as const)(
     'keeps the exact recipient of a Team %s follow-up and persists the receipt',
     async (mode, status) => {
@@ -198,6 +197,42 @@ describe('handleRunEnsembleRound delegation', () => {
       expect(harness.awaitChatRecordPersisted).toHaveBeenCalledWith('chat-1')
     }
   )
+
+  it('absorbs an explicit steer into a LIVE Team round instead of queueing it', async () => {
+    const harness = makeHarness()
+    const round: EnsembleRoundState = {
+      roundId: 'team-live',
+      status: 'running',
+      prompt: 'original',
+      startedAt: '2026-09-05T00:00:00.000Z',
+      participants: []
+    }
+    const chat = makeChat(round, 'team')
+    chat.ensemble!.participants = teamPeers
+    harness.getChat.mockReturnValue(chat)
+    harness.deps.ensembleRoundLiveForSteerAbsorb = () => true
+    const steered = { status: 'steered' as const, roundId: round.roundId }
+    harness.absorbMidRunSteering.mockReturnValue(steered)
+    const prompt = '@Reviewer Check the previous answer.'
+    const result = await handleRunEnsembleRound(
+      harness.deps,
+      harness.event,
+      payload({ mode: 'steer', prompt, exactPickerParticipantId: 'claude-reviewer' })
+    )
+    expect(result).toBe(steered)
+    expect(harness.absorbMidRunSteering).toHaveBeenCalledWith(
+      expect.objectContaining({
+        chatId: 'chat-1',
+        roundId: round.roundId,
+        text: prompt,
+        dmTargetParticipantId: 'claude-reviewer',
+        allowTeamRound: true
+      })
+    )
+    // The steer was absorbed into the live round — no queueing startRound.
+    expect(harness.startRound).not.toHaveBeenCalled()
+    expect(harness.awaitChatRecordPersisted).toHaveBeenCalledWith('chat-1')
+  })
 
   it('keeps a Team-wide address roster-wide even if the renderer supplies an advisory seat', async () => {
     const harness = makeHarness()

@@ -326,6 +326,20 @@ describe('midRunSteeringAbsorbEligible', () => {
     expect(midRunSteeringAbsorbEligible({ ...base, text: '   ' })).toBe(false)
   })
 
+  it('absorbs text-less steers that carry attachments or a Project reference selection', () => {
+    expect(midRunSteeringAbsorbEligible({ ...base, text: '', hasImageAttachments: true })).toBe(
+      true
+    )
+    expect(
+      midRunSteeringAbsorbEligible({
+        ...base,
+        text: '  ',
+        hasProjectReferenceContextSelection: true
+      })
+    ).toBe(true)
+    expect(midRunSteeringAbsorbEligible({ ...base, text: '' })).toBe(false)
+  })
+
   it('absorbs shape-changing steers into the live round (no fresh-round interrupt)', () => {
     expect(midRunSteeringAbsorbEligible({ ...base, hasImageAttachments: true })).toBe(true)
     expect(midRunSteeringAbsorbEligible({ ...base, hasDmTarget: true })).toBe(true)

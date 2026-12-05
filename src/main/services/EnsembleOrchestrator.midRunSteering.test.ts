@@ -115,7 +115,7 @@ function makeHarness(
           role: 'user',
           content: input.text,
           timestamp: '2026-07-29T03:00:00.000Z',
-          metadata: { kind: 'midRunSteering' }
+          metadata: { kind: 'midRunSteering', ensembleRoundId: input.roundId }
         }
       ]
     }
@@ -290,7 +290,7 @@ describe('Team follow-ups', () => {
       status: 'queued',
       roundId: opening.roundId
     })
-    expect(send('Second follow-up', 'steer')).toEqual({
+    expect(send('Second follow-up', 'queue')).toEqual({
       status: 'queued',
       roundId: opening.roundId
     })
@@ -338,6 +338,106 @@ describe('Team follow-ups', () => {
     expect(harness.cancelRun).not.toHaveBeenCalled()
   })
 
+  it('steers a busy Team round instantly: absorbed, appended now, delivered same-round', async () => {
+    const harness = makeHarness({
+      participants: [
+        participant('codex', 'codex', 1, { permissionPresetId: 'read_only' }),
+        participant('claude', 'claude', 2, { permissionPresetId: 'read_only' })
+      ]
+    })
+    harness.chat.ensemble!.collaborationMode = 'team'
+    const event = { sender: {} as Electron.WebContents }
+    const opening = harness.orchestrator.startRound({
+      chatId: CHAT_ID,
+      prompt: 'Opening question',
+      event
+    })
+    expect(opening.status).toBe('started')
+    await vi.waitFor(() => expect(harness.dispatched).toHaveLength(2))
+
+    // An explicit steer never queues on a busy Team round.
+    const steer = harness.orchestrator.startRound({
+      chatId: CHAT_ID,
+      prompt: 'Second follow-up',
+      mode: 'steer',
+      event
+    })
+    expect(steer).toEqual({ status: 'steered', roundId: opening.roundId })
+    // The message is appended to the transcript immediately; the queue stays empty.
+    expect(harness.chat.messages.some((message) => message.content === 'Second follow-up')).toBe(
+      true
+    )
+    expect(harness.chat.ensemble?.activeRound?.queuedPrompts ?? []).toEqual([])
+    expect(harness.dispatched).toHaveLength(2)
+    expect(harness.cancelRun).not.toHaveBeenCalled()
+
+    for (const index of [0, 1]) {
+      stream(harness, index, 'Peer answer.')
+      complete(harness, index)
+    }
+    await new Promise((resolve) => setTimeout(resolve, 100))
+    // The absorbed interjection gets a same-round boundary turn that carries it.
+    await vi.waitFor(() => expect(harness.dispatched.length).toBeGreaterThan(2))
+    const boundary = harness.dispatched[2]
+    expect(boundary.ensembleRun?.roundId).toBe(opening.roundId)
+    // The prompt transport that lifts the steer text into the boundary lane's
+    // request block lives in EnsemblePrompt.ts (Boss-owned): presentEnsembleRequest
+    // + currentPromptMessageId bookkeeping, mirroring the panel path.
+    expect(boundary.prompt).toContain('Second follow-up')
+    stream(harness, 2, 'Boundary answer.')
+    complete(harness, 2)
+    await vi.waitFor(() => expect(harness.chat.ensemble?.activeRound?.status).toBe('completed'))
+    expect(harness.cancelRun).not.toHaveBeenCalled()
+  })
+
+  it('starts an explicit steer immediately after restart and preserves orphaned queued rows', () => {
+    const harness = makeHarness()
+    // Post-restart persisted state: a terminal round with a leftover queue and
+    // no in-memory runtime.
+    harness.chat.ensemble!.activeRound = {
+      roundId: 'team-old',
+      status: 'completed',
+      prompt: 'old round',
+      startedAt: '2026-07-29T02:00:00.000Z',
+      participants: [],
+      queuedPrompts: ['legacy queued row']
+    }
+    const event = { sender: {} as Electron.WebContents }
+    const steer = harness.orchestrator.startRound({
+      chatId: CHAT_ID,
+      prompt: 'fresh steer after restart',
+      mode: 'steer',
+      event
+    })
+    expect(steer.status).toBe('started')
+    const round = harness.chat.ensemble?.activeRound
+    expect(round?.roundId).toBe(steer.roundId)
+    expect(round?.prompt).toBe('fresh steer after restart')
+    // The orphaned legacy row rides the new round as carry-over queue.
+    expect(round?.queuedPrompts).toEqual(['legacy queued row'])
+  })
+
+  it('still refuses a non-steer send while restart-orphaned queued rows exist', () => {
+    const harness = makeHarness()
+    harness.chat.ensemble!.activeRound = {
+      roundId: 'team-old',
+      status: 'completed',
+      prompt: 'old round',
+      startedAt: '2026-07-29T02:00:00.000Z',
+      participants: [],
+      queuedPrompts: ['legacy queued row']
+    }
+    const event = { sender: {} as Electron.WebContents }
+    const send = harness.orchestrator.startRound({
+      chatId: CHAT_ID,
+      prompt: 'plain send after restart',
+      mode: 'normal',
+      event
+    })
+    expect(send.status).toBe('ignored')
+    expect(harness.dispatched).toHaveLength(0)
+  })
+
   it('preserves a queued Team prompt if its selected peer becomes unavailable', async () => {
     const target = participant('claude', 'claude', 2, {
       permissionPresetId: 'read_only'
@@ -354,7 +454,7 @@ describe('Team follow-ups', () => {
       harness.orchestrator.startRound({
         chatId: CHAT_ID,
         prompt,
-        mode: 'steer',
+        mode: 'queue',
         dmTargetParticipantId: target.id,
         event
       }).status

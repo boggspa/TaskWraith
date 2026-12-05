@@ -138,6 +138,7 @@ import type {
 } from '../store/types'
 import { resolveEnsembleFanoutIsolationPolicy } from '../store/types'
 import type { ChatMessageOrigin } from '../../shared/messageOrigin'
+import type { LiveSteeringDeliveryStatus } from '../../shared/liveSteering'
 import { ChatTranscriptMutationAuthor } from '../store/ChatTranscriptMutationAuthoring'
 import type { AuthoredChatTranscriptMutation } from '../store/ChatRecordMutation'
 import { mapPreserveIdentity } from '../store/EnsembleStreamChatApply'
@@ -1479,6 +1480,14 @@ interface ActiveRoundRuntime {
   pendingAntigravityFalseRefusalParticipantId?: string
   /** At most one false-refusal recovery attempt per AntiGravity seat per round. */
   antigravityFalseRefusalRecoveryAttemptedParticipantIds?: Set<string>
+  /**
+   * Same-seat interrupt/resume after a user steer could not be injected into
+   * the seat's live turn (native-unsupported provider, Panel serial run): the
+   * exact run is cancelled and the seat is redispatched immediately with the
+   * steer in its fresh prompt. One attempt per seat per round.
+   */
+  pendingSteerInterruptResumeParticipantIds?: Set<string>
+  steerInterruptResumeAttemptedParticipantIds?: Set<string>
   bossmanParticipantId?: string
   captainParticipantIds?: string[]
   secondInCommandParticipantId?: string
@@ -3019,9 +3028,17 @@ export class EnsembleOrchestrator {
     }
   }
 
-  canAbsorbMidRunSteering(chatId: string, roundId?: string): boolean {
+  canAbsorbMidRunSteering(
+    chatId: string,
+    roundId?: string,
+    options?: { allowTeamRound?: boolean }
+  ): boolean {
     const runtime = this.roundsByChatId.get(chatId)
-    if (!runtime || runtime.cancelled || isTeamRoundId(runtime.roundId)) return false
+    if (!runtime || runtime.cancelled) return false
+    // Team rounds keep their queue-driven follow-up waves for ordinary queue
+    // entries; an EXPLICIT steer opts in with `allowTeamRound` and absorbs
+    // into the live round instead of queueing.
+    if (!options?.allowTeamRound && isTeamRoundId(runtime.roundId)) return false
     if (roundId && runtime.roundId !== roundId) return false
     const activeRound = this.deps.getChat(chatId)?.ensemble?.activeRound
     return Boolean(
@@ -3050,6 +3067,12 @@ export class EnsembleOrchestrator {
     discordContextSnapshots?: DiscordContextSnapshot[]
     projectReferenceContextSelection?: ProjectReferenceContextSelection
     origin?: ChatMessageOrigin
+    /**
+     * Explicit steers (composer Steer, queued-row Steer, remote/phone steer)
+     * pass `true` so a live Team round absorbs instead of queueing. The
+     * ordinary queue drain leaves it unset and keeps Team's follow-up waves.
+     */
+    allowTeamRound?: boolean
   }): EnsembleQueuedSteerResult {
     const { result, receipt } = this.absorbMidRunSteeringWithReceipt(input)
     if (result.status === 'steered' && receipt) {
@@ -3113,15 +3136,28 @@ export class EnsembleOrchestrator {
     discordContextSnapshots?: DiscordContextSnapshot[]
     projectReferenceContextSelection?: ProjectReferenceContextSelection
     origin?: ChatMessageOrigin
+    allowTeamRound?: boolean
   }): { result: EnsembleQueuedSteerResult; receipt?: MidRunSteeringAppendReceipt } {
     const text = input.text.trim()
-    if (!text || !this.canAbsorbMidRunSteering(input.chatId, input.roundId)) {
+    const imageAttachments = normalizeEnsembleImageAttachments(input.imageAttachments)
+    const imageThumbnails = normalizeEnsembleImageThumbnails(input.imageThumbnails)
+    // A text-less steer still carries a payload (attachments or a Project
+    // reference selection); only a fully empty steer is refused.
+    const hasSteerPayload =
+      text.length > 0 ||
+      imageAttachments.length > 0 ||
+      imageThumbnails.length > 0 ||
+      Boolean(input.projectReferenceContextSelection)
+    if (
+      !hasSteerPayload ||
+      !this.canAbsorbMidRunSteering(input.chatId, input.roundId, {
+        allowTeamRound: input.allowTeamRound
+      })
+    ) {
       return { result: { status: 'ignored', error: 'No active Ensemble round' } }
     }
     const runtime = this.roundsByChatId.get(input.chatId)!
     this.cancelWakeupsOnUserInput(runtime)
-    const imageAttachments = normalizeEnsembleImageAttachments(input.imageAttachments)
-    const imageThumbnails = normalizeEnsembleImageThumbnails(input.imageThumbnails)
     const externalPathGrants = Array.isArray(input.externalPathGrants)
       ? input.externalPathGrants
       : []
@@ -3143,10 +3179,86 @@ export class EnsembleOrchestrator {
       ...(imageAttachments.length > 0 ? { imageAttachments } : {}),
       ...(imageThumbnails.length > 0 ? { imageThumbnails } : {})
     })
+    this.attemptNativeLiveSteerDelivery(runtime, {
+      receipt,
+      imageAttachments,
+      imageThumbnails,
+      dmTargetParticipantId: input.dmTargetParticipantId
+    })
     this.scheduleWaitingMidRunSteeringResume(runtime)
     return {
       result: { status: 'steered', roundId: input.roundId },
       receipt
+    }
+  }
+
+  /**
+   * Native live mid-turn delivery for an absorbed user interjection: the seat
+   * that is RUNNING when the steer lands is exactly the seat the boundary
+   * model cannot reach, so a text-only steer is also pushed to the round's
+   * active runs through the composition-root adapter (per-provider strategy:
+   * native frame / ACP interrupt / codex turn/steer / broker arm). Attachment-
+   * bearing steers keep the durable boundary/delta path — images cannot ride
+   * a text transport. A directed steer targets only its DM seat's active run.
+   * Best-effort by construction: `injected` attempts are marked delivered
+   * inside the adapter; every other status stays pending for the ordinary
+   * same-round boundary grant. Never queue, never cancel the round here.
+   */
+  private attemptNativeLiveSteerDelivery(
+    runtime: ActiveRoundRuntime,
+    input: {
+      receipt: MidRunSteeringAppendReceipt
+      imageAttachments: EnsembleImageAttachment[]
+      imageThumbnails: EnsembleImageThumbnail[]
+      dmTargetParticipantId?: string
+    }
+  ): void {
+    const deliver = this.deps.deliverUserMessageSteering
+    if (!deliver || !input.receipt.entryId) return
+    if (input.imageAttachments.length > 0 || input.imageThumbnails.length > 0) return
+    const targets = this.exactRoundRuns(runtime.chatId, runtime.roundId)
+      .filter(
+        (run) =>
+          !run.dispatchSettled &&
+          (!input.dmTargetParticipantId || run.participant.id === input.dmTargetParticipantId)
+      )
+      .map((run) => ({
+        participantId: run.participant.id,
+        runId: run.runId,
+        provider: run.participant.provider
+      }))
+    if (targets.length === 0) return
+    let attempts: Array<{ participantId: string; runId: string; status: LiveSteeringDeliveryStatus }>
+    try {
+      attempts = deliver({ chatId: runtime.chatId, entryId: input.receipt.entryId, targets }).attempts
+    } catch {
+      // Live delivery is acceleration only; the boundary grant still carries
+      // the entry, so a throwing adapter must not fail the absorb.
+      return
+    }
+    // Interrupt/resume fallback: a Panel serial foreground run whose provider
+    // has no live text transport (`boundary`/`failed`) gets its exact run
+    // cancelled and the same seat redispatched immediately, so the steer rides
+    // the fresh prompt instead of waiting for the next natural boundary. Team
+    // waves and detached lanes keep the same-round boundary grant. One
+    // attempt per seat per round; the redispatch does not charge a hop.
+    if (isTeamRoundId(runtime.roundId)) return
+    for (const attempt of attempts) {
+      if (attempt.status !== 'boundary' && attempt.status !== 'failed') continue
+      const run = this.runsByRunId.get(attempt.runId)
+      if (!run || run.terminalFinalized || run.laneId) continue
+      if (runtime.activeRunId !== run.runId || runtime.cancelled) continue
+      runtime.steerInterruptResumeAttemptedParticipantIds ??= new Set()
+      if (runtime.steerInterruptResumeAttemptedParticipantIds.has(run.participant.id)) continue
+      runtime.steerInterruptResumeAttemptedParticipantIds.add(run.participant.id)
+      runtime.pendingSteerInterruptResumeParticipantIds ??= new Set()
+      runtime.pendingSteerInterruptResumeParticipantIds.add(run.participant.id)
+      this.finalizeRun(
+        run,
+        'cancelled',
+        'Steer interrupt/resume: seat redispatched with the new user direction.'
+      )
+      void this.requestExactRunCancellation(run).catch(() => undefined)
     }
   }
 
@@ -3494,6 +3606,7 @@ export class EnsembleOrchestrator {
     if (input.requireFreshRound && existing) {
       return { status: 'busy' }
     }
+    let restartOrphanCarryOver: QueuedRoundEntry[] | undefined
     if (!existing) {
       const persistedRound = this.deps.getChat(input.chatId)?.ensemble?.activeRound
       const persistedQueue = persistedRound?.queuedPrompts?.length
@@ -3508,20 +3621,35 @@ export class EnsembleOrchestrator {
         return { status: 'busy' }
       }
       if (persistedRound && persistedQueue.length > 0) {
-        this.appendRoundStatus(
-          input.chatId,
-          persistedRound.roundId,
-          'New round not started after restart because queued Ensemble work is still preserved. Resume or delete the queued item first.'
-        )
-        return { status: 'ignored' }
+        if (input.mode !== 'steer') {
+          this.appendRoundStatus(
+            input.chatId,
+            persistedRound.roundId,
+            'New round not started after restart because queued Ensemble work is still preserved. Resume or delete the queued item first.'
+          )
+          return { status: 'ignored' }
+        }
+        // An explicit steer starts immediately even when restart-orphaned
+        // queued rows exist; they are preserved as the new round's carry-over
+        // queue so the legacy rows still drain in FIFO order afterwards.
+        restartOrphanCarryOver =
+          this.restorePersistedQueuedEntries(persistedRound) ??
+          persistedQueue.map((queuedPrompt) => ({
+            id: this.nextQueuedPromptId(input.chatId),
+            prompt: queuedPrompt,
+            imageAttachments: []
+          }))
       }
     }
     if (existing && !existing.cancelled) {
       const teamRound = isTeamRoundId(existing.roundId)
       this.cancelWakeupsOnUserInput(existing)
-      if (input.mode === 'steer' && !teamRound) {
+      if (input.mode === 'steer') {
         // Never cancel + beginRound for a live round. Absorb every shape into
-        // the current round; fresh rounds are only for idle chats.
+        // the current round — Team waves included: the message is appended
+        // instantly and every later hop's delta transcript carries it, with a
+        // same-round boundary turn for a final-hop interjection. Fresh rounds
+        // are only for idle chats.
         const absorption = this.absorbMidRunSteeringWithReceipt({
           chatId: input.chatId,
           roundId: existing.roundId,
@@ -3531,7 +3659,8 @@ export class EnsembleOrchestrator {
           dmTargetParticipantId: input.dmTargetParticipantId,
           externalPathGrants: input.externalPathGrants,
           discordContextSnapshots: input.discordContextSnapshots,
-          projectReferenceContextSelection: input.projectReferenceContextSelection
+          projectReferenceContextSelection: input.projectReferenceContextSelection,
+          allowTeamRound: true
         })
         const absorbed = absorption.result
         if (absorbed.status === 'steered') {
@@ -3544,10 +3673,21 @@ export class EnsembleOrchestrator {
           })
           return { status: 'steered', roundId: existing.roundId }
         }
+        // An explicit steer must NEVER park in queuedPrompts — absorb (live
+        // transport + same-round boundary turn) is its only delivery lane. If
+        // the gate refused mid-teardown, say so on the round instead of
+        // silently queueing; the renderer treats 'ignored' as not-retained.
+        this.appendRoundStatus(
+          input.chatId,
+          existing.roundId,
+          `Steer was not absorbed into the live round: ${absorbed.error || 'unknown reason'}`
+        )
+        return { status: 'ignored', roundId: existing.roundId }
       }
-      // Team peers share one prompt snapshot per wave. Both Send and Steer
-      // queue for the next wave. Panels also use the queue when a steer
-      // cannot be absorbed into the live round.
+      // Team peers share one prompt snapshot per wave, so ordinary Send and
+      // explicit queue-mode sends still queue for the next wave (finishTeamRound
+      // drains them into the successor round). Panels also use the queue for
+      // non-steer modes when the chat is busy.
       existing.queuedPrompts.push({
         id: this.nextQueuedPromptId(input.chatId),
         prompt: teamRound ? prompt : promptWithAttachmentReferences(prompt, imageAttachments),
@@ -3589,7 +3729,7 @@ export class EnsembleOrchestrator {
       input.dmTargetParticipantId,
       imageAttachments,
       imageThumbnails,
-      [],
+      restartOrphanCarryOver ?? [],
       parsed.selfReflective,
       input.externalPathGrants,
       input.concurrentMode,
@@ -3607,6 +3747,13 @@ export class EnsembleOrchestrator {
       input.origin,
       input.roundStartObserver
     )
+    if (restartOrphanCarryOver?.length) {
+      this.appendRoundStatus(
+        input.chatId,
+        roundId,
+        `Ensemble steered: started a fresh round after restart and preserved ${restartOrphanCarryOver.length} queued prompt(s) for the following wave(s).`
+      )
+    }
     return { status: 'started', roundId }
   }
 
@@ -3818,7 +3965,10 @@ export class EnsembleOrchestrator {
       fanoutPolicy: selected.fanoutPolicy ?? input.fanoutPolicy,
       externalPathGrants: selected.externalPathGrants,
       discordContextSnapshots: selected.discordContextSnapshots,
-      projectReferenceContextSelection: selected.projectReferenceContextSelection
+      projectReferenceContextSelection: selected.projectReferenceContextSelection,
+      // The queued-row Steer button is an explicit steer: absorb into a live
+      // Team round too instead of leaving the entry queued.
+      allowTeamRound: true
     })
     const absorbed = absorption.result
     if (absorbed.status === 'steered') {
@@ -14794,6 +14944,14 @@ export class EnsembleOrchestrator {
        * auto-continuation are suppressed after this foreground attempt. */
       finalSynthesisTurn?: boolean
       promptOverride?: string
+      /**
+       * Same-round mid-run steering boundary pass (a single eligible seat
+       * granted a turn to deliver an absorbed user interjection). Team rounds
+       * otherwise run exactly one wave per runtime; this flag lets the
+       * steering-boundary pass re-enter after that wave so a final-hop steer
+       * is still delivered inside the live round instead of stranding.
+       */
+      steeringBoundary?: boolean
     } = {}
   ): Promise<void> {
     if (this.hostAdmissionStopping) {
@@ -14849,7 +15007,7 @@ export class EnsembleOrchestrator {
       }
     }
     if (isTeamRoundId(runtime.roundId)) {
-      if (runtime.teamWaveStarted) return
+      if (runtime.teamWaveStarted && !options.steeringBoundary) return
       runtime.teamWaveStarted = true
     }
     // Slice C extension (1.0.3) — convert the fixed for-loop into a
@@ -14904,6 +15062,9 @@ export class EnsembleOrchestrator {
         label: 'Team',
         promptAuthority: 'user',
         deriveLaneIntentFromPermissions: true,
+        // A steering-boundary pass must see the live transcript: the absorbed
+        // steer row is appended after the opening snapshot froze.
+        ...(options.steeringBoundary ? { liveTeamTranscript: true } : {}),
         onCompleteRuns: (runs) => { succeeded = runs.some((run) => run.status === 'answered') }
       })
       if (this.ownsRunningRound(runtime)) {
@@ -14923,7 +15084,22 @@ export class EnsembleOrchestrator {
             `${work.unanswered.length} Team member(s) ended without an answer.`
           )
         }
-        this.finishTeamRound(runtime, succeeded && pending.length === 0 ? 'completed' : 'failed')
+        // A user steer absorbed mid-wave that is still pending gets one
+        // final-hop turn inside the live round. Without this the wave closes
+        // straight into finishTeamRound and the interjection strands.
+        const steeringBoundaryParticipant = this.takeMidRunSteeringBoundaryParticipant(runtime)
+        if (steeringBoundaryParticipant && !runtime.cancelled) {
+          await this.trackRoundActivity(
+            runtime,
+            this.runRound(runtime, [steeringBoundaryParticipant], {
+              skipPreamble: true,
+              steeringBoundary: true
+            })
+          )
+        }
+        if (this.ownsRunningRound(runtime)) {
+          this.finishTeamRound(runtime, succeeded && pending.length === 0 ? 'completed' : 'failed')
+        }
       }
       return
     }
@@ -16032,10 +16208,16 @@ export class EnsembleOrchestrator {
           runtime.pendingCursorContextRecoveryParticipantId === participant.id
         const antigravityFalseRefusalRetry =
           runtime.pendingAntigravityFalseRefusalParticipantId === participant.id
-        if ((cursorContextRetry || antigravityFalseRefusalRetry) && !runtime.cancelled) {
-          // Same-seat maintenance retry. Neither path charges Continuous hops:
-          // Cursor has just pruned a hung context, while AntiGravity has not
-          // supplied an evidence-backed answer yet.
+        const steerInterruptResume =
+          runtime.pendingSteerInterruptResumeParticipantIds?.has(participant.id) ?? false
+        if (
+          (cursorContextRetry || antigravityFalseRefusalRetry || steerInterruptResume) &&
+          !runtime.cancelled
+        ) {
+          // Same-seat maintenance retry. None of these paths charges Continuous
+          // hops: Cursor has just pruned a hung context, AntiGravity has not
+          // supplied an evidence-backed answer yet, and a steer interrupt/resume
+          // redispatches the seat with the new user direction in its prompt.
           if (cursorContextRetry) {
             runtime.pendingCursorContextRecoveryParticipantId = undefined
             const refreshed = this.deps
@@ -16047,6 +16229,9 @@ export class EnsembleOrchestrator {
           }
           if (antigravityFalseRefusalRetry) {
             runtime.pendingAntigravityFalseRefusalParticipantId = undefined
+          }
+          if (steerInterruptResume) {
+            runtime.pendingSteerInterruptResumeParticipantIds?.delete(participant.id)
           }
           remaining.unshift(participant)
           runtime.activeRunId = undefined
@@ -16685,7 +16870,10 @@ export class EnsembleOrchestrator {
     if (steeringBoundaryParticipant && !runtime.cancelled) {
       await this.trackRoundActivity(
         runtime,
-        this.runRound(runtime, [steeringBoundaryParticipant], { skipPreamble: true })
+        this.runRound(runtime, [steeringBoundaryParticipant], {
+          skipPreamble: true,
+          steeringBoundary: true
+        })
       )
       return
     }
@@ -17048,7 +17236,10 @@ export class EnsembleOrchestrator {
     if (steeringBoundaryParticipant && !runtime.cancelled) {
       void this.trackRoundActivity(
         runtime,
-        this.runRound(runtime, [steeringBoundaryParticipant], { skipPreamble: true })
+        this.runRound(runtime, [steeringBoundaryParticipant], {
+          skipPreamble: true,
+          steeringBoundary: true
+        })
       )
       return
     }
@@ -17190,7 +17381,7 @@ export class EnsembleOrchestrator {
       if (participant && !runtime.cancelled) {
         void this.trackRoundActivity(
           runtime,
-          this.runRound(runtime, [participant], { skipPreamble: true })
+          this.runRound(runtime, [participant], { skipPreamble: true, steeringBoundary: true })
         )
         return
       }
@@ -18000,6 +18191,13 @@ export class EnsembleOrchestrator {
       retainSourceOwnership?: boolean
       /** Keep a host-owned background lane from changing the seat's normal turn chip. */
       preserveParticipantRoundStatus?: boolean
+      /**
+       * Use the LIVE chat transcript for prompt building instead of the frozen
+       * `teamOpeningMessages` snapshot. Set only for steering continuation /
+       * boundary passes, so an absorbed user steer is visible to the prompt
+       * builder; the initial Team wave keeps its snapshot isolation.
+       */
+      liveTeamTranscript?: boolean
     } = {}
   ): Promise<string[]> {
     if (participants.length === 0) return []
@@ -18478,9 +18676,10 @@ export class EnsembleOrchestrator {
                     message.metadata?.kind === 'midRunSteering'
                 )
               : undefined
-          const historyChat = runtime.teamOpeningMessages
-            ? { ...dispatchChat, messages: runtime.teamOpeningMessages }
-            : dispatchChat
+          const historyChat =
+            runtime.teamOpeningMessages && !options.liveTeamTranscript
+              ? { ...dispatchChat, messages: runtime.teamOpeningMessages }
+              : dispatchChat
           const promptChat = userPromptSourceMessage
             ? {
                 ...historyChat,

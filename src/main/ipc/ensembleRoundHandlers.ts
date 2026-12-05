@@ -174,7 +174,6 @@ export async function handleRunEnsembleRound(
   if (!Array.isArray(roster)) {
     throw new Error('Ensemble roster is unavailable; reopen the thread and retry.')
   }
-  const isTeam = ensembleChat.ensemble.collaborationMode === 'team'
   const dmTargetResolution = resolveEnsembleDmTargetForDispatch({
     text: prompt,
     participants: roster,
@@ -210,11 +209,11 @@ export async function handleRunEnsembleRound(
   // Mid-run steering: any steer into a LIVE round is absorbed — appended
   // immediately and delivered at the next hop — instead of cancelling
   // the active speaker and restarting. Attachments / DM / grants /
-  // discord context merge onto the live runtime. Team follow-ups and idle
-  // chats go through startRound below.
+  // discord context merge onto the live runtime. Team rounds absorb the
+  // same way (an explicit steer never queues on a busy Team chat); idle
+  // chats and non-steer modes go through startRound below.
   const steerAbsorbRound = deps.getChat(chatId)?.ensemble?.activeRound
   if (
-    !isTeam &&
     steerAbsorbRound &&
     midRunSteeringAbsorbEligible({
       mode: payload?.mode,
@@ -223,18 +222,21 @@ export async function handleRunEnsembleRound(
       hasImageAttachments: dispatchImageAttachments.length > 0,
       hasDmTarget: Boolean(dmTargetParticipantId),
       hasDiscordContext: discordContextSnapshots.length > 0,
-      hasExternalPathGrants: externalPathGrants.length > 0
+      hasExternalPathGrants: externalPathGrants.length > 0,
+      hasProjectReferenceContextSelection: Boolean(projectReferenceContextSelection)
     })
   ) {
     const absorbed = deps.getEnsembleOrchestrator()?.absorbMidRunSteering({
       chatId,
       text: prompt,
       roundId: steerAbsorbRound.roundId,
+      allowTeamRound: true,
       imageAttachments: dispatchImageAttachments,
       ...(payload?.imageThumbnails?.length ? { imageThumbnails: payload.imageThumbnails } : {}),
       ...(dmTargetParticipantId ? { dmTargetParticipantId } : {}),
       ...(externalPathGrants.length > 0 ? { externalPathGrants } : {}),
-      ...(discordContextSnapshots.length > 0 ? { discordContextSnapshots } : {})
+      ...(discordContextSnapshots.length > 0 ? { discordContextSnapshots } : {}),
+      ...(projectReferenceContextSelection ? { projectReferenceContextSelection } : {})
     })
     if (absorbed?.status === 'steered') {
       // Durability barrier: the absorbed steer row must be durable (journal

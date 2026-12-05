@@ -394,10 +394,20 @@ export function midRunSteeringAbsorbEligible(input: {
   hasDmTarget?: boolean
   hasDiscordContext?: boolean
   hasExternalPathGrants?: boolean
+  hasProjectReferenceContextSelection?: boolean
 }): boolean {
   if (input.mode !== 'steer') return false
   if (!input.roundLive) return false
-  if (!input.text.trim()) return false
+  // Text-less steers still carry a payload: attached files or a Project
+  // reference ("Use-next") selection. They absorb like any other steer
+  // instead of falling through to a queue/ignore path and being lost.
+  if (
+    !input.text.trim() &&
+    !input.hasImageAttachments &&
+    !input.hasProjectReferenceContextSelection
+  ) {
+    return false
+  }
   return true
 }
 

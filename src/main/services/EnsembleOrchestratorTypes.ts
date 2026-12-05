@@ -1,4 +1,5 @@
 import type { EnsembleRosterPreset } from '../../shared/EnsembleRosterPresetContract'
+import type { LiveSteeringDeliveryStatus } from '../../shared/liveSteering'
 import type { ChatMessageOrigin } from '../../shared/messageOrigin'
 import type { ContextCompactionProgressEvent } from '../../shared/contextCompaction'
 import type { ExternalSeatInput } from '../../shared/effectiveEnsembleRoster'
@@ -467,6 +468,24 @@ export interface EnsembleOrchestratorDeps {
   deliverSideMessageSteering?: (
     input: EnsembleSideMessageSteeringInput
   ) => EnsembleSideMessageSteeringResult
+  /**
+   * Native live mid-turn delivery for an absorbed USER interjection. Called by
+   * the orchestrator after `appendMidRunSteering` with the exact registry
+   * entry id and the round's currently active runs as targets — text-only
+   * steers only. The composition root owns the registry + RunManager transport
+   * and applies the per-provider strategy matrix (native frame / ACP
+   * interrupt / codex turn/steer / broker arm). `injected` attempts are marked
+   * delivered inside the adapter; every other status falls back to the durable
+   * boundary delivery, so this is best-effort acceleration, never a
+   * precondition.
+   */
+  deliverUserMessageSteering?: (input: {
+    chatId: string
+    entryId: string
+    targets: Array<{ participantId: string; runId: string; provider: ProviderId }>
+  }) => {
+    attempts: Array<{ participantId: string; runId: string; status: LiveSteeringDeliveryStatus }>
+  }
   transitionRunQueueJob?: (
     runIdOrId: string,
     status: RunQueueJobStatus,
