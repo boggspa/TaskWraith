@@ -1,3 +1,4 @@
+import { LoadingSkeleton } from './LoadingSkeleton'
 import { useEffect, useMemo, useState, type CSSProperties } from 'react'
 import type { WorkspaceActivitySnapshot } from '../../../main/store/types'
 import { HEATMAP_ROWS } from '../lib/UsageHeatmap'
@@ -9,6 +10,7 @@ import {
 
 const TIME_LABELS = ['00', '04', '08', '12', '16', '20']
 const WORKSPACE_ACTIVITY_IPC_DEADLINE_MS = 1_000
+const WORKSPACE_ACTIVITY_INITIAL_SCAN_DEADLINE_MS = 5_000
 const WORKSPACE_ACTIVITY_HEATMAP_GREEN = '#39d353'
 
 type IdleWindow = Window & {
@@ -112,20 +114,36 @@ export function WorkspaceActivityHeatmap({
   refreshKey = 0,
   className
 }: WorkspaceActivityHeatmapProps) {
-  const [snapshot, setSnapshot] = useState<WorkspaceActivitySnapshot | null>(null)
+  const [activity, setActivity] = useState<{
+    workspacePath: string
+    dayCount: number
+    snapshot: WorkspaceActivitySnapshot
+  } | null>(null)
+  const snapshot =
+    activity?.workspacePath === workspacePath && activity.dayCount === dayCount
+      ? activity.snapshot
+      : null
   const [loading, setLoading] = useState(false)
 
   useEffect(() => {
     let cancelled = false
     let requestId = 0
-    setSnapshot(null)
+    let scanTimer: number | undefined
 
     const loadSnapshot = () => {
       const currentRequestId = ++requestId
       setLoading(true)
       loadWorkspaceActivityWithoutBlocking(workspacePath, dayCount)
         .then((latest) => {
-          if (!cancelled && currentRequestId === requestId) setSnapshot(latest)
+          if (cancelled || currentRequestId !== requestId) return
+          window.clearTimeout(scanTimer)
+          const commit = () => setActivity({ workspacePath, dayCount, snapshot: latest })
+          // On a cache miss, the IPC returns a placeholder while the worker scans.
+          if (latest.source === 'none' && typeof window.api.onWorkspaceActivityUpdated === 'function') {
+            scanTimer = window.setTimeout(commit, WORKSPACE_ACTIVITY_INITIAL_SCAN_DEADLINE_MS)
+          } else {
+            commit()
+          }
         })
         .finally(() => {
           if (!cancelled && currentRequestId === requestId) setLoading(false)
@@ -141,6 +159,7 @@ export function WorkspaceActivityHeatmap({
     })
     return () => {
       cancelled = true
+      window.clearTimeout(scanTimer)
       cancelRefresh()
       unsubscribe?.()
     }
@@ -151,11 +170,17 @@ export function WorkspaceActivityHeatmap({
     [snapshot, dayCount]
   )
 
+  const rootClassName = `usage-heatmap usage-heatmap--workspace-activity${className ? ` ${className}` : ''}`
+  if (!snapshot) {
+    return (
+      <div className={rootClassName}>
+        <LoadingSkeleton label="Loading workspace activity" variant="heatmap" />
+      </div>
+    )
+  }
+
   return (
-    <div
-      className={`usage-heatmap usage-heatmap--workspace-activity${className ? ` ${className}` : ''}`}
-      aria-label="Workspace Activity heatmap"
-    >
+    <div className={rootClassName} aria-label="Workspace Activity heatmap">
       <div className="usage-heatmap-header">
         <span className="usage-heatmap-title">Workspace Activity</span>
         <span className="usage-heatmap-chip">

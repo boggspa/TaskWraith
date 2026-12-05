@@ -1,7 +1,7 @@
 import { RendererChatPendingDrafts } from './lib/RendererChatPendingDrafts'
 import { collaborationPermissionPreset } from '../../shared/collaborationPermissions'
 import { RendererChatConflictNotice } from './components/RendererChatConflictNotice'
-import { ThreadCatalogueStatus } from './components/ThreadCatalogueStatus'
+import { useStartupHistory } from './hooks/useStartupHistory'
 import {
   startTransition,
   useState,
@@ -1179,6 +1179,8 @@ import {
 // src/renderer/src/lib/ComposerSlashCommands.ts so the Cmd-K palette
 // and slash picker consume the same data without drift.
 
+const STARTUP_COMPOSER_DRAFT_ID = 'taskwraith:startup-composer'
+
 /** Matches MuseCliArgs MUSE_DEFAULT_REASONING_EFFORT (renderer-safe). */
 const MUSE_DEFAULT_REASONING_EFFORT = 'high'
 
@@ -1333,6 +1335,10 @@ function App(): React.JSX.Element {
   const [chatContextTurns, setChatContextTurns] = useState<number>(DEFAULT_CONTEXT_TURNS)
   const [coldLaunchNewChatContext] = useState(() => readColdLaunchNewChatContext())
   const [workspaces, setWorkspaces] = useState<WorkspaceRecord[]>([])
+  const [workspacesLoading, setWorkspacesLoading] = useState(true)
+  const [initialChatListState, setInitialChatListState] = useState<'loading' | 'partial' | 'complete'>(
+    'loading'
+  )
   const [currentWorkspace, setCurrentWorkspace] = useState<WorkspaceRecord | null>(null)
   const {
     attempts: launchAttempts,
@@ -1651,15 +1657,18 @@ function App(): React.JSX.Element {
   const [initialRouteReady, setInitialRouteReady] = useState(false)
   const [initialRouteAllowEmptyShell, setInitialRouteAllowEmptyShell] = useState(false)
   const [initialRouteWasRevealed, setInitialRouteWasRevealed] = useState(false)
-  const [bootMaskVisible, setBootMaskVisible] = useState(true)
-  const isBootReady = shouldRevealStartupRoute({
-    appearanceLoaded: appearance.loaded,
-    initialRouteReady,
-    hasCommittedRoute: Boolean(currentChat),
-    allowEmptyRoute: initialRouteAllowEmptyShell,
-    routeWasRevealed: initialRouteWasRevealed
-  })
+  const [bootMaskVisible, setBootMaskVisible] = useState(isChatPopoutWindow)
+  const isBootReady =
+    !isChatPopoutWindow ||
+    shouldRevealStartupRoute({
+      appearanceLoaded: appearance.loaded,
+      initialRouteReady,
+      hasCommittedRoute: Boolean(currentChat),
+      allowEmptyRoute: initialRouteAllowEmptyShell,
+      routeWasRevealed: initialRouteWasRevealed
+    })
   const isBootMaskLeaving = isBootReady && bootMaskVisible
+  const isStartupComposer = !isChatPopoutWindow && !currentChat && !initialRouteReady
   const openInspectorTab = (tab: InspectorRightTab, workspacePath?: string) => {
     if (tab === 'commits') setCommitsInspectorWorkspacePath(workspacePath?.trim() || null)
     setRightTab(tab)
@@ -3683,6 +3692,15 @@ function App(): React.JSX.Element {
   const externalPathRepoMetadataByPath =
     useExternalPathRepoMetadataByPath(visibleExternalPathGrants)
   const currentComposerChatId = currentChat?.appChatId || null
+  useLayoutEffect(() => {
+    if (!currentComposerChatId || isChatPopoutWindow) return
+    const draft = composerDraftState.getDraft(STARTUP_COMPOSER_DRAFT_ID)
+    if (!draft) return
+    composerDraftState.setDraft(currentComposerChatId, (existing) =>
+      existing ? `${existing}\n\n${draft}` : draft
+    )
+    composerDraftState.setDraft(STARTUP_COMPOSER_DRAFT_ID, '')
+  }, [currentComposerChatId, isChatPopoutWindow])
   const currentProjectReferenceContextSelection = useSyncExternalStore(
     useCallback(
       (listener) => subscribeProjectReferenceContextSelection(currentComposerChatId, listener),
@@ -5949,6 +5967,8 @@ function App(): React.JSX.Element {
     [chatMutations, loadChatList]
   )
 
+  const historyLoading = useStartupHistory(!isChatPopoutWindow, initialChatListState, refreshChatList)
+
   const resolveHydratedChat = useCallback(
     (chat: ChatRecord, request?: { localAtRequestStart: ChatRecord | null }): ChatRecord => {
       const current =
@@ -7182,6 +7202,7 @@ function App(): React.JSX.Element {
   }
 
   const loadInitialDataRef = useRef<(() => Promise<void>) | null>(null)
+  const initialDataStartedRef = useRef(false)
   const providerMetadataWarmupRef = useRef<ProviderMetadataWarmupController | null>(null)
   // Latest-instance ref so the Providers-tab effect can call the non-memoised
   // refresh without re-firing on every render.
@@ -7211,8 +7232,9 @@ function App(): React.JSX.Element {
     setInitialRouteReady(true)
   }, [])
 
-  // Initialize
+  // Give detached chat windows time to restore their specific transcript.
   useEffect(() => {
+    if (!isChatPopoutWindow) return
     if (!isBootReady) {
       setBootMaskVisible(true)
       return
@@ -7225,9 +7247,11 @@ function App(): React.JSX.Element {
       setBootMaskVisible(false)
     }, bootMaskUnmountDelayMs(prefersReducedMotion()))
     return () => window.clearTimeout(timeout)
-  }, [isBootReady])
+  }, [isBootReady, isChatPopoutWindow])
 
   useEffect(() => {
+    if (initialDataStartedRef.current) return
+    initialDataStartedRef.current = true
     loadInitialDataRef.current?.().catch((err) => {
       // Defensive: unhandled rejection here would silently leave the
       // sidebar empty until the user manually performs an action that
@@ -7305,31 +7329,57 @@ function App(): React.JSX.Element {
   }, [runQueueJobs])
 
   const loadInitialData = async () => {
-    // These five are plain IPC reads with no dependency on settings or policy,
-    // so they are issued now and awaited below: two sequential round trips
-    // become one. Every state update below keeps its original order.
-    const initialLoads = Promise.allSettled([
-      window.api.getWorkspaces(),
-      loadChatList(),
-      typeof window.api.getRuntimeProfiles === 'function'
-        ? window.api.getRuntimeProfiles()
-        : Promise.resolve([]),
-      typeof window.api.getHandoffCards === 'function'
-        ? window.api.getHandoffCards()
-        : Promise.resolve([]),
-      typeof window.api.getPluginActivation === 'function'
-        ? window.api.getPluginActivation()
-        : Promise.resolve(null)
-    ])
-    const [s, policyStatus] = await Promise.all([
-      // Shared with useAppearance's mount effect: one IPC round trip, not two.
-      startupSettingsRequest.request(),
-      isChatPopoutWindow
-        ? Promise.resolve(null)
-        : window.api.getManagedPolicyStatus().catch(() => null)
-    ])
+    const load = async <T,>(label: string, request: Promise<T>, fallback: T): Promise<T> => {
+      try {
+        return await request
+      } catch (error) {
+        console.error(`[loadInitialData] ${label} failed:`, error)
+        return fallback
+      }
+    }
+    const workspacesReady = load('getWorkspaces', window.api.getWorkspaces(), []).then((list) => {
+      setWorkspaces(list)
+      setWorkspacesLoading(false)
+      scheduleAfterPaint(() => void rehydrateQueuedRuns(list).catch(() => {}))
+      return list
+    })
+    let availableChats: ChatRecord[] = []
+    // Read the coverage witness before requesting the list so a warm index
+    // needs only one catalogue pull.
+    const completeBeforeList = isChatPopoutWindow
+      ? Promise.resolve(false)
+      : (window.api.getHistoryIndexStatus?.().then((status) => status.complete).catch(() => false) ??
+        Promise.resolve(false))
+    const chatsReady = load('getChats', loadChatList(), null).then((result) => {
+      const list = result ?? []
+      availableChats = list
+      // During the initial pull, a live update or a new draft can arrive first.
+      setChats((current) => {
+        const byId = new Map(current.map((chat) => [chat.appChatId, chat]))
+        for (const row of list) {
+          byId.set(row.appChatId, mergeChatRecordValue(byId.get(row.appChatId), row))
+        }
+        return [...byId.values()].sort((a, b) => b.updatedAt - a.updatedAt)
+      })
+      void completeBeforeList.then((complete) => {
+        setInitialChatListState(complete && result ? 'complete' : 'partial')
+      })
+      return list
+    })
+    if (typeof window.api.getRuntimeProfiles === 'function') {
+      void load('getRuntimeProfiles', window.api.getRuntimeProfiles(), []).then(setRuntimeProfiles)
+    }
+    if (typeof window.api.getHandoffCards === 'function') {
+      void load('getHandoffCards', window.api.getHandoffCards(), []).then(setHandoffCards)
+    }
+    if (typeof window.api.getPluginActivation === 'function') {
+      void load('getPluginActivation', window.api.getPluginActivation(), null).then(setPluginActivation)
+    }
+    if (!isChatPopoutWindow) {
+      void window.api.getManagedPolicyStatus().then(setManagedPolicyStatus).catch(() => {})
+    }
+    const s = await startupSettingsRequest.request()
     setSettings(s)
-    setManagedPolicyStatus(policyStatus)
     setActiveProvider(
       s.activeProvider === 'antigravity' ? s.activeProvider : coerceLiveProvider(s.activeProvider)
     )
@@ -7404,44 +7454,8 @@ function App(): React.JSX.Element {
         .catch(() => {})
     }
     void refreshGeminiAuthStatus()
-    // Defensive: a previous regression where any of the four
-    // mount-time loads threw silently (e.g. one malformed chat JSON in
-    // `getChats`) would block the rest of the chain — `setWorkspaces`
-    // would never fire and the sidebar painted with the initial empty
-    // state until the user manually added a workspace, at which point
-    // `handleSelectWorkspace` re-fetched and all "previously loaded"
-    // workspaces suddenly appeared. Use `Promise.allSettled` so each
-    // load is independent, then apply whatever resolved.
-    const [wsResult, chatsResult, profilesResult, handoffsResult, pluginActivationResult] =
-      await initialLoads
-    const wsList = wsResult.status === 'fulfilled' ? wsResult.value : []
-    const allChats = chatsResult.status === 'fulfilled' ? chatsResult.value : []
-    const profiles = profilesResult.status === 'fulfilled' ? profilesResult.value : []
-    const handoffs = handoffsResult.status === 'fulfilled' ? handoffsResult.value : []
-    const activation =
-      pluginActivationResult.status === 'fulfilled' ? pluginActivationResult.value : null
-    if (wsResult.status === 'rejected') {
-      console.error('[loadInitialData] getWorkspaces failed:', wsResult.reason)
-    }
-    if (chatsResult.status === 'rejected') {
-      console.error('[loadInitialData] getChats failed:', chatsResult.reason)
-    }
-    if (profilesResult.status === 'rejected') {
-      console.error('[loadInitialData] getRuntimeProfiles failed:', profilesResult.reason)
-    }
-    if (handoffsResult.status === 'rejected') {
-      console.error('[loadInitialData] getHandoffCards failed:', handoffsResult.reason)
-    }
-    if (pluginActivationResult.status === 'rejected') {
-      console.error('[loadInitialData] getPluginActivation failed:', pluginActivationResult.reason)
-    }
-    setRuntimeProfiles(profiles)
-    setPluginActivation(activation)
-    setHandoffCards(handoffs)
-    chatMutations.replaceAll(allChats)
-    setWorkspaces(wsList)
-    await rehydrateQueuedRuns(wsList).catch(() => {})
     if (isChatPopoutWindow) {
+      const [wsList, allChats] = await Promise.all([workspacesReady, chatsReady])
       const popoutSummary = allChats.find((chat) => chat.appChatId === chatPopoutChatIdRef.current)
       // Stage 1b: the pop-out / Compact Companion boot used to fetch the FULL
       // record unconditionally and never ingest it into the transcript store, so
@@ -7550,7 +7564,11 @@ function App(): React.JSX.Element {
     // We never restore a started transcript. Reuse is limited by the same
     // welcome disqualifiers as the composer, avoiding both stale transcript
     // flashes and one abandoned record per launch.
-    await whenProjectsStoreReady()
+    const needsWorkspace =
+      coldLaunchNewChatContext.activeTab === 'threads' ||
+      coldLaunchNewChatContext.activeTab === 'projects'
+    const wsList = needsWorkspace ? await workspacesReady : []
+    if (coldLaunchNewChatContext.activeTab === 'projects') await whenProjectsStoreReady()
     const coldLaunchTarget = resolveColdLaunchNewChatTarget({
       context: coldLaunchNewChatContext,
       workspaces: wsList,
@@ -7566,25 +7584,27 @@ function App(): React.JSX.Element {
     }
 
     let launchChat: ChatRecord | null = null
-    if (coldLaunchTarget.workspace) {
+    if (!currentChatIdRef.current && coldLaunchTarget.workspace) {
       try {
         launchChat = await handleNewChat(
           coldLaunchTarget.workspace.id,
           coldLaunchTarget.workspace.path,
           'startup',
-          allChats
+          availableChats
         )
         // The initial render's `workspaces` closure predates hydration. Keep
         // the exact registered record (display name, pin state, timestamps)
         // rather than the chat-derived fallback that handleNewChat can build.
-        setCurrentWorkspace(coldLaunchTarget.workspace)
-        currentWorkspaceIdRef.current = coldLaunchTarget.workspace.id
-        currentWorkspacePathRef.current = coldLaunchTarget.workspace.path
+        if (currentChatIdRef.current === launchChat.appChatId) {
+          setCurrentWorkspace(coldLaunchTarget.workspace)
+          currentWorkspaceIdRef.current = coldLaunchTarget.workspace.id
+          currentWorkspacePathRef.current = coldLaunchTarget.workspace.path
+        }
       } catch (error) {
         console.warn('[TaskWraith] Failed to create initial workspace chat on launch:', error)
       }
-    } else {
-      const reusableEmptyGeneralChat = allChats
+    } else if (!currentChatIdRef.current) {
+      const reusableEmptyGeneralChat = availableChats
         .filter(
           (chat) =>
             isGlobalChat(chat) && chat.chatKind !== 'ensemble' && isReusableWelcomeChat(chat)
@@ -7595,13 +7615,13 @@ function App(): React.JSX.Element {
         await selectGlobalChat(reusableEmptyGeneralChat)
       } else {
         try {
-          launchChat = await handleNewSingleGlobalChat()
+          launchChat = await handleNewSingleGlobalChat(true)
         } catch (error) {
           console.warn('[TaskWraith] Failed to create initial general chat on launch:', error)
         }
       }
     }
-    if (coldLaunchTarget.projectId && launchChat) {
+    if (coldLaunchTarget.projectId && launchChat && launchChat.appChatId === currentChatIdRef.current) {
       try {
         addChatToProject(coldLaunchTarget.projectId, launchChat.appChatId)
       } catch (error) {
@@ -9105,7 +9125,7 @@ function App(): React.JSX.Element {
         setUsageRecords(cachedUsageRecords)
       }
       usageRecordsInitializedRef.current = true
-      setUsageInitialized(true)
+      if (cachedUsageRecords.length > 0) setUsageInitialized(true)
     }
     const loadUsageRecordsPromise = loadUsageRecords
       ? resolveWithinDeadline(
@@ -10196,7 +10216,6 @@ function App(): React.JSX.Element {
     origin: WorkspaceNewChatOrigin = 'user',
     availableChats: readonly ChatRecord[] = chats
   ): Promise<ChatRecord> => {
-    setActiveWorkspaceBoardId(null)
     // Cold startup may reuse one pristine draft so launches do not mint litter.
     // An explicit New Chat always creates: that create event advances the
     // delete-only reaper's rolling quota. Runtime gates keep a busy draft out
@@ -10205,6 +10224,11 @@ function App(): React.JSX.Element {
       isExcluded: (id) => runningChatIds.has(id) || isChatBusy(id)
     })
     const newChat = reusableDraft ?? (await window.api.createChat(wsId, wsPath))
+    if (origin === 'startup' && currentChatIdRef.current) {
+      chatMutations.mergeChat(newChat)
+      return newChat
+    }
+    setActiveWorkspaceBoardId(null)
     const provider = getChatProvider(newChat)
     setSideChatId(null)
     setSideChatMenuOpen(false)
@@ -10370,11 +10394,11 @@ function App(): React.JSX.Element {
     reapAbandonedChatsAfterCreate(newChat.appChatId)
   }
 
-  const handleNewSingleGlobalChat = async (): Promise<ChatRecord | null> => {
-    setActiveWorkspaceBoardId(null)
+  const handleNewSingleGlobalChat = async (startup = false): Promise<ChatRecord | null> => {
     if (typeof window.api.createGlobalChat !== 'function') return null
     const newChat = await window.api.createGlobalChat()
     setChats((prev) => mergeChatRecord(prev, newChat))
+    if (startup && currentChatIdRef.current) return newChat
     await selectGlobalChat(newChat)
     reapAbandonedChatsAfterCreate(newChat.appChatId)
     return newChat
@@ -26020,7 +26044,7 @@ function App(): React.JSX.Element {
         isCurrentChatRunning
       }),
     [currentChat, transcriptMessages, isCurrentChatRunning]
-  )
+  ) || isStartupComposer
   const threadSearchCanBuildTargets =
     threadSearchOpen &&
     Boolean(currentChat?.appChatId) &&
@@ -26167,7 +26191,7 @@ function App(): React.JSX.Element {
     isWelcomeChat,
     isThreadHomeOpen: threadHomeOpen,
     isCurrentGlobalChat,
-    usageInitialized,
+    usageInitialized: usageInitialized && !historyLoading,
     isMultiviewSplit
   })
   // `chats` gets a NEW array identity on every coalesced streaming flush
@@ -30625,7 +30649,7 @@ function App(): React.JSX.Element {
           viewerIsWelcomeChat &&
           !viewerIsGlobalChat &&
           welcomeDashboardCardEnabled &&
-          !usageInitialized &&
+          (!usageInitialized || historyLoading) &&
           !isMultiviewSplit
         }
         dashboardStatVisibility={settings?.dashboardStatPrefs?.visibility}
@@ -31877,6 +31901,7 @@ function App(): React.JSX.Element {
       settings?.userName,
       steerState,
       usageInitialized,
+      historyLoading,
       usageRecords,
       userOverrodeSelectionRoundKeys,
       welcomeExternalHeatmapEnabled,
@@ -31949,6 +31974,7 @@ function App(): React.JSX.Element {
     currentEnsembleRoundStatus: currentEnsembleRound?.status,
     currentEnsembleActiveGoalStatus: currentChat?.activeGoal?.status ?? null,
     currentComposerChatId,
+    startupDraftId: isStartupComposer ? STARTUP_COMPOSER_DRAFT_ID : undefined,
     hasProjectReferenceContext: Boolean(
       currentProjectReferenceContextSelection?.referenceIds.length
     ),
@@ -32656,6 +32682,8 @@ function App(): React.JSX.Element {
     welcomeFitLevel,
     welcomeDashboardRegionRef,
     welcomeUsageDashboardData,
+    historyLoading,
+    workspacesLoading,
     pluginWorkflowTemplates: pluginActivation?.workflowTemplates ?? [],
     workflowDefinitions,
     workspaceBoardApiReady,
@@ -33081,7 +33109,6 @@ function App(): React.JSX.Element {
   return (
     <UsageSummaryStoreContext.Provider value={usageSummaryStore}>
       {appView}
-      <ThreadCatalogueStatus bootRevealed={isBootReady} />
       <RendererChatConflictNotice
         chatId={currentChat?.appChatId}
         drafts={pendingChatDraftsRef.current}

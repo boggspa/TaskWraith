@@ -100,6 +100,7 @@ import { WelcomeUsageDashboard } from '../../components/WelcomeUsageDashboard'
 import { WelcomeHeatmaps } from '../../components/WelcomeHeatmaps'
 import { TranscriptPanel } from '../../components/TranscriptPanel'
 import { TranscriptHydrationNotice } from '../../components/TranscriptHydrationNotice'
+import { LoadingSkeleton } from '../../components/LoadingSkeleton'
 import { ThreadSearchBar } from '../../components/ThreadSearchBar'
 import { ThreadHomeWorkspace, type ThreadHomeWorkspaceHandle } from '../../components/ThreadHome'
 import { resolvePrimaryPaneIndex } from '../../lib/multiviewPrimaryPane'
@@ -580,6 +581,8 @@ export function MainAppLayout(props: MainAppLayoutProps): ReactNode {
     updatePinnedNotesForChat,
     updateStatus,
     usageInitialized,
+    historyLoading = false,
+    workspacesLoading = false,
     usageRecords,
     usageRefreshTick,
     usageSummary,
@@ -1407,6 +1410,8 @@ export function MainAppLayout(props: MainAppLayoutProps): ReactNode {
               workspaces={workspaces}
               currentWorkspace={currentWorkspace}
               chats={chats}
+              historyLoading={historyLoading}
+              workspacesLoading={workspacesLoading}
               currentChat={currentChat}
               activeChatId={activeSidebarChatId}
               focusSearchRequestId={sidebarSearchFocusRequestId}
@@ -2494,12 +2499,17 @@ export function MainAppLayout(props: MainAppLayoutProps): ReactNode {
                       {isWelcomeChat &&
                         !isCurrentGlobalChat &&
                         welcomeDashboardCardEnabled &&
-                        !usageInitialized && (
+                        (!usageInitialized || historyLoading) && (
                           <div
                             className="welcome-usage-region welcome-usage-region-small welcome-usage-region-reserved"
                             ref={welcomeDashboardRegionRef}
-                            aria-hidden
-                          />
+                          >
+                            <LoadingSkeleton
+                              label="Loading dashboard statistics"
+                              variant="dashboard"
+                              rows={6}
+                            />
+                          </div>
                         )}
 
                       {isCompactChatCompanion ? (

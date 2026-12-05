@@ -13,15 +13,15 @@ const heatmapCss = readFileSync(
 )
 
 describe('WorkspaceActivityHeatmap', () => {
-  it('renders an empty heatmap shell before the async snapshot arrives', () => {
+  it('renders a loading skeleton before the async snapshot arrives', () => {
     const html = renderToStaticMarkup(
       <WorkspaceActivityHeatmap workspacePath="/repo" dayCount={90} />
     )
 
-    expect(html).toContain('Workspace Activity')
+    expect(html).toContain('aria-label="Loading workspace activity"')
     expect(html).toContain('usage-heatmap--workspace-activity')
-    expect(html).toContain('90D <strong>0</strong>')
-    expect((html.match(/workspace-activity-heatmap-cell/g) || []).length).toBe(90 * 12)
+    expect(html).toContain('loading-skeleton--heatmap')
+    expect(html).not.toContain('workspace-activity-heatmap-cell')
   })
 
   it('uses a fixed GitHub-green ramp instead of the workspace accent', () => {

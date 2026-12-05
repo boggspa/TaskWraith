@@ -16,6 +16,7 @@
  * (`Shared/Views/LLMActivityHeatmapView.swift`) — same 30×12
  * grid dimensions, same per-bucket dominant-provider colouring.
  */
+import { LoadingSkeleton } from './LoadingSkeleton'
 import { useEffect, useMemo, useState, type CSSProperties } from 'react'
 import type { UsageRecord } from '../../../main/store/types'
 import { DigitOdometer } from './DigitOdometer'
@@ -150,7 +151,7 @@ export function UsageHeatmap({
       records: providedRecords ?? getCachedRendererUsageRecords(usageSource)
     })
   )
-  const [loading, setLoading] = useState(false)
+  const [loading, setLoading] = useState(() => !providedRecords && fetched.records.length === 0)
   const [providerFilter, setProviderFilter] = useState<HeatmapProviderFilter>('all')
 
   useEffect(() => {
@@ -219,6 +220,14 @@ export function UsageHeatmap({
   ]
     .filter(Boolean)
     .join(' ')
+
+  if (!providedRecords && rawDisplayRecords.length === 0 && (loading || fetched.source !== usageSource)) {
+    return (
+      <div className={rootClassName}>
+        <LoadingSkeleton label={`Loading ${title}`} variant="heatmap" />
+      </div>
+    )
+  }
 
   return (
     <div className={rootClassName} aria-label={ariaLabel || `${title} usage activity heatmap`}>

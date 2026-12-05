@@ -458,6 +458,7 @@ export interface ComposerProps {
   isPreparingDiffReview: any
   isSteerBusyForCurrentChat: any
   isWelcomeChat: any
+  startupDraftId?: string
   /** App-global welcome notices belong to the focused pane. Resting Multiview
    * panes render the same Composer but suppress this singleton surface. */
   showWelcomeNotifications?: boolean
@@ -938,6 +939,7 @@ function ComposerInner(props: ComposerProps): React.JSX.Element {
     threadTokenTallyTooltip,
     trustResult,
     trustSelectValue,
+    startupDraftId,
     trustedSessionMutationDisabledReason,
     workspaceTrustMutationDisabledReason,
     updateSelectedParticipant,
@@ -959,8 +961,9 @@ function ComposerInner(props: ComposerProps): React.JSX.Element {
   // Composer alone instead of App (~32.5k lines) -> MainAppLayout (~3k) -> here.
   // Falls back to the prop when there is no chat id, which is the one case the
   // store cannot key on.
-  const liveComposerDraft = useComposerDraft(currentComposerChatId)
-  const prompt = currentComposerChatId ? liveComposerDraft : promptFromProps
+  const draftId = currentComposerChatId || startupDraftId
+  const liveComposerDraft = useComposerDraft(draftId)
+  const prompt = draftId ? liveComposerDraft : promptFromProps
 
   // Per-chat workspace terminal open state. Each pane's <Composer> owns its
   // own terminal toggle; the state is keyed by THIS composer's chatId so
@@ -3035,10 +3038,15 @@ function ComposerInner(props: ComposerProps): React.JSX.Element {
                     title={composerSuggestionTitle}
                     onContextMenu={composerContextMenu.handleContextMenu}
                     onPaste={(event) => {
+                      if (startupDraftId) return
                       void handleComposerPaste(event)
                     }}
                     onChange={(e) => {
                       const rawValue = e.target.value
+                      if (startupDraftId) {
+                        setChatPromptDraft(startupDraftId, rawValue)
+                        return
+                      }
                       const rawStart = e.target.selectionStart ?? rawValue.length
                       const rawEnd = e.target.selectionEnd ?? rawValue.length
                       let nextValue = rawValue
@@ -3144,8 +3152,16 @@ function ComposerInner(props: ComposerProps): React.JSX.Element {
                     }
                     aria-keyshortcuts={composerGhostText ? 'Tab Escape' : undefined}
                     rows={1}
-                    disabled={!currentChat || (!isCurrentGlobalChat && !currentWorkspace)}
+                    disabled={
+                      !startupDraftId && (!currentChat || (!isCurrentGlobalChat && !currentWorkspace))
+                    }
                     onKeyDown={(e) => {
+                      if (startupDraftId) {
+                        if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+                          e.preventDefault()
+                        }
+                        return
+                      }
                       // Prefill keys, bound ONLY while a ghost is live so
                       // Tab keeps its normal focus-advance behaviour and
                       // Escape keeps reaching whatever else wants it the
@@ -3343,7 +3359,7 @@ function ComposerInner(props: ComposerProps): React.JSX.Element {
               textareaRef={composerTextareaRef}
               onValueChange={(value) => {
                 rebasePickerParticipantMentions(currentComposerChatId, prompt, value)
-                setChatPromptDraft(currentComposerChatId, value)
+                setChatPromptDraft(draftId, value)
                 clearPlanImportIfDraftChanged(value)
               }}
               isValueTargetCurrent={() =>

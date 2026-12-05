@@ -15,6 +15,7 @@ import { buildWorkspaceStatsContext, type WorkspaceStatsContext } from './worksp
 import { ProviderBrandLogoIcon } from './icons/ProviderBrandLogo'
 import { TranscriptJumpToLatestPill } from './TranscriptJumpToLatestPill'
 import { WelcomeUsageDashboard } from './WelcomeUsageDashboard'
+import { LoadingSkeleton } from './LoadingSkeleton'
 import type { WelcomeUsageDashboardData } from '../lib/welcomeUsageDashboard'
 import { bindComposerReservation } from '../lib/composerReservation'
 import { useTranscriptScrollState } from '../app/state/useTranscriptScrollState'
@@ -702,8 +703,9 @@ function ChatViewPaneInner(props: ChatViewPaneProps) {
       {paneIsWelcomeChat && props.reserveWelcomeUsageDashboard && (
         <div
           className="welcome-usage-region welcome-usage-region-small welcome-usage-region-reserved multiview-pane-welcome-usage"
-          aria-hidden
-        />
+        >
+          <LoadingSkeleton label="Loading dashboard statistics" variant="dashboard" rows={6} />
+        </div>
       )}
       {!paneIsWelcomeChat && (
         <div className="multiview-pane-content">

@@ -677,6 +677,8 @@ export type MainAppLayoutProps = MainAppLayoutSidebarProps & {
   updatePinnedNotesForChat: any
   updateStatus: MainAppLayoutSidebarProps['updateStatus']
   usageInitialized: any
+  historyLoading?: boolean
+  workspacesLoading?: boolean
   usageRecords: any
   usageRefreshTick: MainAppLayoutSidebarProps['usageRefreshTick']
   usageSummary: MainAppLayoutSidebarProps['usageSummary']

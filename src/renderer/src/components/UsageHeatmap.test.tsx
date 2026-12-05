@@ -7,7 +7,7 @@ import { HEATMAP_PROVIDER_FILTERS } from '../lib/UsageHeatmap'
 describe('UsageHeatmap', () => {
   it('renders provider isolation controls without changing the all-provider chips', () => {
     const html = renderToStaticMarkup(
-      <UsageHeatmap title="TaskWraith Activity" dayCount={90} showProviderFilter />
+      <UsageHeatmap title="TaskWraith Activity" dayCount={90} showProviderFilter records={[]} />
     )
 
     for (const label of [

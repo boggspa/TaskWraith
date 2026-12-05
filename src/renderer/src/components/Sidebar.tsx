@@ -15,6 +15,7 @@ import {
   type ReactNode
 } from 'react'
 import { createPortal } from 'react-dom'
+import { LoadingSkeleton } from './LoadingSkeleton'
 import { sidebarThreadDragSession } from '../lib/sidebarThreadDragSession'
 import { MascotGhost, SidebarRunningGhost, WorkflowGlyphIcon } from './AppChromeSymbols'
 import { ChatAgeLabel } from './ChatAgeLabel'
@@ -147,6 +148,8 @@ interface SidebarProps {
   workspaces: WorkspaceRecord[]
   currentWorkspace: WorkspaceRecord | null
   chats: ChatRecord[]
+  historyLoading?: boolean
+  workspacesLoading?: boolean
   currentChat: ChatRecord | null
   activeChatId?: string | null
   /** Open/close transition classes from `usePanelPresence` (App.tsx). */
@@ -2724,6 +2727,8 @@ export function Sidebar({
   workspaces,
   currentWorkspace,
   chats,
+  historyLoading = false,
+  workspacesLoading = false,
   currentChat,
   activeChatId,
   animationClassName = '',
@@ -5775,13 +5780,14 @@ export function Sidebar({
                       {renderSidebarShowMore(`git:${group.group}`, group.chats.length)}
                     </div>
                   ))}
-                  {gitWorkflowGroups.length === 0 && !isSidebarSearchActive && (
+                  {historyLoading && <LoadingSkeleton label="Loading git threads" variant="sidebar" />}
+                  {!historyLoading && gitWorkflowGroups.length === 0 && !isSidebarSearchActive && (
                     <div className="sidebar-empty-state">
                       <strong>No git workflows yet</strong>
                       <span>Threads land here when they push or open a PR.</span>
                     </div>
                   )}
-                  {gitWorkflowGroups.length === 0 && isSidebarSearchActive && (
+                  {!historyLoading && gitWorkflowGroups.length === 0 && isSidebarSearchActive && (
                     <div className="sidebar-empty-state">
                       <strong>No matches</strong>
                       <span>No git workflow threads match.</span>
@@ -5795,7 +5801,7 @@ export function Sidebar({
 
           {wrapHierarchySection(
             'recents',
-            visibleRecentChats.length > 0 ? (
+            visibleRecentChats.length > 0 || historyLoading ? (
             <div className="sidebar-recents-section">
               <div className="sidebar-section-header">
                 <button
@@ -5853,11 +5859,12 @@ export function Sidebar({
                     )
                   })}
                   {renderSidebarShowMore('recents', visibleRecentChats.length)}
+                  {historyLoading && <LoadingSkeleton label="Loading recent threads" variant="sidebar" rows={2} />}
                 </div>
               )}
             </div>
             ) : null,
-            visibleRecentChats.length > 0
+            visibleRecentChats.length > 0 || historyLoading
           )}
 
           {wrapHierarchySection(
@@ -5909,7 +5916,9 @@ export function Sidebar({
                 </button>
               </div>
               {!isSectionCollapsed('ensembles') &&
-                (visibleEnsembleChats.length === 0 ? (
+                (historyLoading && visibleEnsembleChats.length === 0 ? (
+                  <LoadingSkeleton label="Loading Teams and Panels" variant="sidebar" rows={2} />
+                ) : visibleEnsembleChats.length === 0 ? (
                   /*
                   Empty-state caption. Gives ensembles the same
                   discoverability Workspaces gets when the list is
@@ -6127,7 +6136,7 @@ export function Sidebar({
               chat-corner-controls-left). Inline ✕ persists the
               dismissal so the next launch starts hidden too.
             */}
-            {!isSectionCollapsed('workspaces') && showOnboardingHint && workspaces.length === 0 && (
+            {!isSectionCollapsed('workspaces') && !workspacesLoading && showOnboardingHint && workspaces.length === 0 && (
               <div className="sidebar-onboarding-hint" role="note">
                 <div className="sidebar-onboarding-hint-body">
                   <strong>Add your first workspace</strong>
@@ -6151,6 +6160,9 @@ export function Sidebar({
               </div>
             )}
             <div className="sidebar-workspace-list">
+              {!isSectionCollapsed('workspaces') && workspacesLoading && (
+                <LoadingSkeleton label="Loading workspaces" variant="sidebar" rows={2} />
+              )}
               {/*
                 Workspace entries — gated on the Workspaces section's
                 collapse state. The "No matches" search empty-state and
@@ -6195,7 +6207,7 @@ export function Sidebar({
                         onMouseEnter={() => setHoveredWorkspace(ws.id)}
                         onMouseLeave={() => setHoveredWorkspace(null)}
                       >
-                        {totalChats > 0 ? (
+                        {totalChats > 0 || historyLoading ? (
                           <button
                             type="button"
                             className="sidebar-tree-toggle"
@@ -6256,7 +6268,7 @@ export function Sidebar({
                           items={buildWorkspaceMenuItems(ws)}
                         />
                       </div>
-                      {visibleChats.length > 0 && expanded ? (
+                      {expanded && (visibleChats.length > 0 || historyLoading) ? (
                         <div
                           className="sidebar-chat-list"
                           {...getSidebarThreadListDropProps(
@@ -6330,13 +6342,14 @@ export function Sidebar({
                               )
                             })}
                           {renderSidebarShowMore(workspaceListId, workspaceTopLevelChats.length)}
+                          {historyLoading && <LoadingSkeleton label="Loading workspace threads" variant="sidebar" />}
                         </div>
                       ) : null}
                     </div>
                   )
                 })}
             </div>
-              {isSidebarSearchActive &&
+              {isSidebarSearchActive && !workspacesLoading && !historyLoading &&
                 visibleWorkspaceEntries.length === 0 && (
                   <div className="sidebar-empty-state">
                     <strong>No matches</strong>
@@ -6422,14 +6435,15 @@ export function Sidebar({
                     )
                   })}
                   {renderSidebarShowMore('chats', visibleGlobalChats.length)}
-                  {visibleGlobalChats.length === 0 && !isSidebarSearchActive && (
+                  {historyLoading && <LoadingSkeleton label="Loading chats" variant="sidebar" rows={3} />}
+                  {!historyLoading && visibleGlobalChats.length === 0 && !isSidebarSearchActive && (
                     <div className="sidebar-empty-state sidebar-empty-state--ghost">
                       <MascotGhost size={28} />
                       <strong>No chats yet</strong>
                       <span>Hit + above to start one.</span>
                     </div>
                   )}
-                  {visibleGlobalChats.length === 0 && isSidebarSearchActive && (
+                  {!historyLoading && visibleGlobalChats.length === 0 && isSidebarSearchActive && (
                     <div className="sidebar-empty-state">
                       <strong>No matches</strong>
                       <span>Try a provider or chat title.</span>
@@ -6506,7 +6520,8 @@ export function Sidebar({
                     )
                   })}
                   {renderSidebarShowMore('shared', visibleSharedChats.length)}
-                  {visibleSharedChats.length === 0 && !isSidebarSearchActive && (
+                  {historyLoading && <LoadingSkeleton label="Loading channels" variant="sidebar" />}
+                  {!historyLoading && visibleSharedChats.length === 0 && !isSidebarSearchActive && (
                     <div className="sidebar-empty-state sidebar-empty-state--ghost">
                       <PeopleSymbolIcon />
                       <strong>No channels yet</strong>

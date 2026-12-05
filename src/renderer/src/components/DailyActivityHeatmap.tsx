@@ -17,6 +17,7 @@
  * per-day version of the rule deleted 75 days of real history on a real corpus
  * because of exactly that gap. See `dailyUsageRollup.ts`.
  */
+import { LoadingSkeleton } from './LoadingSkeleton'
 import { useEffect, useMemo, useState, type CSSProperties } from 'react'
 import type { ProviderId, UsageRecord } from '../../../main/store/types'
 import {
@@ -108,6 +109,8 @@ export function DailyActivityHeatmap({
   rollupDays: providedRollupDays,
   externalRecords: providedExternalRecords
 }: DailyActivityHeatmapProps) {
+  const [rollupLoaded, setRollupLoaded] = useState(false)
+  const [externalLoaded, setExternalLoaded] = useState(false)
   const [loadedRollupDays, setLoadedRollupDays] = useState<DailyUsageDays>({})
   const [loadedExternalRecords, setLoadedExternalRecords] = useState<UsageRecord[]>([])
   const [providerFilter, setProviderFilter] = useState<HeatmapProviderFilter>('all')
@@ -126,6 +129,8 @@ export function DailyActivityHeatmap({
         if (!cancelled && payload?.days) setLoadedRollupDays(payload.days)
       } catch {
         // The live-record overlay below still renders the recent window.
+      } finally {
+        if (!cancelled) setRollupLoaded(true)
       }
     })()
     return () => {
@@ -142,6 +147,8 @@ export function DailyActivityHeatmap({
         if (!cancelled) setLoadedExternalRecords(records)
       } catch {
         // Rollup-only is a valid render.
+      } finally {
+        if (!cancelled) setExternalLoaded(true)
       }
     })()
     return () => {
@@ -182,6 +189,14 @@ export function DailyActivityHeatmap({
   ]
     .filter(Boolean)
     .join(' ')
+
+  if ((!providedRollupDays && !rollupLoaded) || (!providedExternalRecords && !externalLoaded)) {
+    return (
+      <div className={rootClassName}>
+        <LoadingSkeleton label={`Loading ${title}`} variant="heatmap" />
+      </div>
+    )
+  }
 
   return (
     <div className={rootClassName} aria-label={ariaLabel || `${title} 365-day activity heatmap`}>

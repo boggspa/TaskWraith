@@ -1,3 +1,4 @@
+import { LoadingSkeleton } from './LoadingSkeleton'
 import { useEffect, useMemo, useState } from 'react'
 import type { CSSProperties } from 'react'
 import type { ProviderId, UsageRecord } from '../../../main/store/types'
@@ -155,7 +156,7 @@ export function TokenUsageChart({
       records: records ?? getCachedRendererUsageRecords(source)
     })
   )
-  const [loading, setLoading] = useState(false)
+  const [loading, setLoading] = useState(() => !records && fetched.records.length === 0)
   const [providerFilter, setProviderFilter] = useState<HeatmapProviderFilter>('all')
 
   useEffect(() => {
@@ -220,6 +221,14 @@ export function TokenUsageChart({
     .filter(Boolean)
     .join(' ')
   const windowLabel = `${data.days.length}D`
+
+  if (!records && rawChartRecords.length === 0 && (loading || fetched.source !== source)) {
+    return (
+      <div className={rootClassName}>
+        <LoadingSkeleton label={`Loading ${title}`} variant="heatmap" />
+      </div>
+    )
+  }
 
   return (
     <div
