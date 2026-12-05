@@ -1100,11 +1100,11 @@ public final class RemoteSessionModel: ObservableObject {
         switch phase {
         case .connected:
             let attempt = connectAttempt
-            let probe = await probeConnectedHealth(peer: false)
+            let socketAlive = await probeConnectedHealth(peer: false)
             guard connectAttempt == attempt else {
                 return await waitForRemoteWakeConnection(timeoutMs: timeoutMs)
             }
-            if probe.alive {
+            if socketAlive {
                 // Rehydrate content on a genuinely-alive wake (RC1), EXCEPT on
                 // the approval-ack path (tight background budget) and the silent
                 // push (runs outside the background assertion). rehydrate only
@@ -1469,11 +1469,11 @@ public final class RemoteSessionModel: ObservableObject {
         #endif
         return 1_200
     }
-    /// Shared in-flight health probe. `handleRemoteWake`, `verifyConnectedSocket`,
-    /// and `requestActionAckWithWake` join this Task instead of stacking a 2.5s
-    /// relay ping on top of a 6s encrypted peer ping.
-    private var socketHealthTask: Task<(alive: Bool, peer: Bool), Never>?
-    private var socketHealthProbeGeneration = 0
+    // Coalesce probes for the same endpoint. A silent Mac can sit behind a
+    // healthy relay socket, so a peer timeout cannot answer a socket check.
+    private var socketHealthTask: Task<Bool, Never>?
+    private var peerHealthTask: Task<Bool, Never>?
+    private var healthProbeGeneration = 0
     private var autoReconnectAttempt = 0
     private var pathMonitor: NWPathMonitor?
     private var lastPathSignature = ""
@@ -1553,9 +1553,12 @@ public final class RemoteSessionModel: ObservableObject {
         if resetAttempts { autoReconnectAttempt = 0 }
     }
 
-    private func cancelSocketHealthCheck() {
+    private func cancelHealthChecks() {
+        healthProbeGeneration += 1
         socketHealthTask?.cancel()
+        peerHealthTask?.cancel()
         socketHealthTask = nil
+        peerHealthTask = nil
     }
 
     private func cancelDelayedSocketClosedReconnect() {
@@ -1820,7 +1823,7 @@ public final class RemoteSessionModel: ObservableObject {
             from: bootstrap.relayUrls, fallback: bootstrap.relayUrl,
             preferRemoteFirst: preferRemoteRelayFirst(
                 relayUrls: bootstrap.relayUrls, fallback: bootstrap.relayUrl))
-        cancelSocketHealthCheck()
+        cancelHealthChecks()
         teardown()
         trustedReconnectAttempt = nil
         // Connecting to a DIFFERENT host than the active one (e.g. adding a
@@ -1936,7 +1939,7 @@ public final class RemoteSessionModel: ObservableObject {
             from: record.relayUrls, fallback: record.relayUrl,
             preferRemoteFirst: remoteFirst,
             preferredFirst: preferredRelay)
-        cancelSocketHealthCheck()
+        cancelHealthChecks()
         logConnection(
             "dial",
             "from=\(Self.phaseLabel(phase)) doors=\(candidates.map(Self.relayHostLabel).joined(separator: ","))"
@@ -2098,13 +2101,13 @@ public final class RemoteSessionModel: ObservableObject {
         let attempt = connectAttempt
         Task { [weak self] in
             guard let self else { return }
-            let probe = await self.probeConnectedHealth(peer: false)
+            let socketAlive = await self.probeConnectedHealth(peer: false)
             guard self.connectAttempt == attempt else { return }
             guard case .connected = self.phase else { return }
             // Socket is alive but the app was suspended and may have missed
             // pushes — rehydrate content instead of bare-returning (RC1). No
             // teardown on the alive path (keeps RC5 masked).
-            guard !probe.alive else {
+            guard !socketAlive else {
                 self.rehydrateAfterAliveWake()
                 return
             }
@@ -2113,10 +2116,6 @@ public final class RemoteSessionModel: ObservableObject {
         }
     }
 
-    /// Single-flight health probe. Concurrent wake / foreground / action
-    /// callers join the in-flight Task. A peer caller that joined a socket
-    /// probe which came back alive still upgrades to `checkPeerAlive` (socket
-    /// up != Mac awake); a dead socket is enough to skip the 6s peer ping.
     /// Evidence backing host-liveness (R1). Updated ONLY at the probe choke
     /// point below, from probes that already run — never from a send timeout,
     /// and never by initiating a probe of its own. The type and its evidence
@@ -2357,82 +2356,48 @@ public final class RemoteSessionModel: ObservableObject {
         lastActionMessage = message
     }
 
-    private func probeConnectedHealth(peer: Bool) async -> (alive: Bool, peer: Bool) {
-        if let existing = socketHealthTask {
-            let result = await existing.value
-            if peer && !result.peer && result.alive {
-                return await startConnectedHealthProbe(peer: true)
-            }
-            return result
-        }
-        return await startConnectedHealthProbe(peer: peer)
-    }
-
-    private func startConnectedHealthProbe(peer: Bool) async -> (alive: Bool, peer: Bool) {
-        #if DEBUG
-            if let override = healthProbeOverrideForTesting {
-                return await runConnectedHealthProbe(peer: peer) {
-                    await override()
-                }
-            }
-        #endif
-        guard let client else { return (false, peer) }
-        let captured = client
-        return await runConnectedHealthProbe(peer: peer) {
-            if peer {
-                return await captured.checkPeerAlive()
-            }
-            return await captured.checkSocketAlive()
-        }
-    }
-
-    private func runConnectedHealthProbe(
-        peer: Bool,
-        body: @escaping @Sendable () async -> Bool
-    ) async -> (alive: Bool, peer: Bool) {
-        if let existing = socketHealthTask {
+    private func probeConnectedHealth(peer: Bool) async -> Bool {
+        if let existing = peer ? peerHealthTask : socketHealthTask {
             return await existing.value
         }
-        socketHealthProbeGeneration += 1
-        let generation = socketHealthProbeGeneration
+
+        let generation = healthProbeGeneration
         #if DEBUG
-            socketHealthProbeStartsForTesting += 1
+            healthProbeStartsForTesting += 1
         #endif
-        let task = Task<(alive: Bool, peer: Bool), Never> {
-            if Task.isCancelled { return (false, peer) }
-            let alive = await body()
-            return (alive, peer)
+        let task = Task { [weak self] in
+            guard let self, !Task.isCancelled else { return false }
+            let alive = await self.checkConnectedHealth(peer: peer)
+            guard self.healthProbeGeneration == generation else { return false }
+
+            if peer {
+                self.peerHealthTask = nil
+            } else {
+                self.socketHealthTask = nil
+            }
+            self.hostLivenessProbeLedger.record(alive: alive, peer: peer, at: Date())
+            self.logConnection("probe", "\(peer ? "peer" : "socket") alive=\(alive)")
+            return alive
         }
-        socketHealthTask = task
-        let result = await task.value
-        if socketHealthProbeGeneration == generation {
-            socketHealthTask = nil
+        if peer {
+            peerHealthTask = task
+        } else {
+            socketHealthTask = task
         }
-        // R1: the ONLY place host-liveness evidence is gathered. Both probe
-        // kinds funnel through here, so recording the outcome costs nothing and
-        // adds no traffic. Wiring this to a send timeout instead would make
-        // `.asleep` a guess again — see the ledger's evidence rule.
-        hostLivenessProbeLedger.record(alive: result.alive, peer: result.peer, at: Date())
-        logConnection("probe", "\(result.peer ? "peer" : "socket") alive=\(result.alive)")
-        return result
+        return await task.value
     }
 
-    /// Socket-only verdict for the action path's peer-silent branch. Deliberately
-    /// NOT routed through the shared probe: a sibling action's in-flight PEER
-    /// probe would be joined and its `alive:false` misread as a dead socket.
-    private func probeSocketOnly(client: RelayTransportClient) async -> Bool {
+    private func checkConnectedHealth(peer: Bool) async -> Bool {
         #if DEBUG
-            if let override = socketProbeOverrideForTesting {
-                let alive = await override()
-                hostLivenessProbeLedger.record(alive: alive, peer: false, at: Date())
-                logConnection("probe", "socket alive=\(alive) (peer-silent check)")
-                return alive
+            if let override = peer ? peerHealthOverrideForTesting : socketHealthOverrideForTesting {
+                return await override()
             }
         #endif
-        let alive = await client.checkSocketAlive()
-        hostLivenessProbeLedger.record(alive: alive, peer: false, at: Date())
-        logConnection("probe", "socket alive=\(alive) (peer-silent check)")
-        return alive
+        guard let client else { return false }
+        if peer {
+            return await client.checkPeerAlive()
+        }
+        return await client.checkSocketAlive()
     }
 
     /// Single-flight latch for `requestFullProjection`. Reset via `defer` when the
@@ -2615,7 +2580,7 @@ public final class RemoteSessionModel: ObservableObject {
 
     public func disconnect() {
         cancelAutoReconnect(resetAttempts: true)
-        cancelSocketHealthCheck()
+        cancelHealthChecks()
         cancelDelayedSocketClosedReconnect()
         trustedReconnectAttempt = nil
         // Invalidate in-flight `reconnectTrusted` walks (they key off this
@@ -3601,7 +3566,7 @@ public final class RemoteSessionModel: ObservableObject {
             return
         }
         cancelAutoReconnect(resetAttempts: true)
-        cancelSocketHealthCheck()
+        cancelHealthChecks()
         pinnedMacIdentityB64 = nil
         relayUrl = nil
         lastRelayUrls = nil
@@ -7774,8 +7739,9 @@ public final class RemoteSessionModel: ObservableObject {
         func simulateUnexpectedSocketCloseForTesting() {
             scheduleReconnectAfterUnexpectedClose()
         }
-        private(set) var socketHealthProbeStartsForTesting = 0
-        var healthProbeOverrideForTesting: (@Sendable () async -> Bool)?
+        private(set) var healthProbeStartsForTesting = 0
+        var peerHealthOverrideForTesting: (@Sendable () async -> Bool)?
+        var socketHealthOverrideForTesting: (@Sendable () async -> Bool)?
         var remoteWakeBeganHookForTesting: (() -> Void)?
         var pendingDeepLinkThreadIdForTesting: String? { pendingDeepLinkThreadId }
         func performNotificationTapForTesting(threadId: String, timeoutMs: Int = 0) async {
@@ -8572,24 +8538,20 @@ public final class RemoteSessionModel: ObservableObject {
                 skipPeerPreflight: true)
         }
         if case .connected = phase, let activeClient = client {
-            // Join any in-flight wake/foreground probe so a 6s encrypted peer
-            // ping does not stack on a 2.5s relay ping. A dead shared probe
-            // skips checkPeerAlive entirely and recovers.
-            let probe = await probeConnectedHealth(peer: true)
-            if probe.alive {
+            if await probeConnectedHealth(peer: true) {
                 do {
                     return try await activeClient.requestSerialized(
                         "bridge.requestActionAck",
                         paramsData: paramsData,
                         timeoutMs: timeoutMs,
-                        skipPeerPreflight: probe.peer)
+                        skipPeerPreflight: true)
                 } catch TransportError.hostUnavailable {
                     // Fall through to a fresh trusted reconnect. No app action was
                     // transmitted; RelayTransportClient fails before enqueueing it.
                 } catch {
                     throw error
                 }
-            } else if probe.peer, client === activeClient, case .connected = phase {
+            } else if client === activeClient, case .connected = phase {
                 // The Mac did not answer the encrypted ping. That is two very
                 // different situations, and only one of them is worth a dial:
                 //   - the SOCKET is dead (background kill, relay reap) → re-dial;
@@ -8601,15 +8563,14 @@ public final class RemoteSessionModel: ObservableObject {
                 // Hold the session, give the Mac one more probe window, then
                 // fail honestly. The liveness banner already reads "connection
                 // up, Mac hasn't replied" with Retry for exactly this state.
-                if await probeSocketOnly(client: activeClient) {
-                    let retry = await probeConnectedHealth(peer: true)
-                    if retry.alive, client === activeClient {
+                if await probeConnectedHealth(peer: false) {
+                    if await probeConnectedHealth(peer: true), client === activeClient {
                         do {
                             return try await activeClient.requestSerialized(
                                 "bridge.requestActionAck",
                                 paramsData: paramsData,
                                 timeoutMs: timeoutMs,
-                                skipPeerPreflight: retry.peer)
+                                skipPeerPreflight: true)
                         } catch TransportError.hostUnavailable {
                             // Socket gone between the probes — dial below.
                         } catch {
@@ -8677,9 +8638,6 @@ public final class RemoteSessionModel: ObservableObject {
         /// Round 6: how many times a peer-silent-but-link-up verdict held the
         /// session instead of dialling.
         private(set) var peerSilentHoldsForTesting = 0
-        /// Overrides the socket-only check in the peer-silent branch.
-        var socketProbeOverrideForTesting: (@Sendable () async -> Bool)?
-
         /// A client with no socket, so `phase == .connected && client != nil`
         /// holds and the action path reaches its probes (which tests override).
         func installBareClientForTesting() {

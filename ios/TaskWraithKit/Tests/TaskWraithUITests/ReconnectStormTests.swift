@@ -421,7 +421,7 @@ struct ReconnectStormPostEstablishTests {
     func overlappingWakeAndForegroundShareOneHealthFlight() async {
         let model = makePairedModel()
         model.markJustEstablishedForTesting()
-        model.healthProbeOverrideForTesting = {
+        model.socketHealthOverrideForTesting = {
             try? await Task.sleep(nanoseconds: 80_000_000)
             return true
         }
@@ -435,7 +435,7 @@ struct ReconnectStormPostEstablishTests {
         _ = await wake
 
         #expect(
-            model.socketHealthProbeStartsForTesting == 1,
+            model.healthProbeStartsForTesting == 1,
             "handleRemoteWake and verifyConnectedSocket stacked independent probes")
         #expect(model.trustedReconnectDialsForTesting == 0)
         model.forgetAllHosts()
@@ -774,8 +774,8 @@ struct ReconnectStormPeerSilentTests {
         model.markJustEstablishedForTesting(
             at: Date().addingTimeInterval(-(ReconnectCoordinator.defaultPostEstablishGrace + 1)))
         model.installBareClientForTesting()
-        model.healthProbeOverrideForTesting = { false }  // no pong, twice
-        model.socketProbeOverrideForTesting = { true }  // but the link is up
+        model.peerHealthOverrideForTesting = { false }  // no pong, twice
+        model.socketHealthOverrideForTesting = { true }  // but the link is up
 
         var threw = false
         do {
@@ -799,6 +799,47 @@ struct ReconnectStormPeerSilentTests {
         model.forgetAllHosts()
     }
 
+    @Test("a notification wake checks the socket while an action waits on the Mac")
+    func notificationWakeDoesNotTreatSilentPeerAsDeadSocket() async {
+        let model = makePairedModel()
+        model.markJustEstablishedForTesting(
+            at: Date().addingTimeInterval(-(ReconnectCoordinator.defaultPostEstablishGrace + 1)))
+        model.installBareClientForTesting()
+
+        let peerStarted = AsyncStream<Void>.makeStream()
+        let releasePeer = AsyncStream<Void>.makeStream()
+        let wakeStarted = AsyncStream<Void>.makeStream()
+        model.peerHealthOverrideForTesting = {
+            peerStarted.continuation.yield(())
+            var releases = releasePeer.stream.makeAsyncIterator()
+            _ = await releases.next()
+            return false
+        }
+        model.socketHealthOverrideForTesting = { true }
+        model.remoteWakeBeganHookForTesting = {
+            wakeStarted.continuation.yield(())
+        }
+
+        let action = Task {
+            try await model.requestActionAckWithWakeForTesting(["method": "setWatchedThread"])
+        }
+        var peerStarts = peerStarted.stream.makeAsyncIterator()
+        _ = await peerStarts.next()
+        let wake = Task {
+            await model.handleRemoteWake(
+                reason: RemoteSessionModel.approvalAckWakeReason, timeoutMs: 0)
+        }
+        var wakeStarts = wakeStarted.stream.makeAsyncIterator()
+        _ = await wakeStarts.next()
+        releasePeer.continuation.finish()
+
+        #expect(await wake.value)
+        _ = await action.result
+        #expect(model.trustedReconnectDialsForTesting == 0)
+        #expect(model.phase == .connected)
+        model.forgetAllHosts()
+    }
+
     /// Teeth: the SAME silent peer over a DEAD socket is the case a dial fixes.
     @Test("a silent Mac behind a dead socket still dials")
     func peerSilentOnDeadSocketDials() async {
@@ -806,8 +847,8 @@ struct ReconnectStormPeerSilentTests {
         model.markJustEstablishedForTesting(
             at: Date().addingTimeInterval(-(ReconnectCoordinator.defaultPostEstablishGrace + 1)))
         model.installBareClientForTesting()
-        model.healthProbeOverrideForTesting = { false }
-        model.socketProbeOverrideForTesting = { false }
+        model.peerHealthOverrideForTesting = { false }
+        model.socketHealthOverrideForTesting = { false }
 
         // The dial path then waits up to 12s for the walk (ATS-rejected, so it
         // fails at once); poll for the dial rather than racing a fixed sleep
