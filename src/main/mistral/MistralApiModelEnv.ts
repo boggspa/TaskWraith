@@ -30,8 +30,11 @@ import {
   MISTRAL_DEEPSEEK_VIBE_MODEL_ID,
   MISTRAL_GLM_54_MODEL_ID,
   MISTRAL_LARGE_4_VIBE_MODEL_ID,
+  MISTRAL_MEDIUM_35_MODEL_ID,
   mistralNativeThinkingLevels,
-  normalizeMistralNativeThinkingLevel
+  MISTRAL_REASONING_EFFORTS,
+  normalizeMistralNativeThinkingLevel,
+  MISTRAL_MEDIUM_35_VIBE_NAME
 } from '../../shared/mistralModels'
 import { taskWraithModelLabel } from '../../shared/taskWraithProviderPresentation'
 import {
@@ -112,6 +115,17 @@ export function mistralPlanModelVibeConfig(
   if (model === MISTRAL_DEEPSEEK_VIBE_MODEL_ID) {
     return pinnedModelConfig(model, MISTRAL_DEEPSEEK_MODEL_ID, requestedThinking)
   }
+  // The seat default. Callers normalize first, so the older alias a chat may
+  // still store for this model arrives here as the display id. It is not
+  // guaranteed to be advertised: Vibe's bundled list yields to the user's own
+  // ~/.vibe/config.toml, and a config that defines `[[models]]` drops every
+  // bundled alias it does not repeat. The strict `model` config then aborts
+  // the turn before the prompt is sent ("it is not in the advertised values").
+  // Pinning supplies the alias regardless of that file, the same way the two
+  // rows above already do. Measured against vibe-acp 3.1.4 on 2026-12-05.
+  if (model === MISTRAL_MEDIUM_35_MODEL_ID) {
+    return pinnedModelConfig(model, MISTRAL_MEDIUM_35_VIBE_NAME, requestedThinking)
+  }
   return null
 }
 
@@ -124,6 +138,15 @@ function pinnedModelConfig(
   const nativeLevels = mistralNativeThinkingLevels(model)
   const hasThinkingPicker = isMistralThinkingCapableModel(model)
   const defaultThinking = hasThinkingPicker ? MISTRAL_API_DEFAULT_THINKING : 'off'
+  // A pinned model's session advertises exactly the ladder the pin declares,
+  // so Medium 3.5's pin must carry the ladder this seat offers for it. Left
+  // out, the session would advertise Vibe's own two levels and a saved
+  // `medium` / `max` effort could no longer be honoured (measured on
+  // vibe-acp 3.1.4). Scoped to this model: no other row's pin changes here.
+  // Both ladders are plain strings here: a native one, or this seat's own.
+  const mediumLadder = MISTRAL_REASONING_EFFORTS.map((effort) => effort.reasoningEffort)
+  const pinnedLevels =
+    nativeLevels ?? (model === MISTRAL_MEDIUM_35_MODEL_ID ? mediumLadder : undefined)
   const thinkingLevel =
     nativeLevels || hasThinkingPicker
       ? normalizeMistralNativeThinkingLevel(model, requestedThinking ?? defaultThinking)
@@ -138,7 +161,7 @@ function pinnedModelConfig(
     input_price: rate.inputUsdPerMillion,
     output_price: rate.outputUsdPerMillion,
     thinking: thinkingLevel,
-    ...(nativeLevels ? { thinking_levels: nativeLevels } : {}),
+    ...(pinnedLevels ? { thinking_levels: pinnedLevels } : {}),
     supports_images: MISTRAL_API_MODEL_IMAGE_INPUT[alias] === true,
     ...(name === MISTRAL_DEEPSEEK_MODEL_ID
       ? {

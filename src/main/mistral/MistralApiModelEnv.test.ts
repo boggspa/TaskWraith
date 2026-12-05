@@ -4,11 +4,14 @@ import { modelRequiresApiKey } from '../../shared/apiKeyModelIndicator'
 import {
   MISTRAL_API_MODEL_IMAGE_INPUT,
   mistralApiModelVibeConfig,
+  mistralPlanModelVibeConfig,
   VIBE_ACTIVE_MODEL_ENV,
   VIBE_MODELS_ENV,
   VIBE_PROVIDERS_ENV
 } from './MistralApiModelEnv'
 import { MISTRAL_SEAT_MODELS } from './MistralCliArgs'
+import { normalizeMistralModel, mistralVibeModelAlias } from './MistralCliArgs'
+import { resolveMistralCredentialLaunch } from './MistralCredentialLane'
 
 const KEY_MARKED_SEAT_MODELS = MISTRAL_SEAT_MODELS.filter((model) =>
   modelRequiresApiKey('mistral', model)
@@ -19,6 +22,135 @@ function vibeModels(model: string, thinking: Parameters<typeof mistralApiModelVi
   if (!config) throw new Error(`no Vibe config for ${model}`)
   return { config, entries: JSON.parse(config.env[VIBE_MODELS_ENV]) as Record<string, unknown>[] }
 }
+
+function planModels(model: string, thinking: Parameters<typeof mistralPlanModelVibeConfig>[1]) {
+  const config = mistralPlanModelVibeConfig(model, thinking)
+  if (!config) throw new Error(`no Vibe plan config for ${model}`)
+  return { config, entries: JSON.parse(config.env[VIBE_MODELS_ENV]) as Record<string, unknown>[] }
+}
+
+/**
+ * The aliases `vibe-acp` 3.1.4 advertised for a bare `session/new` on a
+ * machine whose ~/.vibe/config.toml defines its own `[[models]]` (measured
+ * 2026-12-05). The list is the point of the pin: a Vibe config that names its
+ * own models drops every bundled alias it does not repeat.
+ */
+const USER_CONFIG_ADVERTISED_ALIASES = [
+  'mistral-large-4-0',
+  'zai-glm-5-3',
+  'zai-glm-5-3-flash',
+  'deepseek-v4-1-flash-1017',
+  'glm-5-2',
+  'zai-glm-5-4'
+]
+
+describe("Vibe plan pins are independent of the user's Vibe config", () => {
+  it('pins the subscription default so the strict model config can select it', () => {
+    // The failure this guards: the seat default is absent from the list the
+    // CLI advertises, so the turn aborted before the prompt was sent.
+    expect(USER_CONFIG_ADVERTISED_ALIASES).not.toContain('mistral-medium-3.5')
+    const { config, entries } = planModels('mistral-medium-3.5', 'medium')
+    expect(config.env[VIBE_ACTIVE_MODEL_ENV]).toBe('mistral-medium-3.5')
+    expect(entries).toHaveLength(1)
+    // `name` is Vibe's own wire name for the model; `alias` is what ACP
+    // selects, and it must equal the value the session config requests.
+    expect(entries[0]).toMatchObject({
+      name: 'mistral-vibe-cli-latest',
+      provider: 'mistral',
+      alias: 'mistral-medium-3.5',
+      thinking: 'medium'
+    })
+    expect(mistralVibeModelAlias(normalizeMistralModel('mistral-medium-3.5'))).toBe(
+      'mistral-medium-3.5'
+    )
+  })
+
+  it('pins a chat that still stores the older alias for the same model', () => {
+    // The launch path normalizes before it pins, so the older alias reaches
+    // this pin as the display id and is selected by the same ACP value.
+    const model = normalizeMistralModel('mistral-vibe-cli-latest')
+    expect(model).toBe('mistral-medium-3.5')
+    const { config } = planModels(model, 'medium')
+    expect(config.env[VIBE_ACTIVE_MODEL_ENV]).toBe('mistral-medium-3.5')
+    expect(mistralVibeModelAlias(model)).toBe('mistral-medium-3.5')
+  })
+
+  it("declares this seat's ladder on the Medium 3.5 pin so a saved effort stays selectable", () => {
+    const { entries } = planModels('mistral-medium-3.5', 'max')
+    expect(entries[0]?.thinking_levels).toEqual(['off', 'low', 'medium', 'high', 'max'])
+    expect(entries[0]?.thinking).toBe('max')
+  })
+
+  it('leaves every other subscription row unpinned', () => {
+    for (const model of MISTRAL_SEAT_MODELS) {
+      if (modelRequiresApiKey('mistral', model)) continue
+      const pinned =
+        model === 'mistral-large-4-hosted' ||
+        model === 'deepseek-v4-1-flash-1017-hosted' ||
+        model === 'mistral-medium-3.5'
+      expect(mistralPlanModelVibeConfig(model, 'high') !== null, model).toBe(pinned)
+    }
+  })
+
+  it('does not add a ladder to pins that never declared one', () => {
+    // Guards the scope of the Medium 3.5 change: an API row with a thinking
+    // picker keeps its previous pin shape.
+    expect(vibeModels('mistral-small-2603', 'high').entries[0]).not.toHaveProperty(
+      'thinking_levels'
+    )
+  })
+})
+
+describe('a Large 4 Plan selection reaches the launch unchanged', () => {
+  const selected = 'mistral-large-4-hosted'
+
+  it('keeps the selection through normalization, the lane and the ACP model value', () => {
+    const model = normalizeMistralModel(selected)
+    expect(model).toBe(selected)
+    const launch = resolveMistralCredentialLaunch({
+      model,
+      resolvedEnv: { PATH: '/usr/bin' },
+      storedApiKeyPresent: false,
+      ambientApiKeyAllowed: false,
+      thinkingLevel: 'high'
+    })
+    expect(launch.lane).toBe('vibe-subscription')
+    expect(launch.missingApiKey).toBe(false)
+    expect(launch.thinkingLevel).toBe('high')
+    const entries = JSON.parse(launch.childEnv.VIBE_MODELS ?? '[]') as Record<string, unknown>[]
+    expect(entries).toHaveLength(1)
+    expect(entries[0]).toMatchObject({
+      name: 'mistral-large-4-0',
+      alias: 'mistral-large-4',
+      thinking: 'high'
+    })
+    // The alias the session opens on, the alias the pin declares and the value
+    // the strict `model` config requests must all be the same string.
+    const acpModel = mistralVibeModelAlias(model)
+    expect(acpModel).toBe('mistral-large-4')
+    expect(launch.childEnv[VIBE_ACTIVE_MODEL_ENV]).toBe(acpModel)
+    expect(entries[0]?.alias).toBe(acpModel)
+    // The selection is never replaced by the seat default.
+    expect(acpModel).not.toBe('mistral-medium-3.5')
+  })
+
+  it('pins the same alias for the opening turn, at thinking off', () => {
+    const launch = resolveMistralCredentialLaunch({
+      model: selected,
+      resolvedEnv: { PATH: '/usr/bin' },
+      storedApiKeyPresent: false,
+      ambientApiKeyAllowed: false,
+      thinkingLevel: 'high'
+    })
+    const opening = JSON.parse(launch.introductionChildEnv.VIBE_MODELS ?? '[]') as Record<
+      string,
+      unknown
+    >[]
+    expect(opening).toHaveLength(1)
+    expect(opening[0]).toMatchObject({ alias: 'mistral-large-4', thinking: 'off' })
+    expect(launch.introductionChildEnv[VIBE_ACTIVE_MODEL_ENV]).toBe('mistral-large-4')
+  })
+})
 
 describe('mistralApiModelVibeConfig', () => {
   it('pins a runtime-listed API id without changing its wire spelling', () => {

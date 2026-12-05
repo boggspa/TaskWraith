@@ -8,6 +8,11 @@
 
 export const MISTRAL_DEVSTRAL_SMALL_MODEL_ID = 'devstral-small'
 export const MISTRAL_MEDIUM_35_MODEL_ID = 'mistral-medium-3.5'
+/**
+ * The `name` Vibe gives Medium 3.5 in its own model list, as distinct from the
+ * `mistral-medium-3.5` alias a session selects it by. A pin must send both.
+ */
+export const MISTRAL_MEDIUM_35_VIBE_NAME = 'mistral-vibe-cli-latest'
 export const MISTRAL_GLM_54_MODEL_ID = 'zai-glm-5-4'
 export const MISTRAL_GLM_54_REASONING_EFFORTS = ['off', 'high'] as const
 

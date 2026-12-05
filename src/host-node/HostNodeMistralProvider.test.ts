@@ -9,6 +9,7 @@ import type {
 import type { HostNodeInteractionResolver } from './HostNodeInteractionRegistry'
 import type { HostNodeProviderCreateInput } from './HostNodeProvider'
 import { createHostNodeMistralProvider } from './HostNodeMistralProvider'
+import { normalizeMistralModel } from '../main/mistral/MistralCliArgs'
 
 class FakeChild extends EventEmitter {
   readonly stdin = new PassThrough()
@@ -696,8 +697,22 @@ describe('HostNodeMistralProvider', () => {
       await vi.waitFor(() => expect(sent.join('')).toContain('"method":"initialize"'))
       expect(spawnEnvs).toHaveLength(1)
       expect(spawnEnvs[0]?.MISTRAL_API_KEY).toBeUndefined()
-      expect(spawnEnvs[0]?.VIBE_MODELS).toBeUndefined()
-      expect(spawnEnvs[0]?.VIBE_ACTIVE_MODEL).toBeUndefined()
+      // Retired Devstral ids are remapped onto Medium 3.5 at launch, so they
+      // run on the pinned successor rather than staying unpinned.
+      if (normalizeMistralModel(modelId) === 'mistral-medium-3.5') {
+        // The seat default is pinned so it stays selectable whatever the
+        // user's own ~/.vibe/config.toml advertises. The pin carries no
+        // credential.
+        expect(spawnEnvs[0]?.VIBE_ACTIVE_MODEL).toBe('mistral-medium-3.5')
+        expect(JSON.parse(String(spawnEnvs[0]?.VIBE_MODELS))[0]).toMatchObject({
+          name: 'mistral-vibe-cli-latest',
+          alias: 'mistral-medium-3.5'
+        })
+        expect(String(spawnEnvs[0]?.VIBE_MODELS)).not.toContain('studio-key')
+      } else {
+        expect(spawnEnvs[0]?.VIBE_MODELS).toBeUndefined()
+        expect(spawnEnvs[0]?.VIBE_ACTIVE_MODEL).toBeUndefined()
+      }
       expect(instance.cancel('run-1')).toBe(true)
       child.emit('close', 0)
       await expect(running).resolves.toMatchObject({ status: 'cancelled' })

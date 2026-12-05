@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { resolveMistralCredentialLaunch } from './MistralCredentialLane'
+import { normalizeMistralModel } from './MistralCliArgs'
 
 const credentialEnv = {
   PATH: '/usr/bin',
@@ -8,13 +9,7 @@ const credentialEnv = {
 }
 
 describe('resolveMistralCredentialLaunch', () => {
-  it.each([
-    'devstral-small',
-    'devstral-small-latest',
-    'mistral-medium-3.5',
-    'mistral-vibe-cli-latest',
-    'glm-5-2'
-  ])(
+  it.each(['devstral-small', 'devstral-small-latest', 'glm-5-2'])(
     'routes the Vibe model %s through the subscription and scrubs every API credential',
     (model) => {
       const result = resolveMistralCredentialLaunch({
@@ -36,6 +31,41 @@ describe('resolveMistralCredentialLaunch', () => {
       expect(result.childEnv.VIBE_MODELS).toBeUndefined()
       expect(result.childEnv.VIBE_ACTIVE_MODEL).toBeUndefined()
       expect(result.introductionChildEnv).toBe(result.childEnv)
+    }
+  )
+
+  // The seat default must not depend on the user's ~/.vibe/config.toml. A
+  // config that defines its own `[[models]]` drops bundled aliases it does not
+  // repeat, and Vibe then never advertises `mistral-medium-3.5`; the strict
+  // `model` config aborted the turn before the prompt was sent (vibe-acp
+  // 3.1.4, measured 2026-12-05). The pin supplies the alias instead.
+  it.each(['mistral-medium-3.5', 'mistral-vibe-cli-latest'])(
+    'routes the Vibe default %s through the subscription, pins it and scrubs every API credential',
+    (storedModel) => {
+      // Both callers normalize the stored id before resolving the lane, which
+      // folds the older alias onto the display id the pin is keyed on.
+      const model = normalizeMistralModel(storedModel)
+      const result = resolveMistralCredentialLaunch({
+        model,
+        resolvedEnv: credentialEnv,
+        storedApiKeyPresent: true,
+        ambientApiKeyAllowed: true
+      })
+
+      expect(result).toMatchObject({
+        lane: 'vibe-subscription',
+        credentialEnvPresent: true,
+        missingApiKey: false
+      })
+      expect(result.childEnv.MISTRAL_API_KEY).toBeUndefined()
+      expect(result.childEnv.MISTRAL_TOKEN).toBeUndefined()
+      expect(result.childEnv.VIBE_ACTIVE_MODEL).toBe('mistral-medium-3.5')
+      const entries = JSON.parse(String(result.childEnv.VIBE_MODELS)) as Record<string, unknown>[]
+      expect(entries).toHaveLength(1)
+      expect(entries[0]).toMatchObject({
+        name: 'mistral-vibe-cli-latest',
+        alias: 'mistral-medium-3.5'
+      })
     }
   )
 
