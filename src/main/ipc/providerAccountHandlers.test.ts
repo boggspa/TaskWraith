@@ -149,7 +149,7 @@ describe('registerProviderAccountHandlers', () => {
     })
     expect(await handlerFor(PROVIDER_ACCOUNTS_ADD_CHANNEL)(MAIN_EVENT, 'not an object')).toEqual({
       ok: false,
-      error: expect.stringMatching(/Claude and Codex/)
+      error: expect.stringMatching(/does not support additional CLI accounts/)
     })
   })
 

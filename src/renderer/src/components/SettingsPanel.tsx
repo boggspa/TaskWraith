@@ -170,6 +170,7 @@ import { GrokTelemetryCard } from './GrokTelemetryCard'
 import { ProviderLogoTile } from './ProviderLogoTile'
 import { AntigravityOptInCard } from './AntigravityOptInCard'
 import { ProviderAccountsSection } from './ProviderAccountsSection'
+import { ProviderKeyAccountsSection } from './ProviderKeyAccountsSection'
 import { ApiUsageKeyField } from './ApiUsageKeyField'
 import { resolveClaudeRunLane, type ClaudeAuthMode } from '../../../shared/claudeAuthMode'
 import { ProviderInstallCommands } from './ProviderInstallCommands'
@@ -4573,6 +4574,7 @@ export function SettingsPanel({
                     {renderProviderUpgradeFootnote('codex')}
                     <div className="settings-provider-rail-section-label">Accounts</div>
                     <ProviderAccountsSection provider="codex" />
+                    <ProviderKeyAccountsSection provider="codex" />
                     <div className="settings-provider-rail-section-label">Usage reporting</div>
                     <ApiUsageKeyField provider="openai" />
                     {renderProviderPauseControls('codex')}
@@ -4691,7 +4693,7 @@ export function SettingsPanel({
                         PAYG. The select reads the persisted mode resolved against
                         key presence so it shows the lane that will actually run. */}
                     <label className="settings-label" htmlFor="claude-auth-mode-select">
-                      Run Claude seats with
+                      Default Claude connection
                     </label>
                     <select
                       id="claude-auth-mode-select"
@@ -4718,8 +4720,8 @@ export function SettingsPanel({
                         claudeAuthMode,
                         apiKeyConfigured: claudeAuthStatus?.apiKeyConfigured === true
                       }) === 'api-key'
-                        ? 'New Claude seats bill the Console organisation through the stored API key. Subscription meters above keep reporting, but runs do not draw on them.'
-                        : 'New Claude seats run on the active Claude Code account’s subscription. A stored API key stays saved but is not used for runs.'}
+                        ? 'Default rows use the primary API key. Each named model row uses the connection shown in the picker.'
+                        : 'Default rows use the active Claude Code login. Each named model row uses the connection shown in the picker.'}
                     </p>
                     <label className="settings-label">Anthropic API key</label>
                     <div
@@ -4760,8 +4762,9 @@ export function SettingsPanel({
                     <p className="settings-hint">
                       {claudeApiKeyStorageUnavailable
                         ? 'Secure storage is unavailable on this system, so API keys cannot be saved here.'
-                        : 'Stored encrypted on this Mac. Used for runs only while “Run Claude seats with” is set to the API key; it bills the Console organisation (pay-as-you-go), not the subscription.'}
+                        : 'Stored encrypted on this Mac. API key rows bill the Console organisation.'}
                     </p>
+                    <ProviderKeyAccountsSection provider="claude" />
 
                     <div className="settings-provider-rail-section-label">Usage reporting</div>
                     <ApiUsageKeyField provider="anthropic" />
@@ -5188,9 +5191,14 @@ export function SettingsPanel({
                       </PillButton>
                       {renderProviderUpgradeButton('mistral')}
                     </div>
+                    <ProviderAccountsSection provider="mistral" />
                     <MistralApiKeyControls
-                      onChanged={() => onRefreshProviderMcpStatus?.('mistral')}
+                      onChanged={() => {
+                        onRefreshProviderMcpStatus?.('mistral')
+                        window.dispatchEvent(new CustomEvent('taskwraith-provider-connections-changed', { detail: 'mistral' }))
+                      }}
                     />
+                    <ProviderKeyAccountsSection provider="mistral" />
                     {renderProviderUpgradeFootnote('mistral')}
                     {renderProviderPauseControls('mistral')}
                   </SettingsProviderAuthCard>
@@ -5273,6 +5281,8 @@ export function SettingsPanel({
                       </PillButton>
                       {renderProviderUpgradeButton('devin')}
                     </div>
+                    <ProviderAccountsSection provider="devin" />
+                    <ProviderKeyAccountsSection provider="devin" />
                     {renderProviderUpgradeFootnote('devin')}
                     <label className="settings-label">Custom API server URL</label>
                     <CommittedDraftField
@@ -5293,6 +5303,7 @@ export function SettingsPanel({
                   {providerRailSelection === 'api-usage' && <ApiUsageQuotaCard />}
 
                   {providerRailSelection === 'antigravity' && (
+                  <>
                   <AntigravityOptInCard
                     cliAvailable={antigravityCliAvailable}
                     geminiApiDisclosureAcceptedAt={antigravityGeminiApiDisclosureAcceptedAt}
@@ -5305,6 +5316,9 @@ export function SettingsPanel({
                     }
                     upgradeState={providerUpgradeState('antigravity')}
                   />
+                  <ProviderAccountsSection provider="antigravity" />
+                  {antigravityGeminiApiDisclosureAcceptedAt && <ProviderKeyAccountsSection provider="antigravity" />}
+                  </>
                   )}
                   </div>
                 </div>

@@ -97,6 +97,7 @@ export interface AntigravityAcpExtractArchiveDependencies {
 }
 
 export interface AntigravityAcpSpawnProcessDependencies {
+  readonly env?: NodeJS.ProcessEnv
   readonly spawn?: typeof spawn
 }
 
@@ -447,7 +448,8 @@ export function createAntigravityAcpSpawnProcess(
     const child = spawnImpl(trimmed, argv, {
       stdio: ['pipe', 'pipe', 'pipe'],
       shell: false,
-      windowsHide: true
+      windowsHide: true,
+      ...(deps.env ? { env: deps.env } : {})
     })
     return child as unknown as AcpChildProcess
   }

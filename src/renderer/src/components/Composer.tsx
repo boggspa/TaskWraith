@@ -1,3 +1,4 @@
+import { parseProviderModelRoute } from '../../../shared/providerModelRoute'
 import { collaborationPermissionPreset } from '../../../shared/collaborationPermissions'
 import React, {
   memo,
@@ -203,7 +204,6 @@ import { planEmoticonAutoReplace } from '../lib/emoticonAutoReplace'
 import { resolveApprovalTimeoutMs } from '../lib/approvalTimeoutCountdown'
 import { getProviderLabel } from '../lib/providerLabels'
 import {
-  CLAUDE_DEFAULT_MODELS,
   resolveClaudeDefaultReasoningEffort
 } from '../lib/providerModelDefaults'
 import {
@@ -699,7 +699,6 @@ function ComposerInner(props: ComposerProps): React.JSX.Element {
     PLAN_IMPORT_RISK_LABELS,
     acknowledgedElevationDefaults,
     addImageAttachmentsToChat,
-    agentModelsByProvider,
     appearance,
     applyEnsembleRosterPreset,
     setActiveEnsembleRosterPresetId,
@@ -713,7 +712,6 @@ function ComposerInner(props: ComposerProps): React.JSX.Element {
     clearExternalPathGrantPrompt,
     clearImagePermissions,
     clearPlanImportIfDraftChanged,
-    codexModels,
     codexReasoningEffort,
     codexReasoningOptions,
     codexServiceTier,
@@ -1253,7 +1251,8 @@ function ComposerInner(props: ComposerProps): React.JSX.Element {
       // concrete variant, and the row id follows the selected variant so the
       // picker's own id === selectedModelId check works unchanged.
       return withSavedCustomModelRows(targetProvider, [
-        ...groupAntigravityModelRows(models, selectedModelId),
+        ...buildGenericPickerModelOptions(targetProvider, models.filter((model) => parseProviderModelRoute(model.id)), false),
+        ...groupAntigravityModelRows(models.filter((model) => !parseProviderModelRoute(model.id)), selectedModelId),
         ...(includeCustom && !models.some((model) => model.id === 'custom')
           ? [{ id: 'custom', label: 'Custom…' }]
           : [])
@@ -1277,6 +1276,7 @@ function ComposerInner(props: ComposerProps): React.JSX.Element {
       return {
         id: model.id,
         label: model.label || model.id,
+        ...(model.connectionLabel ? { connectionLabel: model.connectionLabel } : {}),
         ...(model.disabled ? { disabled: true } : {}),
         ...(disabledReason ? { disabledReason } : {}),
         ...(model.supportedReasoningEfforts
@@ -4219,7 +4219,7 @@ function ComposerInner(props: ComposerProps): React.JSX.Element {
                           metadataPatch.antigravityUltraTaskSelected = false
                         }
                         if (effectiveProvider === 'codex') {
-                          const modelOption = codexModels.find((model) => model.id === nextModel)
+                          const modelOption = getProviderModelOptions('codex').find((model: CodexModelOption) => model.id === nextModel)
                           const nextReasoning =
                             buildCodexModelChangeParticipantPatch(nextModel, modelOption)
                               .reasoningEffort || ''
@@ -4239,9 +4239,9 @@ function ComposerInner(props: ComposerProps): React.JSX.Element {
                           // switching to a non-capable Claude model so
                           // the persisted flag doesn't outlive its
                           // applicability.
-                          const claudeModelOption = (
-                            agentModelsByProvider.claude || CLAUDE_DEFAULT_MODELS
-                          ).find((model) => model.id === nextModel)
+                          const claudeModelOption = getProviderModelOptions('claude').find(
+                            (model: CodexModelOption) => model.id === nextModel
+                          )
                           const nextReasoning =
                             resolveClaudeDefaultReasoningEffort(claudeModelOption)
                           if (shouldUpdateLiveComposerState) {

@@ -1,3 +1,8 @@
+import type { CodexProviderConnection } from './CodexProviderRoutes'
+import type {
+  CodexAppServerProcessLaunchPlan,
+  CodexAppServerProcessLaunchPlanInput
+} from './CodexAppServerProcessLaunchPlan'
 import type { createHash } from 'node:crypto'
 import type {
   CodexAppServerClient,
@@ -39,7 +44,8 @@ export type CodexAcquisitionClient = Pick<
   | 'hasStaleCredentialLeaseConsent'
   | 'dispose'
   | 'setWorkspaceLockOwnerId'
->
+> &
+  Partial<Pick<CodexAppServerClient, 'isRunning'>>
 
 export interface CodexProviderClientCohortResource<TClient> {
   readonly client: TClient
@@ -53,6 +59,7 @@ export interface CodexProviderClientRunLease<TClient> {
 }
 
 export interface CodexClientStartupConfiguration {
+  readonly connection?: CodexProviderConnection
   readonly runtimeProfile: RuntimeProfile | null | undefined
   readonly mcpConfig: CodexMcpTaskWraithConfig | null
   readonly credentialLeaseConsent: boolean
@@ -60,6 +67,7 @@ export interface CodexClientStartupConfiguration {
 }
 
 export interface CodexClientAcquisitionPayload {
+  providerModelRouteId?: string
   runtimeProfile?: RuntimeProfile | null
   taskWraithMcpProfileId?: TaskWraithMcpProfileId | null
   providerSetupAbortSignal?: AbortSignal
@@ -144,6 +152,11 @@ export interface CodexClientAcquisitionDependencies<
     ...args: ConstructorParameters<typeof CodexAppServerClient>
   ) => TClient
   readonly taskWraithCodexHome: () => string
+  readonly resolveConnection?: (routeId: string) => CodexProviderConnection
+  readonly buildConnectionLaunchPlan?: (
+    input: CodexAppServerProcessLaunchPlanInput,
+    connection: CodexProviderConnection
+  ) => Promise<CodexAppServerProcessLaunchPlan>
   readonly process: { readonly env: NodeJS.ProcessEnv }
   readonly acquireCodexCredentialLeaseIfConsented: (
     codexHome: string
@@ -192,7 +205,8 @@ function classifyCodexProviderConfigWaitReason(
   if (
     JSON.stringify(requested.runtimeProfile ?? null) !==
       JSON.stringify(current.runtimeProfile ?? null) ||
-    requested.credentialLeaseConsent !== current.credentialLeaseConsent
+    requested.credentialLeaseConsent !== current.credentialLeaseConsent ||
+    requested.connection?.connectionRevision !== current.connection?.connectionRevision
   ) {
     return 'runtime_or_credential_domain'
   }
@@ -207,6 +221,7 @@ export function createCodexClientAcquisition<TClient extends CodexAcquisitionCli
     | null
     | undefined
   let lastOpenedConfiguration: CodexClientStartupConfiguration | null = null
+  let clientConnectionRevision: string | undefined
 
   function fairnessQueue() {
     if (fairWaiters === undefined) {
@@ -280,7 +295,8 @@ export function createCodexClientAcquisition<TClient extends CodexAcquisitionCli
   }
   function resolveCodexClientStartupConfiguration(
     runtimeProfile?: RuntimeProfile | null,
-    taskWraithMcpProfileId?: CodexClientAcquisitionPayload['taskWraithMcpProfileId'] | null
+    taskWraithMcpProfileId?: CodexClientAcquisitionPayload['taskWraithMcpProfileId'] | null,
+    connection?: CodexProviderConnection
   ): CodexClientStartupConfiguration {
     const settings = deps.AppStore.getSettings()
     const bridgeCommandStatus = deps.taskwraithMcpBridgeCommandStatus()
@@ -314,18 +330,19 @@ export function createCodexClientAcquisition<TClient extends CodexAcquisitionCli
             userMcpServers
           }
         : null
-    const credentialLeaseConsent = Boolean(settings.codexReuseExistingLogin)
+    const credentialLeaseConsent = !connection && Boolean(settings.codexReuseExistingLogin)
     const compatibilityKey = deps
       .createHash('sha256')
       .update(
         JSON.stringify({
           runtimeProfile: runtimeProfile ?? null,
           mcpConfig,
-          credentialLeaseConsent
+          credentialLeaseConsent,
+          connectionRevision: connection?.connectionRevision
         })
       )
       .digest('hex')
-    return { runtimeProfile, mcpConfig, credentialLeaseConsent, compatibilityKey }
+    return { runtimeProfile, mcpConfig, credentialLeaseConsent, compatibilityKey, connection }
   }
 
   function getCodexClient(
@@ -342,22 +359,41 @@ export function createCodexClientAcquisition<TClient extends CodexAcquisitionCli
         `Codex app-server is reserved by ${deps.activeCodexClientLifecycleLease.label}; an unowned helper cannot restart or retarget it.`
       )
     }
-    if (!deps.codexClient) {
-      deps.codexClient = new deps.CodexAppServerClient(
-        deps.taskWraithCodexHome(),
-        () => [
-          ...(deps.process.env.CODEX_HOME ? [deps.process.env.CODEX_HOME] : []),
-          ...deps.AppStore.getRuntimeProfiles()
-            .filter((profile) => profile.provider === 'codex')
-            .map((profile) => profile.env.CODEX_HOME)
-            .filter((candidate): candidate is string => Boolean(candidate?.trim()))
-        ],
-        { acquireCredentialLease: deps.acquireCodexCredentialLeaseIfConsented }
-      )
-    }
     const configuration =
       resolvedConfiguration ??
       resolveCodexClientStartupConfiguration(runtimeProfile, taskWraithMcpProfileId)
+    const connection = configuration.connection
+    if (connection && !deps.buildConnectionLaunchPlan)
+      throw new Error('Codex connection launch authority is unavailable.')
+    if (deps.codexClient && clientConnectionRevision !== connection?.connectionRevision) {
+      if (!lifecycleLease || deps.codexClient.isRunning?.()) {
+        throw new Error(
+          'Changing Codex connections requires a stopped app-server and its lifecycle lease.'
+        )
+      }
+      deps.codexClient = null
+    }
+    if (!deps.codexClient) {
+      deps.codexClient = new deps.CodexAppServerClient(
+        connection?.home ?? deps.taskWraithCodexHome(),
+        () =>
+          connection
+            ? []
+            : [
+                ...(deps.process.env.CODEX_HOME ? [deps.process.env.CODEX_HOME] : []),
+                ...deps.AppStore.getRuntimeProfiles()
+                  .filter((profile) => profile.provider === 'codex')
+                  .map((profile) => profile.env.CODEX_HOME)
+                  .filter((candidate): candidate is string => Boolean(candidate?.trim()))
+              ],
+        connection
+          ? {
+              buildProcessLaunchPlan: (input) => deps.buildConnectionLaunchPlan!(input, connection)
+            }
+          : { acquireCredentialLease: deps.acquireCodexCredentialLeaseIfConsented }
+      )
+      clientConnectionRevision = connection?.connectionRevision
+    }
     if (configuration.runtimeProfile !== undefined) {
       deps.codexClient.setRuntimeProfile(configuration.runtimeProfile ?? null)
     }
@@ -402,9 +438,15 @@ export function createCodexClientAcquisition<TClient extends CodexAcquisitionCli
     runId: string,
     workspaceLockOwnerId: string | null
   ): Promise<CodexProviderClientRunLease<TClient>> {
+    const connection = payload.providerModelRouteId
+      ? deps.resolveConnection?.(payload.providerModelRouteId)
+      : undefined
+    if (payload.providerModelRouteId && !connection)
+      throw new Error('Codex model connection is unavailable.')
     const configuration = resolveCodexClientStartupConfiguration(
       payload.runtimeProfile ?? null,
-      payload.taskWraithMcpProfileId
+      payload.taskWraithMcpProfileId,
+      connection
     )
     // A future coarse-lock compatibility mode must remain isolated by its exact
     // owner. Today's operation-scoped policy always supplies null, allowing

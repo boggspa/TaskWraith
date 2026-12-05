@@ -103,6 +103,29 @@ function makeDeps(overrides: Partial<AgentRunNormalizerDeps> = {}): AgentRunNorm
 }
 
 describe('normalizeAgentRunPayload — wrapper-level invariants (faked deps)', () => {
+  it('carries an explicit route independently of the wire model and rejects cross-provider routes', () => {
+    const id = `provider-route:claude:cli:work:${'a'.repeat(24)}:claude-cli:opus`
+    const input = {
+      provider: 'claude',
+      scope: 'workspace',
+      workspace: '/repo',
+      prompt: 'Run',
+      model: id
+    }
+    expect(normalizeAgentRunPayload(input, makeDeps())).toMatchObject({
+      model: 'claude-cli:opus',
+      providerModelRouteId: id
+    })
+    expect(() => normalizeAgentRunPayload({ ...input, provider: 'codex' }, makeDeps())).toThrow(
+      'does not match'
+    )
+    expect(() =>
+      normalizeAgentRunPayload(
+        { ...input, model: 'claude-sonnet', providerModelRouteId: id },
+        makeDeps()
+      )
+    ).toThrow('does not match')
+  })
   it('preserves only a posture-authorized Project reference context', () => {
     const context = {
       schemaVersion: 1,

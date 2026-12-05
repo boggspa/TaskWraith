@@ -26,14 +26,25 @@ import { homedir } from 'node:os'
 import { isAbsolute, join, normalize, resolve } from 'node:path'
 import type { AppSettings, ProviderCliAccount, ProviderAccountProviderId } from '../store/types'
 
-export const PROVIDER_ACCOUNT_PROVIDER_IDS = ['claude', 'codex'] as const
+export const PROVIDER_ACCOUNT_PROVIDER_IDS = [
+  'claude',
+  'codex',
+  'mistral',
+  'antigravity',
+  'devin'
+] as const
 export const MAX_PROVIDER_ACCOUNTS_PER_PROVIDER = 8
 export const PROVIDER_ACCOUNT_LABEL_MAX_LENGTH = 40
 export const CODEX_ACCOUNT_HOMES_DIRECTORY = 'codex-home-accounts'
 
 const ACCOUNT_ID_PATTERN = /^[a-z0-9][a-z0-9-]{0,63}$/
 
-export type ProviderAccountEnvKey = 'CLAUDE_CONFIG_DIR' | 'CODEX_HOME'
+export type ProviderAccountEnvKey =
+  | 'CLAUDE_CONFIG_DIR'
+  | 'CODEX_HOME'
+  | 'VIBE_HOME'
+  | 'HOME'
+  | 'XDG_DATA_HOME'
 
 export interface ProviderAccountSummary extends ProviderCliAccount {
   /** True when this slot is the one new seats launch with. */
@@ -49,10 +60,19 @@ export class ProviderAccountError extends Error {
 }
 
 export function isProviderAccountProvider(value: unknown): value is ProviderAccountProviderId {
-  return value === 'claude' || value === 'codex'
+  return (
+    value === 'claude' ||
+    value === 'codex' ||
+    value === 'mistral' ||
+    value === 'antigravity' ||
+    value === 'devin'
+  )
 }
 
 export function providerAccountEnvKey(provider: ProviderAccountProviderId): ProviderAccountEnvKey {
+  if (provider === 'mistral') return 'VIBE_HOME'
+  if (provider === 'antigravity') return 'HOME'
+  if (provider === 'devin') return 'XDG_DATA_HOME'
   return provider === 'codex' ? 'CODEX_HOME' : 'CLAUDE_CONFIG_DIR'
 }
 
@@ -301,7 +321,7 @@ export function createProviderAccountRegistry(deps: ProviderAccountRegistryDeps)
 
     add: (input: AddProviderAccountInput): ProviderAccountSummary => {
       if (!isProviderAccountProvider(input.provider)) {
-        throw new ProviderAccountError('Secondary accounts are supported for Claude and Codex.')
+        throw new ProviderAccountError('This provider does not support additional CLI accounts.')
       }
       const provider = input.provider
       const accounts = listProviderAccounts(deps.getSettings())
@@ -322,7 +342,13 @@ export function createProviderAccountRegistry(deps: ProviderAccountRegistryDeps)
       const configDir =
         provider === 'codex'
           ? codexAccountHomePath(deps.getUserDataPath(), id)
-          : requireClaudeConfigDir(input.configDir, accounts)
+          : provider === 'mistral'
+            ? join(deps.getUserDataPath(), 'vibe-home-accounts', id)
+            : provider === 'antigravity'
+              ? join(deps.getUserDataPath(), 'antigravity-account-homes', id)
+              : provider === 'devin'
+                ? join(deps.getUserDataPath(), 'devin-data-accounts', id)
+                : requireClaudeConfigDir(input.configDir, accounts)
       const stamp = now().toISOString()
       const account: ProviderCliAccount = {
         id,
@@ -391,7 +417,7 @@ export function createProviderAccountRegistry(deps: ProviderAccountRegistryDeps)
       accountId: unknown
     ): { provider: ProviderAccountProviderId; accountId: string | null } => {
       if (!isProviderAccountProvider(provider)) {
-        throw new ProviderAccountError('Secondary accounts are supported for Claude and Codex.')
+        throw new ProviderAccountError('This provider does not support additional CLI accounts.')
       }
       const accounts = listProviderAccounts(deps.getSettings())
       let nextId: string | null = null

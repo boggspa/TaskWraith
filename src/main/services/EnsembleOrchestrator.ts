@@ -1,3 +1,4 @@
+import { parseProviderModelRoute, providerModelWireId } from '../../shared/providerModelRoute'
 import { isTeamRoundId, teamPeerRoster } from '../team/TeamRound'
 import { conflictingTeamTask, summarizeTeamWork } from '../team/TeamTasks'
 import { collaborationPermissionPreset } from '../../shared/collaborationPermissions'
@@ -19303,7 +19304,8 @@ export class EnsembleOrchestrator {
       provider: participant.provider,
       startedAt,
       promptMessageId,
-      requestedModel: participant.model || 'cli-default',
+      requestedModel: providerModelWireId(participant.model || 'cli-default'),
+      ...(parseProviderModelRoute(participant.model) ? { providerModelRouteId: participant.model } : {}),
       approvalMode: participant.permissionPresetId || 'default',
       status: 'queued',
       ensembleRoundId: runtime.roundId,

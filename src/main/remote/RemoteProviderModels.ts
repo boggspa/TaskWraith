@@ -11,6 +11,7 @@ type ProviderModelLoader<Provider extends string> = (
 interface ProviderModelSourceRow {
   id: string
   label?: unknown
+  connectionLabel?: unknown
   isDefault?: unknown
   disabled?: unknown
   disabledReason?: unknown
@@ -59,6 +60,7 @@ function normalizeProviderModel(row: ProviderModelSourceRow): ProviderModelOptio
   return {
     id: row.id,
     label: typeof row.label === 'string' ? row.label : row.id,
+    ...(typeof row.connectionLabel === 'string' ? { connectionLabel: row.connectionLabel } : {}),
     isDefault: Boolean(row.isDefault),
     ...(row.disabled === true ? { disabled: true } : {}),
     ...(typeof row.disabledReason === 'string' ? { disabledReason: row.disabledReason } : {}),

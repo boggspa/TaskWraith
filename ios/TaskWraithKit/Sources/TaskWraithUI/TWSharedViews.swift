@@ -1336,7 +1336,19 @@ struct ProviderModelPicker: View {
     }
     private var displayModelId: String? { modelId ?? resolvedDefaultModel?.id }
     private var displayModelLabel: String? {
-        if let modelId { return shortModelLabel(modelId) }
+        if let modelId {
+            if let route = currentCatalog?.models.first(where: { $0.id == modelId }),
+                let connection = route.connectionLabel {
+                return "\(route.label ?? route.id) · \(connection)"
+            }
+            if modelId.hasPrefix("provider-route:") {
+                let parts = modelId.split(separator: ":", maxSplits: 5)
+                if let wireId = parts.last, parts.count == 6 {
+                    return "\(shortModelLabel(String(wireId))) · Connection unavailable"
+                }
+            }
+            return shortModelLabel(modelId)
+        }
         return resolvedDefaultModel.map { $0.label ?? $0.id }
     }
 
@@ -1983,6 +1995,7 @@ struct ProviderModelPickerPanel<TopContent: View>: View {
                     catalog.provider, modelId: option.id, modelLabel: option.label)
                 pickerRow(
                     title: option.label ?? option.id,
+                    subtitle: option.connectionLabel,
                     selected: isCurrentProvider
                         && (modelId == option.id || (modelId == nil && option.isDefault == true)),
                     accent: optionAccent,
@@ -2195,7 +2208,8 @@ struct ProviderModelPickerPanel<TopContent: View>: View {
     }
 
     private func pickerRow(
-        title: String, selected: Bool, accent: Color, disabled: Bool = false, fast: Bool = false,
+        title: String, subtitle: String? = nil, selected: Bool, accent: Color,
+        disabled: Bool = false, fast: Bool = false,
         action: @escaping () -> Void
     ) -> some View {
         Button {
@@ -2203,10 +2217,18 @@ struct ProviderModelPickerPanel<TopContent: View>: View {
             action()
         } label: {
             HStack(spacing: 6) {
-                Text(title)
-                    .font(.caption)
-                    .foregroundStyle(disabled ? TWTheme.textSecondary : TWTheme.textPrimary)
-                    .lineLimit(1)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title)
+                        .font(.caption)
+                        .foregroundStyle(disabled ? TWTheme.textSecondary : TWTheme.textPrimary)
+                        .lineLimit(1)
+                    if let subtitle {
+                        Text(subtitle)
+                            .font(.caption2)
+                            .foregroundStyle(TWTheme.textSecondary)
+                            .lineLimit(1)
+                    }
+                }
                 Spacer()
                 if fast {
                     Image(systemName: "bolt.fill")

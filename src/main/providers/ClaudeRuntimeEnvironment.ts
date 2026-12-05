@@ -6,6 +6,7 @@ import {
 import type { AuditToolContext } from '../mcp/AuditToolExecutors'
 import type { AgentRunPayload, AgentRunRoute } from '../run/AgentRunTypes'
 import type { AuditRunIdentity, ChatScope, RuntimeProfile } from '../store/types'
+import type { ProviderModelRoute } from '../../shared/providerModelRoute'
 import {
   resolveClaudeContextPreference,
   type ClaudeContextPreference,
@@ -27,6 +28,7 @@ export interface ClaudeRuntimeRouteEnvironmentInput {
    * profile's inherited value the same way the other route keys do.
    */
   readonly accountConfigDir?: string | null
+  readonly credentialSource?: ProviderModelRoute['source']
 }
 
 export interface ClaudeEnvironmentAuthorityInput extends ClaudeRuntimeRouteEnvironmentInput {
@@ -199,6 +201,32 @@ export function buildClaudeRuntimeRouteEnvironment(
   }
 }
 
+export function applyClaudeCredentialSource(
+  env: Record<string, string>,
+  source: ProviderModelRoute['source'],
+  apiKey: string | null | undefined
+): Record<string, string> {
+  const selected = { ...env }
+  for (const variable of [
+    'ANTHROPIC_API_KEY',
+    'ANTHROPIC_AUTH_TOKEN',
+    'ANTHROPIC_BASE_URL',
+    'ANTHROPIC_CUSTOM_HEADERS',
+    'CLAUDE_CODE_OAUTH_TOKEN',
+    'CLAUDE_CODE_USE_BEDROCK',
+    'CLAUDE_CODE_USE_VERTEX',
+    'CLAUDE_CODE_USE_FOUNDRY'
+  ]) {
+    delete selected[variable]
+  }
+  if (source === 'api-key') {
+    if (!apiKey)
+      throw new ClaudeEnvironmentAuthorityError('The selected Claude API key is missing.')
+    selected.ANTHROPIC_API_KEY = apiKey
+  }
+  return selected
+}
+
 export function resolveClaudeRuntimeProfile(input: {
   readonly scope: ChatScope
   readonly runtimeProfileId?: string | null
@@ -237,18 +265,21 @@ export function prepareClaudeEnvironmentAuthority(
     )
   }
   try {
+    const resolved = createResolvedProviderEnv(
+      {
+        FORCE_COLOR: '0',
+        NO_COLOR: '1',
+        TASKWRAITH_RUNTIME_PROFILE_ID: input.runtimeProfile.id,
+        ...buildClaudeRuntimeRouteEnvironment(input)
+      },
+      input.binaryPath,
+      deps,
+      input.runtimeProfile
+    )
     const context = resolveClaudeContextPreference(
-      createResolvedProviderEnv(
-        {
-          FORCE_COLOR: '0',
-          NO_COLOR: '1',
-          TASKWRAITH_RUNTIME_PROFILE_ID: input.runtimeProfile.id,
-          ...buildClaudeRuntimeRouteEnvironment(input)
-        },
-        input.binaryPath,
-        deps,
-        input.runtimeProfile
-      ),
+      input.credentialSource
+        ? applyClaudeCredentialSource(resolved, input.credentialSource, input.apiKey)
+        : resolved,
       contextDependencies
     )
     const env = Object.freeze(context.env)

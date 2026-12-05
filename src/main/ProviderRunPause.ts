@@ -131,6 +131,7 @@ export function applyReroutePlanToPayload<T extends { provider: ProviderId }>(
     ...(providerChanged
       ? {
           providerSessionId: null,
+          providerModelRouteId: undefined,
           effectivePermissions: undefined,
           effectivePermissionsSignature: undefined
         }

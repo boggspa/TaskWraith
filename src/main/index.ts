@@ -1817,7 +1817,8 @@ import {
   buildMistralAcpCliArgs,
   mistralVibeModelAlias,
   mistralWriteCapable,
-  normalizeMistralThinkingLevel
+  normalizeMistralThinkingLevel,
+  scrubMistralCredentialEnv
 } from './mistral/MistralCliArgs'
 import {
   mistralVibeHome,
@@ -1827,6 +1828,8 @@ import {
 import { modelRequiresApiKey } from '../shared/apiKeyModelIndicator'
 import { createMistralRuntimeModelCatalog, mergeMistralRuntimeModels } from '../host-shared/mistral/MistralRuntimeModelCatalog'
 import { resolveMistralCredentialLaunch } from './mistral/MistralCredentialLane'
+import { createMistralProviderRoutes } from './mistral/MistralProviderRoutes'
+import { probeMistralVibeAuthStatus } from './mistral/MistralAuthStatusProbe'
 import { createMistralTurnAbortController, runMistralAcpTurn } from './mistral/MistralAcpClient'
 import {
   isMistralMcpUnavailableWarning,
@@ -1884,6 +1887,7 @@ import {
   devinMcpAdvertiseEnabled
 } from './devin/devinGate'
 import { probeDevinCredentialState } from './devin/DevinAuthProbe'
+import { createDevinProviderRoutes } from './devin/DevinProviderRoutes'
 import { resolveDevinVariantId } from '../shared/devinModelCatalog'
 import { clampDevinModelForPlan } from '../shared/devinPlanAccess'
 import { createDevinPlanStateResolver } from './devin/DevinPlanState'
@@ -2112,7 +2116,9 @@ import {
   createAntigravityAcpSpawnProcess
 } from './antigravity/AntigravityAcpInstallTransport'
 import { isAntigravityGeminiApiKeyConfigured } from './antigravity/AntigravityGeminiApiKeyConfiguredSignal'
-import { resolveAgyCliBinary } from './antigravity/AntigravityCli'
+import { createAgyCliEnv, probeAgyModels, resolveAgyCliBinary } from './antigravity/AntigravityCli'
+import { antigravityAccountEnvironment, createAntigravityProviderRoutes, prepareAntigravityAccountHome } from './antigravity/AntigravityProviderRoutes'
+import { captureAgyModelDiscoveryOutput } from './antigravity/AntigravityModelDiscovery'
 import { runAntigravityAgySeatSummary } from './antigravity/AntigravityAgySeatCompactionLifecycle'
 import { readCachedAgyModelRecord } from './antigravity/AntigravityAgyModelCache'
 import { emitAntigravityColdStartInit } from './antigravity/AntigravityColdStartLiveness'
@@ -2313,6 +2319,14 @@ import {
   type ExternalPublishReceiptWriter
 } from './ExternalPublishReceiptLedger'
 import { registerClaudeAuthHandlers } from './ipc/claudeAuthHandlers'
+import { registerProviderKeyAccountHandlers } from './ipc/providerKeyAccountHandlers'
+import {
+  createProviderModelRouteCatalog,
+  type ProviderModelRouteRow
+} from './ipc/providerModelRouteCatalog'
+import { createProviderKeyAccounts } from './providers/ProviderKeyAccounts'
+import { createClaudeProviderRoutes } from './providers/ClaudeProviderRoutes'
+import { parseProviderModelRoute, providerModelWireId, sameProviderConnection } from '../shared/providerModelRoute'
 import { registerKimiAuthHandlers } from './ipc/kimiAuthHandlers'
 import { registerOllamaAuthHandlers } from './ipc/ollamaAuthHandlers'
 import { registerKimiWebSessionHandlers } from './ipc/kimiWebSessionHandlers'
@@ -2752,6 +2766,8 @@ import {
 import { setAntigravityGeminiApiKeyConfiguredProbe } from './antigravity/AntigravityGeminiApiKeyConfiguredSignal'
 import { AntigravityGeminiApiDiscoveryOutcomeStore } from './antigravity/AntigravityGeminiApiDiscoveryOutcome'
 import { createCodexClientAcquisition } from './codex/CodexClientAcquisition'
+import { buildCodexAppServerProcessLaunchPlan } from './codex/CodexAppServerProcessLaunchPlan'
+import { createCodexProviderRoutes, CodexConnectionUnavailableError, isCodexCliLogin } from './codex/CodexProviderRoutes'
 
 const { acquireCodexClientLifecycleLease, getCodexClient, acquireCodexProviderClientRunLease } =
   createCodexClientAcquisition({
@@ -2830,6 +2846,12 @@ const { acquireCodexClientLifecycleLease, getCodexClient, acquireCodexProviderCl
     },
     get taskWraithCodexHome() {
       return taskWraithCodexHome
+    },
+    buildConnectionLaunchPlan: (input, connection) => buildCodexAppServerProcessLaunchPlan({ ...input, connection }),
+    resolveConnection: (id) => {
+      const route = parseProviderModelRoute(id)
+      if (!route) throw new CodexConnectionUnavailableError('Choose a Codex connection in the model picker.')
+      return getCodexProviderRoutes().resolve(route)
     },
     get process() {
       return process
@@ -9187,10 +9209,36 @@ async function ensureProviderRunPreflight(
   }
 
   const adapter = providerAdapters.require(payload.provider)
-  const contract = await adapter.getCapabilityContract({
-    workspacePath: payload.workspace,
-    approvalMode: payload.approvalMode
-  })
+  let contract: ProviderCapabilityContract
+  try {
+    if (payload.providerModelRouteId) {
+      const modelRoute = parseProviderModelRoute(payload.providerModelRouteId)
+      if (!modelRoute) throw new Error('Choose a model connection in the picker.')
+      if (modelRoute.provider === 'claude') getClaudeProviderRoutes().resolve(modelRoute)
+      else if (modelRoute.provider === 'antigravity') getAntigravityProviderRoutes().resolve(modelRoute)
+      else if (modelRoute.provider === 'devin') getDevinProviderRoutes().resolve(modelRoute)
+      else if (modelRoute.provider === 'mistral') getMistralProviderRoutes().resolve(modelRoute)
+      else getCodexProviderRoutes().resolve(modelRoute)
+      const binary = modelRoute.provider === 'antigravity'
+        ? modelRoute.source === 'cli' ? await resolveAgyCliBinary() : null
+        : await resolveCliProviderBinary(payload.provider, payload.runtimeProfile)
+      if (binary && !binary.binaryPath) throw new Error(binary.error || 'The selected provider CLI is unavailable.')
+      contract = buildProviderCapabilityContract({
+        provider: payload.provider,
+        workspacePath: payload.workspace,
+        approvalMode: payload.approvalMode,
+        settings: AppStore.getSettings(),
+        status: { available: true, binaryPath: binary?.binaryPath }
+      })
+    } else {
+      contract = await adapter.getCapabilityContract({
+        workspacePath: payload.workspace,
+        approvalMode: payload.approvalMode
+      })
+    }
+  } catch (error) {
+    return failPreflight(error instanceof Error ? error.message : String(error))
+  }
   const preflight = providerPreflightService.evaluate(
     {
       provider: payload.provider,
@@ -9281,6 +9329,13 @@ async function previewModelAccessProvenForPayload(payload: AgentRunPayload): Pro
   if (previewModelAccessFlagEnabledForProvider(payload.provider, process.env)) return true
   if (payload.provider !== 'codex') return false
   try {
+    const route = parseProviderModelRoute(payload.providerModelRouteId)
+    if (route) {
+      const { binaryPath } = await resolveCliProviderBinary('codex', payload.runtimeProfile)
+      if (!binaryPath) return false
+      return (await getCodexProviderRoutes().discover(binaryPath, app.getVersion(), createCliEnv({}, binaryPath)))
+        .some((row) => row.id === payload.providerModelRouteId && !row.hidden)
+    }
     return await withUnownedCodexClientLifecycle(
       `preview-model-probe:${model}`,
       async (client) => {
@@ -17935,6 +17990,7 @@ function seedScheduledSoloTranscript(
     startedAt: timestamp,
     promptMessageId,
     requestedModel: payload.model,
+    ...(payload.providerModelRouteId ? { providerModelRouteId: payload.providerModelRouteId } : {}),
     approvalMode: payload.approvalMode,
     workflowMode: payload.workflowMode,
     ...(payload.runtimeProfileId ? { runtimeProfileId: payload.runtimeProfileId } : {}),
@@ -23169,6 +23225,68 @@ async function tryRunClaudeSdk(
   }
 }
 
+function getProviderKeyAccounts() {
+  return createProviderKeyAccounts({
+    path: join(app.getPath('userData'), 'provider-key-accounts.json'),
+    encrypt: encryptApiKey,
+    decrypt: decryptApiKey
+  })
+}
+
+function getCodexProviderRoutes() {
+  return createCodexProviderRoutes({
+    getSettings: () => AppStore.getSettings(),
+    getPrimaryHome: taskWraithCodexHome,
+    getUserDataPath: () => app.getPath('userData'),
+    keyAccounts: getProviderKeyAccounts()
+  })
+}
+
+let mistralProviderRoutes: ReturnType<typeof createMistralProviderRoutes> | undefined
+
+function getMistralProviderRoutes() {
+  return mistralProviderRoutes ??= createMistralProviderRoutes({
+    getSettings: () => AppStore.getSettings(),
+    getUserDataPath: () => app.getPath('userData'),
+    getDefaultKey: () => {
+      const store = mistralApiKeyStore()
+      const saved = store?.loadApiKey()
+      return saved?.status === 'ok' ? { key: saved.value, revision: store?.getStatus().updatedAt ?? 'initial' } : null
+    },
+    keyAccounts: getProviderKeyAccounts()
+  })
+}
+
+function getDevinProviderRoutes() {
+  return createDevinProviderRoutes({
+    getSettings: () => AppStore.getSettings(),
+    getUserDataPath: () => app.getPath('userData'),
+    keyAccounts: getProviderKeyAccounts()
+  })
+}
+
+function getAntigravityProviderRoutes() {
+  return createAntigravityProviderRoutes({
+    getSettings: () => AppStore.getSettings(),
+    getUserDataPath: () => app.getPath('userData'),
+    getDefaultKey: () => {
+      const store = antigravityGeminiApiSecretStoreRef
+      const saved = store?.loadApiKey()
+      return saved?.status === 'ok' ? { key: saved.value, revision: store?.getStatus().updatedAt ?? 'initial' } : null
+    },
+    keyAccounts: getProviderKeyAccounts()
+  })
+}
+
+function getClaudeProviderRoutes() {
+  return createClaudeProviderRoutes({
+    getSettings: () => AppStore.getSettings(),
+    getUserDataPath: () => app.getPath('userData'),
+    getDefaultKey: getStoredClaudeApiKey,
+    keyAccounts: getProviderKeyAccounts()
+  })
+}
+
 async function prepareClaudeRunEnvironmentAuthority(
   payload: AgentRunPayload,
   route: AgentRunRoute,
@@ -23196,7 +23314,9 @@ async function prepareClaudeRunEnvironmentAuthority(
         resolvedBinary.error || 'Claude Code CLI was not found for the resolved runtime profile.'
       )
     }
-    return prepareClaudeEnvironmentAuthority(
+    const modelRoute = parseProviderModelRoute(payload.providerModelRouteId)
+    const connection = modelRoute ? getClaudeProviderRoutes().resolve(modelRoute) : undefined
+    const authority = prepareClaudeEnvironmentAuthority(
       {
         runtimeProfile: prepared.runtimeProfile,
         binaryPath: resolvedBinary.binaryPath,
@@ -23204,21 +23324,36 @@ async function prepareClaudeRunEnvironmentAuthority(
         workspace: payload.workspace,
         runId: route.appRunId,
         chatId: route.appChatId,
-        // Null on the subscription lane even with a key stored: the user's
-        // explicit Settings → Providers → Claude choice decides the billing
-        // lane, never the mere presence of a key.
-        apiKey: getClaudeRunApiKey(),
+        apiKey: connection ? connection.apiKey : getClaudeRunApiKey(),
         auditRun: prepared.auditRun,
-        accountConfigDir:
-          resolveActiveProviderAccount(AppStore.getSettings(), 'claude')?.configDir ?? null
+        accountConfigDir: connection?.accountConfigDir ??
+          resolveActiveProviderAccount(AppStore.getSettings(), 'claude')?.configDir ?? null,
+        credentialSource: connection?.source
       },
       cliProviderRuntimeDeps
     )
+    if (connection?.source === 'cli' &&
+      await readClaudeAuthState(resolvedBinary, cliProviderRuntimeDeps, {}, authority.env) === 'missing') {
+      throw new ClaudeEnvironmentAuthorityError(`Sign in to ${connection.label} or choose another model connection.`)
+    }
+    return authority
   } catch (error) {
     if (error instanceof ClaudeEnvironmentAuthorityError) throw error
     throw new ClaudeEnvironmentAuthorityError(
       'The Claude launch environment could not be resolved safely.'
     )
+  }
+}
+
+function reconcileProviderModelConnectionSession(payload: AgentRunPayload): void {
+  if (!payload.providerSessionId) return
+  const chat = payload.appChatId ? AppStore.getChat(payload.appChatId) : null
+  const previous = [...(chat?.runs || [])].reverse().find(
+    (run) => run.providerThreadId === payload.providerSessionId && run.status === 'completed'
+  )
+  if (!sameProviderConnection(payload.providerModelRouteId, previous?.providerModelRouteId)) {
+    payload.providerSessionId = null
+    payload.prompt = payload.resumeFallbackPrompt || payload.prompt
   }
 }
 
@@ -23251,6 +23386,7 @@ async function runClaudeProvider(event: Electron.IpcMainInvokeEvent, payload: Ag
     sendAgentCompatExit(event.sender, 'claude', 1, route)
     return
   }
+  reconcileProviderModelConnectionSession(payload)
   const startingSession = registerRunSession(
     'claude',
     event.sender,
@@ -25877,8 +26013,15 @@ async function runMistralAcpProvider(event: Electron.IpcMainInvokeEvent, payload
   // model predicate BEFORE registering the run, so credential presence can
   // never silently move a plan model onto BYOK and a keyless API model fails
   // as setup rather than halfway through an ACP turn.
+  const modelRoute = parseProviderModelRoute(payload.providerModelRouteId)
+  const selectedConnection = modelRoute ? getMistralProviderRoutes().resolve(modelRoute) : undefined
+  reconcileProviderModelConnectionSession(payload)
   const storedMistralKey = mistralApiKeyStore()?.loadApiKey()
-  const mistralHasStoredKey = storedMistralKey?.status === 'ok' && Boolean(storedMistralKey.value)
+  const mistralRunKey = selectedConnection ? selectedConnection.apiKey :
+    storedMistralKey?.status === 'ok' ? storedMistralKey.value : null
+  if (selectedConnection?.source === 'api-key') {
+    await fs.mkdir(selectedConnection.home, { recursive: true, mode: 0o700 })
+  }
   const mistralBaseEnv = createCliEnv(
     {
       FORCE_COLOR: '0',
@@ -25887,15 +26030,17 @@ async function runMistralAcpProvider(event: Electron.IpcMainInvokeEvent, payload
       TASKWRAITH_RUN_ID: route.appRunId || '',
       TASKWRAITH_CHAT_ID: route.appChatId || '',
       TASKWRAITH_WORKSPACE_PATH: payload.scope === 'global' ? '' : payload.workspace || '',
-      ...(mistralHasStoredKey ? { [MISTRAL_API_KEY_ENV]: storedMistralKey.value } : {})
+      ...(mistralRunKey ? { [MISTRAL_API_KEY_ENV]: mistralRunKey } : {}),
+      ...(selectedConnection ? { VIBE_HOME: selectedConnection.home } : {})
     },
     binaryPath
   )
   const mistralCredentialLaunch = resolveMistralCredentialLaunch({
     model,
     resolvedEnv: mistralBaseEnv,
-    storedApiKeyPresent: mistralHasStoredKey,
-    ambientApiKeyAllowed: mistralAmbientApiKeyEnabled(),
+    storedApiKeyPresent: Boolean(mistralRunKey),
+    ambientApiKeyAllowed: !selectedConnection && mistralAmbientApiKeyEnabled(),
+    ...(selectedConnection ? { lane: selectedConnection.source === 'api-key' ? 'byok-api-key' : 'vibe-subscription' } : {}),
     thinkingLevel: normalizeMistralThinkingLevel(payload.reasoningEffort)
   })
   if (mistralCredentialLaunch.missingApiKey) {
@@ -25910,6 +26055,15 @@ async function runMistralAcpProvider(event: Electron.IpcMainInvokeEvent, payload
     return
   }
   const mistralChildEnv = mistralCredentialLaunch.childEnv
+  if (selectedConnection?.source === 'cli') {
+    const auth = await probeMistralVibeAuthStatus({ binaryPath, env: mistralChildEnv })
+    if (auth.authState !== 'authenticated') {
+      settleVisibleProviderSetupFailure({ sender: event.sender, provider: 'mistral', route,
+        message: `Sign in to ${selectedConnection.label} or choose another model connection.`,
+        setupRequired: true, fallback: false })
+      return
+    }
+  }
 
   const state: CliProviderStreamState = {
     provider: 'mistral',
@@ -26968,7 +27122,11 @@ async function runDevinAcpProvider(event: Electron.IpcMainInvokeEvent, payload: 
     return
   }
   const binaryPath = resolved.binaryPath
-  const model = normalizeCliProviderModel('devin', payload.model)
+  const selectedRoute = parseProviderModelRoute(payload.providerModelRouteId)
+  const routeAdapter = selectedRoute ? getDevinProviderRoutes() : undefined
+  const selectedConnection = selectedRoute && routeAdapter ? routeAdapter.resolve(selectedRoute) : undefined
+  const model = selectedRoute?.modelId ?? normalizeCliProviderModel('devin', payload.model)
+  reconcileProviderModelConnectionSession(payload)
   // buildDevinInitializeParams throws on a blank clientInfo.version rather than
   // emit one (cheap insurance against a Mistral-style clientInfo trap). This
   // pre-check turns that throw into an honest setup failure before a run is
@@ -27012,7 +27170,9 @@ async function runDevinAcpProvider(event: Electron.IpcMainInvokeEvent, payload: 
     },
     binaryPath
   )
-  const devinCredentialLaunch = resolveDevinCredentialLaunch({
+  const devinCredentialLaunch = selectedConnection && routeAdapter
+    ? routeAdapter.launch(selectedConnection, devinBaseEnv)
+    : resolveDevinCredentialLaunch({
     resolvedEnv: devinBaseEnv,
     storedApiKeyPresent: false,
     ambientApiKeyAllowed: devinAmbientApiKeyEnabled(),
@@ -27251,11 +27411,8 @@ async function runDevinAcpProvider(event: Electron.IpcMainInvokeEvent, payload: 
   // Defence in depth behind the picker gate: a paid model persisted before the
   // plan lapsed (or restored from another seat) clamps to SWE-1.6 Slow rather
   // than dispatching to a plan that will refuse it. Ungated plans pass through.
-  const devinPlanModel = clampDevinModelForPlan(model, {
-    freePlan: await devinPlanState.resolve()
-  })
-  const devinAcpArgs = buildDevinAcpCliArgs(
-    resolveDevinVariantId(devinPlanModel, payload.reasoningEffort)
+  const devinAcpArgs = buildDevinAcpCliArgs(selectedRoute ? selectedRoute.modelId :
+    resolveDevinVariantId(clampDevinModelForPlan(model, { freePlan: await devinPlanState.resolve() }), payload.reasoningEffort)
   )
 
   const devinSpawnAcpProcess = (): AcpChildProcess => {
@@ -34997,7 +35154,16 @@ async function runCodexAppServerWithClient(
   const persistedChat = payload.appChatId ? AppStore.getChat(payload.appChatId) : null
   const taskWraithOwnsThisRun =
     Boolean(payload.ensembleRun) || persistedChat?.chatKind === 'ensemble'
-  const preparedLink = prepareCodexPrivateHomeLink(payload)
+  const explicitConnection = parseProviderModelRoute(payload.providerModelRouteId)
+  const previous = [...(persistedChat?.runs || [])].reverse().find(
+    (run) => run.providerThreadId === payload.providerSessionId && run.status === 'completed'
+  )
+  const sameConnection = sameProviderConnection(payload.providerModelRouteId, previous?.providerModelRouteId)
+  const preparedLink = prepareCodexPrivateHomeLink(sameConnection ? payload : {
+    ...payload,
+    providerSessionId: undefined,
+    prompt: payload.resumeFallbackPrompt || payload.prompt
+  })
   payload.prompt = preparedLink.prompt
   payload.providerSessionId = preparedLink.providerSessionId
   let resumableThreadId = preparedLink.resumableThreadId
@@ -35087,6 +35253,10 @@ async function runCodexAppServerWithClient(
       },
       ...(bindSpawnedProcess ? { bindSpawnedProcess } : {})
     })
+    if (explicitConnection?.source === 'cli' &&
+      !isCodexCliLogin(await client.request('account/read', {}))) {
+      throw new CodexConnectionUnavailableError('Sign in to the selected Codex CLI account or choose another model connection.')
+    }
   } catch (error) {
     admissionReservation?.releaseBeforeAdmission()
     if (error instanceof CodexAppServerStartupAbortedError) {
@@ -35888,7 +36058,7 @@ async function runCodexProvider(
       runManager.finish(route.appRunId, 'failed')
       return
     }
-    if (error instanceof CodexHomeContinuityError) {
+    if (error instanceof CodexHomeContinuityError || payload.providerModelRouteId) {
       const route = routeWithRunId('codex', payload)
       sendAgentCompatError(event.sender, 'codex', message, route)
       sendAgentCompatExit(event.sender, 'codex', -1, route)
@@ -37339,7 +37509,7 @@ const ANTIGRAVITY_GEMINI_API_WIRE_MODEL = /^gemini-api:(gemini-[a-z0-9][a-z0-9._
  * pattern Kimi/Codex/Cursor use — which is why the dispatch registers the
  * session with the payload's full posture before this runtime starts.
  */
-function antigravityGeminiApiAgentDeps(wireModelId: string) {
+function antigravityGeminiApiAgentDeps(wireModelId: string, selectedKey?: string) {
   const base = geminiApiProviderDeps()
   return {
     ...base,
@@ -37347,6 +37517,7 @@ function antigravityGeminiApiAgentDeps(wireModelId: string) {
     runtimeLabel: 'gemini-api',
     usageModelId: wireModelId,
     resolveAuthOverride: (): { ok: true; apiKey: string } | { ok: false; error: string } => {
+      if (selectedKey) return { ok: true, apiKey: selectedKey }
       const store = antigravityGeminiApiSecretStoreRef
       if (!store) {
         return { ok: false, error: mapAntigravityGeminiApiTurnStatusToMessage('keyUnavailable') }
@@ -37438,6 +37609,12 @@ async function runAntigravityProvider(
   event: Electron.IpcMainInvokeEvent,
   payload: AgentRunPayload
 ) {
+  const selection = parseProviderModelRoute(payload.providerModelRouteId)
+  const connection = selection ? getAntigravityProviderRoutes().resolve(selection) : undefined
+  const accountEnv = connection?.home
+    ? { ...process.env, ...antigravityAccountEnvironment(connection.home) }
+    : undefined
+  reconcileProviderModelConnectionSession(payload)
   await dispatchAntigravityCombinedMode(event, payload, {
     // The SDK lane has no child process, so it must register its RunManager
     // session itself — attach, compat-event authority, finish, and cancel all
@@ -37514,7 +37691,7 @@ async function runAntigravityProvider(
         turnEvent,
         { ...turnPayload, model: bareModel },
         route,
-        antigravityGeminiApiAgentDeps(wireModel)
+        antigravityGeminiApiAgentDeps(wireModel, connection?.apiKey)
       )
       if (!handled) {
         // With the auth override in place the runtime only declines when the
@@ -37532,13 +37709,14 @@ async function runAntigravityProvider(
         runManager.confirmTerminalStatus(runId, status)
       }
     },
-    runAgyProvider: runAntigravityAgyProvider,
+    runAgyProvider: (runEvent, runPayload) => runAntigravityAgyProvider(runEvent, runPayload, accountEnv),
     // S5: the official-ACP third arm. The switch dep is read fresh per run and
     // makes the S4 gate live; the provider checks the two-part opt-in on entry
     // and again, live, after its last await and immediately before the spawn,
     // failing closed, so wiring it unconditionally is safe.
     isAcpTransportEnabled: () => AppStore.getSettings().antigravityUseAcp === true,
-    runOfficialAcpProvider: runAntigravityOfficialAcpProvider
+    runOfficialAcpProvider: (runEvent, runPayload, runRoute) =>
+      runAntigravityOfficialAcpProvider(runEvent, runPayload, runRoute, accountEnv)
   })
 }
 
@@ -37587,7 +37765,8 @@ function antigravityAcpBrokerToolRequested(request: {
 async function runAntigravityOfficialAcpProvider(
   event: Electron.IpcMainInvokeEvent,
   payload: AgentRunPayload,
-  route: AgentRunRoute
+  route: AgentRunRoute,
+  accountEnv?: NodeJS.ProcessEnv
 ): Promise<void> {
   const failVisible = (message: string): void => {
     settleVisibleProviderSetupFailure({
@@ -37707,7 +37886,9 @@ async function runAntigravityOfficialAcpProvider(
   }
   const client = createAntigravityAcpClient({
     appVersion: app.getVersion(),
-    spawnProcess: createAntigravityAcpSpawnProcess(resolved.binaryPath, resolved.args)
+    spawnProcess: createAntigravityAcpSpawnProcess(resolved.binaryPath, resolved.args, {
+      ...(accountEnv ? { env: createAgyCliEnv(accountEnv) } : {})
+    })
   })
   // Client-mediated tool approval. The official ACP server asks before running
   // a tool (session/request_permission), so like the Devin and Vibe seats this
@@ -37913,7 +38094,8 @@ function antigravityPolicyIsPregranted(value: unknown): boolean {
 
 async function runAntigravityAgyProvider(
   event: Electron.IpcMainInvokeEvent,
-  payload: AgentRunPayload
+  payload: AgentRunPayload,
+  accountEnv?: NodeJS.ProcessEnv
 ) {
   const route = routeWithRunId('antigravity', payload)
   const agyToolReceipt = recordProviderToolCapability('antigravity', route, payload, 'agy-print')
@@ -37944,7 +38126,10 @@ async function runAntigravityAgyProvider(
   // best-effort: without either, agy simply lists no TaskWraith tools, which
   // is the posture every agy run had before this existed.
   const agyMcpBridgeCommand = taskwraithMcpBridgeCommandStatus()
-  const agyMcpConfigPath = agyGlobalMcpConfigPath()
+  const agyMcpConfigPath = agyGlobalMcpConfigPath(accountEnv)
+  const agySettingsPath = accountEnv?.HOME
+    ? join(accountEnv.HOME, '.gemini', 'antigravity-cli', 'settings.json')
+    : antigravityCliSettingsPath()
   let agyMcpBridgeEnv: Record<string, string> | null = null
   if (agyMcpBridgeCommand.available && payload.workspace) {
     try {
@@ -38009,6 +38194,7 @@ async function runAntigravityAgyProvider(
       isolatedMutationWorkspace,
       perToolApprovalBridge: agyHookBridge !== null,
       ...(agyMcpBridgeEnv ? { mcpBridgeEnv: agyMcpBridgeEnv } : {}),
+      inheritedEnv: accountEnv,
       conversationId: payload.providerSessionId
     })
   } catch (error) {
@@ -38031,7 +38217,7 @@ async function runAntigravityAgyProvider(
   payload.providerSessionId = formatAgyProjectBoundSessionId(launch.resumedConversationId)
   const receiptBeforeFreshProject = launch.resumedConversationId
     ? null
-    : await readAgyConversationReceipt(payload.workspace)
+    : await readAgyConversationReceipt(payload.workspace, { env: accountEnv })
   let permissionLease: AntigravityPermissionLease | undefined
   let releaseHookBridgeRun: (() => void) | undefined
   // Record WHY when no lease will be installed. Without this the run dies in
@@ -38349,7 +38535,7 @@ async function runAntigravityAgyProvider(
           antigravityPolicyIsPregranted(permissions?.agenticServices?.fileChanges)))
     try {
       permissionLease = await antigravityPermissionLeases.acquire({
-        settingsPath: antigravityCliSettingsPath(),
+        settingsPath: agySettingsPath,
         workspacePath: payload.workspace,
         allowShell,
         allowWrite,
@@ -38385,7 +38571,7 @@ async function runAntigravityAgyProvider(
         sender: event.sender,
         provider: 'antigravity',
         route,
-        message: `TaskWraith could not project this run's signed in-workspace permissions into official agy settings, and agy headless print mode auto-denies every tool without matching allow rules.\n\nTry running \`agy\` manually once so it creates a default settings.json, or verify that ${antigravityCliSettingsPath()} is a writable JSON file.\n\n${
+        message: `TaskWraith could not project this run's signed in-workspace permissions into official agy settings, and agy headless print mode auto-denies every tool without matching allow rules.\n\nTry running \`agy\` manually once so it creates a default settings.json, or verify that ${agySettingsPath} is a writable JSON file.\n\n${
           error instanceof Error ? error.message : String(error)
         }`,
         setupRequired: false,
@@ -38495,7 +38681,8 @@ async function runAntigravityAgyProvider(
         { ...transcriptEvent, provider: 'antigravity' },
         route
       )
-    }
+    },
+    deps: { env: accountEnv }
   })
   await brainTranscriptMonitor.prime()
   brainTranscriptMonitor.start()
@@ -38528,7 +38715,7 @@ async function runAntigravityAgyProvider(
         // one global settings path, so concurrent runs refcount one overlay and
         // never wait on each other (the run-length queue went on 2026-08-19).
         resolveExitSessionId: async () => {
-          const learned = await readAgyConversationReceipt(payload.workspace)
+          const learned = await readAgyConversationReceipt(payload.workspace, { env: accountEnv })
           // If a fresh project failed before agy allocated a conversation, its
           // cwd cache still contains the legacy/default-project UUID. Do not
           // bless that stale value with project provenance.
@@ -52690,12 +52877,12 @@ if (isGeminiMcpBridgeProcess) {
           // "whatever this chat was using" — falling to the provider
           // default reset continuations (catastrophic for Ollama, where
           // the default tag may not even be installed locally).
-          const inheritedModel =
-            action.model ||
-            metadataModel ||
-            lastProviderRun?.actualModel ||
-            lastProviderRun?.requestedModel ||
-            undefined
+          const inheritedSelection =
+            action.model || metadataModel || lastProviderRun?.providerModelRouteId ||
+            lastProviderRun?.actualModel || lastProviderRun?.requestedModel || undefined
+          const explicitModelRoute = parseProviderModelRoute(inheritedSelection)
+          const inheritedModel = inheritedSelection ? providerModelWireId(inheritedSelection) : undefined
+          const inheritedRouteId = explicitModelRoute ? inheritedSelection : undefined
           const inheritedReasoningCapabilityModel =
             inheritedModel || (provider === 'grok' ? GROK_46_MODEL_ID : undefined)
           const inheritedReasoningEffort =
@@ -52751,6 +52938,7 @@ if (isGeminiMcpBridgeProcess) {
           // RemoteTaskProjection reads) so a phone-originated toggle survives to
           // the next projection instead of resyncing to stale state.
           const composerSelectionPatch: Record<string, unknown> = {
+            ...(action.model ? { selectedModelType: action.model } : {}),
             ...(effectiveApprovalMode ? { approvalMode: effectiveApprovalMode } : {}),
             ...(action.permissionPresetId ? { permissionPresetId: action.permissionPresetId } : {}),
             ...(inheritedCursorFastMode !== undefined
@@ -52782,6 +52970,7 @@ if (isGeminiMcpBridgeProcess) {
             startedAt: new Date().toISOString(),
             promptMessageId,
             requestedModel: inheritedModel,
+            ...(inheritedRouteId ? { providerModelRouteId: inheritedRouteId } : {}),
             approvalMode: effectiveApprovalMode,
             ...(resolvedProfileId ? { runtimeProfileId: resolvedProfileId } : {}),
             ...(inheritedGeminiAuthProfileId !== undefined
@@ -52859,7 +53048,7 @@ if (isGeminiMcpBridgeProcess) {
           const linkedSessionForProvider =
             provider === 'gemini' ? chat.linkedGeminiSessionId : chat.linkedProviderSessionId
           const resumeSessionId =
-            (lastProviderRun
+            (lastProviderRun && sameProviderConnection(inheritedRouteId, lastProviderRun.providerModelRouteId)
               ? linkedSessionForProvider || lastProviderRun.providerThreadId
               : undefined) || undefined
           const priorMessages = chat.messages.filter((message) => message.id !== promptMessageId)
@@ -53037,6 +53226,7 @@ if (isGeminiMcpBridgeProcess) {
               ? { effectivePermissions: bridgeEffectivePermissions }
               : {}),
             model: inheritedModel,
+            ...(inheritedRouteId ? { providerModelRouteId: inheritedRouteId } : {}),
             ...(inheritedReasoningEffort ? { reasoningEffort: inheritedReasoningEffort } : {}),
             ...(provider === 'muse' && inheritedReasoningEffort
               ? { museReasoningEffort: inheritedReasoningEffort }
@@ -56637,6 +56827,40 @@ if (isGeminiMcpBridgeProcess) {
           }
         })
       : undefined
+    const providerModelRouteCatalog = createProviderModelRouteCatalog({
+      readers: () => ({
+        claude: () => getClaudeProviderRoutes().discover((connection) => readClaudeModelCatalog({
+          profiles: AppStore.getRuntimeProfiles('claude'),
+          accountConfigDir: connection.accountConfigDir,
+          apiKey: connection.apiKey,
+          credentialSource: connection.source
+        })),
+        codex: async () => {
+          const { binaryPath } = await resolveCliProviderBinary('codex')
+          return binaryPath
+            ? getCodexProviderRoutes().discover(binaryPath, app.getVersion(), createCliEnv({}, binaryPath))
+            : []
+        },
+        mistral: async () => {
+          const { binaryPath } = await resolveCliProviderBinary('mistral')
+          return binaryPath
+            ? getMistralProviderRoutes().discover(binaryPath, app.getVersion(), createCliEnv({}, binaryPath))
+            : []
+        },
+        devin: async () => {
+          const { binaryPath } = await resolveCliProviderBinary('devin')
+          return binaryPath
+            ? getDevinProviderRoutes().discover(binaryPath, app.getVersion(), createCliEnv({}, binaryPath))
+            : []
+        },
+        antigravity: () => getAntigravityProviderRoutes().discover()
+      }),
+      isMainRendererSender
+    })
+    const listProviderModelRoutes = (provider: unknown): Promise<readonly ProviderModelRouteRow[]> =>
+      providerModelRouteCatalog.list(provider)
+    const invalidateProviderModelRoutes = (): void => providerModelRouteCatalog.invalidate()
+    providerModelRouteCatalog.register()
     const createProductionHost = () =>
       createHostProductionBootstrap({
         userDataPath: app.getPath('userData'),
@@ -56679,7 +56903,10 @@ if (isGeminiMcpBridgeProcess) {
           providerSource: {
             listProviderIds: () => [...LIVE_SELECTABLE_PROVIDER_IDS],
             getStatus: (providerId) => providerAdapters.require(providerId).getStatus(),
-            getModels: (providerId) => getStaticProviderModels(providerId),
+            getModels: async (providerId) => [
+              ...(await listProviderModelRoutes(providerId).catch(() => [])),
+              ...getStaticProviderModels(providerId)
+            ],
             getLabel: (providerId) => providerLabel(providerId)
           }
         },
@@ -61221,6 +61448,12 @@ if (isGeminiMcpBridgeProcess) {
       }
     })
 
+    registerProviderKeyAccountHandlers({ accounts: getProviderKeyAccounts(), isMainRendererSender,
+      onChanged: () => {
+        invalidateProviderModelRoutes()
+        requestRemoteProviderModelsRefresh()
+      }
+    })
     registerClaudeAuthHandlers({
       getSettings: () => AppStore.getSettings(),
       updateSettings: (patch) => AppStore.updateSettings(patch),
@@ -61399,22 +61632,48 @@ if (isGeminiMcpBridgeProcess) {
     registerProviderAccountHandlers({
       registry: createProviderAccountRegistry({
         getSettings: () => AppStore.getSettings(),
-        updateSettings: (patch) => AppStore.updateSettings(patch),
+        updateSettings: (patch) => {
+          AppStore.updateSettings(patch)
+          invalidateProviderModelRoutes()
+          requestRemoteProviderModelsRefresh()
+        },
         getUserDataPath: () => app.getPath('userData')
       }),
-      openAccountLoginTerminal: (account) =>
-        openProviderAuthTerminal(
-          providerTerminalHandlersDeps,
-          account.provider,
-          'login',
+      openAccountLoginTerminal: (account) => {
+        if (account.provider === 'antigravity') {
+          prepareAntigravityAccountHome(app.getPath('userData'), account.configDir)
+        }
+        return openProviderAuthTerminal(providerTerminalHandlersDeps, account.provider, 'login',
           account.provider === 'codex'
             ? { codexHome: account.configDir, accountLabel: account.label }
-            : { environment: providerAccountEnvironment(account), accountLabel: account.label }
-        ),
+            : { accountLabel: account.label, environment: account.provider === 'antigravity'
+                ? antigravityAccountEnvironment(account.configDir) : account.provider === 'devin' && process.platform === 'win32'
+                  ? { APPDATA: account.configDir } : providerAccountEnvironment(account) }
+        )
+      },
       readAccountAuthState: async (account) => {
+        if (account.provider === 'antigravity') {
+          prepareAntigravityAccountHome(app.getPath('userData'), account.configDir)
+          const probe = await probeAgyModels({ resolveBinary: resolveAgyCliBinary,
+            env: { ...process.env, ...antigravityAccountEnvironment(account.configDir) },
+            capture: captureAgyModelDiscoveryOutput })
+          return !probe.error && probe.models.length ? 'authenticated' : 'missing'
+        }
         const resolved = await resolveCliProviderBinary(account.provider)
         if (account.provider === 'claude') {
           return readClaudeAuthState(resolved, cliProviderRuntimeDeps, providerAccountEnvironment(account))
+        }
+        if (account.provider === 'devin') {
+          return probeDevinCredentialState({ env: {}, ambientApiKeyAllowed: false,
+            credentialStoreOptions: { credentialsPath: join(account.configDir, 'devin', 'credentials.toml') }
+          }).authState
+        }
+        if (account.provider === 'mistral') {
+          if (!resolved.binaryPath) return 'unknown'
+          return (await probeMistralVibeAuthStatus({
+            binaryPath: resolved.binaryPath,
+            env: scrubMistralCredentialEnv(createCliEnv(providerAccountEnvironment(account), resolved.binaryPath))
+          })).authState
         }
         // A Codex account is signed in when its private home holds a usable
         // auth.json — the same live read the usage meter makes.
@@ -62023,11 +62282,13 @@ if (isGeminiMcpBridgeProcess) {
             ? [...configuredSnapshot.modelsByProvider.antigravity]
             : []
         const remoteProviders: ProviderId[] = [...LIVE_SELECTABLE_PROVIDER_IDS]
-        return buildRemoteProviderModelsMessage(remoteProviders, (provider) =>
-          provider === ANTIGRAVITY_PROVIDER_ID
-            ? antigravityModels
-            : listAgentModelsForProvider(provider)
-        )
+        return buildRemoteProviderModelsMessage(remoteProviders, async (provider) => {
+          const [legacy, routes] = await Promise.all([
+            provider === ANTIGRAVITY_PROVIDER_ID ? antigravityModels : listAgentModelsForProvider(provider),
+            listProviderModelRoutes(provider).catch(() => [])
+          ])
+          return [...routes, ...legacy]
+        })
       },
       publish: (message) => bridgeBroadcasterRef?.broadcastProviderModels(message),
       onError: (error) => {

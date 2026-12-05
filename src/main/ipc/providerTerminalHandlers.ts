@@ -238,7 +238,8 @@ export async function openProviderAuthTerminal(
         // The official CLI starts its own browser/keyring sign-in when launched.
         // Do not resolve or inspect credentials for this interactive handoff.
         setupNotice = buildProviderManualSetupFlow('antigravity', 'login')?.notice || null
-        commandParts = ['agy']
+        const resolved = await deps.resolveCliProviderBinary('antigravity')
+        commandParts = [resolved.binaryPath || 'agy']
       }
     } else if (provider === 'cursor') {
       return { ok: false, error: CURSOR_RETIRED_MESSAGE }

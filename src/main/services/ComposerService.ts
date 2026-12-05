@@ -1,3 +1,9 @@
+import {
+  isProviderModelRouteId,
+  parseProviderModelRoute,
+  providerModelRouteId,
+  sameProviderConnection
+} from '../../shared/providerModelRoute'
 import type { AgentRunPayload } from '../run/AgentRunTypes'
 import { DEFAULT_PROVIDER, isLiveSelectableProvider } from '../../shared/retiredProviders'
 import {
@@ -465,7 +471,23 @@ export class ComposerService {
     }
     const selfReflectiveRequested = planParsed.selfReflective
 
-    const requestedModel = resolveRequestedModel(provider, effectiveInput, chat)
+    const selectedModel = resolveRequestedModel(provider, effectiveInput, chat)
+    const selectedRouteId = isProviderModelRouteId(selectedModel)
+      ? selectedModel
+      : effectiveInput.overrideModel && provider === requestedProvider
+        ? effectiveInput.selectedModelType || metadataString(chat, 'selectedModelType')
+        : undefined
+    const selectedRoute = parseProviderModelRoute(selectedRouteId)
+    if (
+      isProviderModelRouteId(selectedRouteId) &&
+      (!selectedRoute || selectedRoute.provider !== provider)
+    ) {
+      throw new Error('Choose a model connection for this provider.')
+    }
+    const requestedModel =
+      isProviderModelRouteId(selectedModel) && selectedRoute ? selectedRoute.modelId : selectedModel
+    const routeId =
+      selectedRoute && providerModelRouteId({ ...selectedRoute, modelId: requestedModel })
     const previewRiskModel = isPreviewRiskModel(provider, requestedModel)
     let workflowMode = resolveComposerWorkflowMode(
       effectiveInput.workflowMode,
@@ -646,6 +668,23 @@ export class ComposerService {
       effectiveInput.geminiWorktree,
       geminiAuthProfileId
     )
+    if (
+      (provider === 'claude' ||
+        provider === 'codex' ||
+        provider === 'mistral' ||
+        provider === 'antigravity' ||
+        provider === 'devin') &&
+      resumeDecision.sessionId
+    ) {
+      const previousRun = [...(chat.runs || [])]
+        .reverse()
+        .find(
+          (run) => run.providerThreadId === resumeDecision.sessionId && run.status === 'completed'
+        )
+      if (!sameProviderConnection(routeId, previousRun?.providerModelRouteId)) {
+        resumeDecision = { sessionId: undefined }
+      }
+    }
     const lastCompletedCodexModel =
       provider === 'codex' ? getLastCompletedCodexRunModel(chat) : null
     const codexHandoffsApplied = provider === 'codex' ? getCodexModelContextAppliedKeys(chat) : []
@@ -1093,6 +1132,7 @@ export class ComposerService {
       appRunId,
       appChatId: chatId,
       model: requestedModel,
+      ...(routeId ? { providerModelRouteId: routeId } : {}),
       reasoningEffort: reasoningEffort === 'none' ? null : reasoningEffort,
       serviceTier:
         provider === 'codex'

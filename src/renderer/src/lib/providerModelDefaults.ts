@@ -40,6 +40,7 @@ import {
 
 interface CodexModelOption {
   id: string
+  connectionLabel?: string
   label?: string
   description?: string
   isDefault?: boolean

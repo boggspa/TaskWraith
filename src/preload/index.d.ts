@@ -464,6 +464,7 @@ interface AgentRunPayload {
   appRunId?: string
   appChatId?: string
   model?: string
+  providerModelRouteId?: string
   reasoningEffort?: string | null
   serviceTier?: string | null
   claudeReasoningEffort?: string | null
@@ -948,6 +949,32 @@ declare global {
           ultraTaskSupported?: boolean
         }>
       >
+      getProviderModelRoutes: (
+        provider: 'claude' | 'codex' | 'mistral' | 'antigravity' | 'devin'
+      ) => Promise<
+        Array<{
+          id: string
+          label: string
+          connectionLabel: string
+          supportedReasoningEfforts?: Array<{ reasoningEffort: string }>
+          additionalSpeedTiers?: string[]
+          ultraTaskSupported?: boolean
+        }>
+      >
+      listProviderKeyAccounts: (
+        provider: 'claude' | 'codex' | 'mistral' | 'antigravity' | 'devin'
+      ) => Promise<Array<{ id: string; label: string }>>
+      addProviderKeyAccount: (
+        provider: 'claude' | 'codex' | 'mistral' | 'antigravity' | 'devin',
+        label: string,
+        key: string
+      ) => Promise<
+        { ok: true; value: { id: string; label: string } } | { ok: false; error: string }
+      >
+      removeProviderKeyAccount: (
+        provider: 'claude' | 'codex' | 'mistral' | 'antigravity' | 'devin',
+        accountId: string
+      ) => Promise<boolean>
       getAgentRateLimits: (provider: ProviderId, options?: { force?: boolean }) => Promise<any>
       importCodexUsageCredential: (filePath?: string) => Promise<any>
       clearCodexUsageCredential: () => Promise<boolean>

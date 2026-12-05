@@ -589,7 +589,8 @@ export function captureProcessOutput(
   cwd?: string,
   timeoutMs = 8_000,
   deps?: CliProviderRuntimeDependencies,
-  extraEnv: Record<string, string> = {}
+  extraEnv: Record<string, string> = {},
+  resolvedEnv?: Record<string, string>
 ): Promise<CapturedProcessOutput> {
   return new Promise((resolveCapture) => {
     const stdout = new CapturedOutputBuffer()
@@ -599,7 +600,7 @@ export function captureProcessOutput(
     const child = spawn(plan.command, plan.args, {
       cwd,
       shell: plan.shell,
-      env: createCliEnv({ FORCE_COLOR: '0', NO_COLOR: '1', ...extraEnv }, command, deps)
+      env: resolvedEnv ?? createCliEnv({ FORCE_COLOR: '0', NO_COLOR: '1', ...extraEnv }, command, deps)
     })
     const timeout = setTimeout(() => {
       if (settled) return
@@ -663,7 +664,8 @@ export async function readClaudeAuthState(
   resolved: ResolvedProviderBinary,
   deps?: CliProviderRuntimeDependencies,
   /** e.g. `{ CLAUDE_CONFIG_DIR }` to probe a secondary account's folder. */
-  extraEnv: Record<string, string> = {}
+  extraEnv: Record<string, string> = {},
+  resolvedEnv?: Record<string, string>
 ): Promise<string> {
   if (!resolved.binaryPath) return 'unknown'
   // The external CLI can query the native keychain independently of Electron.
@@ -674,7 +676,8 @@ export async function readClaudeAuthState(
     undefined,
     8_000,
     deps,
-    extraEnv
+    extraEnv,
+    resolvedEnv
   )
   if (output.code === 0) return 'authenticated'
   const combined = (output.stdout + output.stderr).toLowerCase()
@@ -689,7 +692,7 @@ export async function readClaudeAuthState(
     combined.includes('not')
   )
     return 'missing'
-  return process.env.ANTHROPIC_API_KEY ? 'api-key' : 'unknown'
+  return (resolvedEnv ?? process.env).ANTHROPIC_API_KEY ? 'api-key' : 'unknown'
 }
 
 export async function getCliProviderStatus(

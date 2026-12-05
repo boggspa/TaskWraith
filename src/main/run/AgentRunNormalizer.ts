@@ -1,3 +1,4 @@
+import { isProviderModelRouteId, parseProviderModelRoute } from '../../shared/providerModelRoute'
 import type { AgentRunPayload } from './AgentRunTypes'
 import { chatMessageOriginFrom, type ChatMessageOrigin } from '../../shared/messageOrigin'
 import type {
@@ -105,6 +106,24 @@ export function normalizeAgentRunPayload(
     structuralProvider === ANTIGRAVITY_PROVIDER_ID
       ? assertLiveProviderId(structuralProvider, deps.getSettings())
       : assertLiveProviderId(structuralProvider)
+  const modelInput = optionalString(payload.model)
+  const routeId =
+    payload.providerModelRouteId ?? (isProviderModelRouteId(modelInput) ? modelInput : undefined)
+  const route = parseProviderModelRoute(routeId)
+  if (
+    routeId !== undefined &&
+    (!route ||
+      route.provider !== provider ||
+      (provider !== 'claude' &&
+        provider !== 'codex' &&
+        provider !== 'mistral' &&
+        provider !== 'antigravity' &&
+        provider !== 'devin') ||
+      (modelInput && modelInput !== routeId && modelInput !== route.modelId))
+  ) {
+    throw new Error('The selected model connection does not match this run.')
+  }
+  const model = route?.modelId ?? modelInput
   const scope: ChatScope = payload.scope === 'global' ? 'global' : 'workspace'
   const appChatId = optionalString(payload.appChatId) || optionalString(payload.chatId)
   const appRunId = optionalString(payload.appRunId)
@@ -250,7 +269,8 @@ export function normalizeAgentRunPayload(
     activeGoal: normalizeAgentRunActiveGoal(payload.activeGoal),
     appRunId,
     appChatId,
-    model: optionalString(payload.model),
+    model,
+    ...(route ? { providerModelRouteId: routeId as string } : {}),
     reasoningEffort:
       provider === 'kimi'
         ? normalizeKimiReasoningEffort(
@@ -264,7 +284,7 @@ export function normalizeAgentRunPayload(
     claudeReasoningEffort: optionalStringOrNull(payload.claudeReasoningEffort),
     claudeFastMode:
       provider === 'claude' &&
-      claudeModelSupportsFastMode(optionalString(payload.model)) &&
+      (claudeModelSupportsFastMode(model) || Boolean(route)) &&
       typeof payload.claudeFastMode === 'boolean'
         ? payload.claudeFastMode
         : undefined,

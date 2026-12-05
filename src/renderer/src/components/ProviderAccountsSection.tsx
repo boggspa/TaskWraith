@@ -41,6 +41,9 @@ export interface ProviderAccountsSectionViewProps {
 }
 
 export function primaryAccountLabel(provider: ProviderAccountProviderId): string {
+  if (provider === 'mistral') return 'Primary (Vibe home)'
+  if (provider === 'devin') return 'Primary (Devin data folder)'
+  if (provider === 'antigravity') return 'Primary (AntiGravity home)'
   return provider === 'codex' ? 'Primary (TaskWraith home)' : 'Primary (~/.claude)'
 }
 
@@ -56,9 +59,17 @@ export function accountStatusVariant(authState: string | undefined): {
 }
 
 export function providerAccountsCaption(provider: ProviderAccountProviderId): string {
+  if (provider === 'devin')
+    return 'Sign in to each Devin account in its own data folder. Choose its model row in the picker.'
+  if (provider === 'antigravity') {
+    return 'Sign in to each AntiGravity account in its own home. Choose its model row in the picker.'
+  }
+  if (provider === 'mistral') {
+    return 'Sign in to each Vibe account in Terminal. Models appear under its name in the picker.'
+  }
   return provider === 'codex'
-    ? 'Each extra account is a private Codex home TaskWraith creates, signed in with its own `codex login`. Its meters join Model Usage; seats keep running from the primary home for now.'
-    : 'Each extra account is a folder Claude Code signs in to (CLAUDE_CONFIG_DIR). Sign in opens Terminal on the CLI’s own browser login; the active account is the one new Claude seats launch with, and its meters join Model Usage.'
+    ? 'Each Codex account has its own private home. Choose its model row for any chat.'
+    : 'Sign in to each Claude Code account in its own folder. The active login supplies default rows. Choose a named row to pin that account.'
 }
 
 export function ProviderAccountsSectionView({
@@ -281,6 +292,10 @@ export function ProviderAccountsSection({
       try {
         const result = await action()
         if (result && result.ok === false) setError(result.error || 'That did not work.')
+        else
+          window.dispatchEvent(
+            new CustomEvent('taskwraith-provider-connections-changed', { detail: provider })
+          )
       } catch (caught) {
         setError(caught instanceof Error ? caught.message : 'That did not work.')
       } finally {
@@ -288,7 +303,7 @@ export function ProviderAccountsSection({
         void refresh()
       }
     },
-    [refresh]
+    [provider, refresh]
   )
 
   if (!bridgeAvailable) return null

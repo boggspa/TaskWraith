@@ -4529,6 +4529,7 @@ function summarizeLastRun(
     startedAt: run.startedAt,
     endedAt: run.endedAt,
     requestedModel: run.requestedModel,
+    providerModelRouteId: run.providerModelRouteId,
     actualModel: run.actualModel,
     approvalMode: run.approvalMode,
     workflowMode: run.workflowMode,

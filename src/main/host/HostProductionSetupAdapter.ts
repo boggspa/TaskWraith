@@ -123,7 +123,8 @@ export interface HostProductionProviderStaticModelRow {
         readonly disabledReason?: string
       }
   )[]
-  readonly defaultReasoningEffort?: string
+  readonly defaultReasoningEffort?: string | null
+  readonly connectionLabel?: string
   readonly isDefault?: boolean
 }
 
@@ -324,14 +325,22 @@ async function providerInputs(
         throw new Error('Provider source row is invalid')
       }
       const normalizedStatus = normalizeProviderStatus(status)
+      const hasExplicitConnections = models.some((row) => typeof row.connectionLabel === 'string')
       return {
         providerId,
         label,
-        status: normalizedStatus.status,
-        ...(normalizedStatus.detail ? { detail: normalizedStatus.detail } : {}),
+        status: hasExplicitConnections ? 'ready' : normalizedStatus.status,
+        ...(!hasExplicitConnections && normalizedStatus.detail
+          ? { detail: normalizedStatus.detail }
+          : {}),
         models: models.map((model) => ({
           modelId: model.id,
-          label: model.label,
+          label: model.connectionLabel ? `${model.label} · ${model.connectionLabel}` : model.label,
+          ...(hasExplicitConnections &&
+          !model.connectionLabel &&
+          normalizedStatus.status !== 'ready'
+            ? { available: false }
+            : {}),
           default: model.isDefault === true,
           reasoning: normalizeReasoning(model)
         }))

@@ -1,3 +1,4 @@
+import { parseProviderModelRoute, providerModelWireId } from '../../../shared/providerModelRoute'
 /*
  * CombinedModelPicker — replaces the per-provider native <select>
  * model + reasoning controls with one chip + a two-column popover
@@ -1660,7 +1661,11 @@ export function CombinedModelPicker({
     // "Pi mistral/devstral-2512". `humaniseModelId` returns the id unchanged
     // when it knows nothing about it, so an unrecognised id is no worse off.
     (selectedModelId
-      ? { id: selectedModelId, label: humaniseModelId(provider, selectedModelId) }
+      ? {
+          id: selectedModelId,
+          label: humaniseModelId(provider, providerModelWireId(selectedModelId)),
+          connectionLabel: parseProviderModelRoute(selectedModelId) ? 'Connection unavailable' : undefined
+        }
       : modelOptions[0]) || {
       id: selectedModelId,
       label: humaniseModelId(provider, selectedModelId)
@@ -1710,7 +1715,7 @@ export function CombinedModelPicker({
       formatComposerModelChip({
         provider,
         composerStyle,
-        modelId: selectedModelOption.id,
+        modelId: providerModelWireId(selectedModelOption.id),
         modelLabel: selectedModelOption.label,
         codexReasoningEffort: provider === 'codex' ? codexReasoningEffort : undefined,
         claudeReasoningEffort: provider === 'claude' ? claudeReasoningEffort : undefined,
@@ -1750,7 +1755,7 @@ export function CombinedModelPicker({
       reasoningDisplayLabel({
         provider,
         composerStyle,
-        modelId: selectedModelOption.id,
+        modelId: providerModelWireId(selectedModelOption.id),
         modelLabel: selectedModelOption.label,
         codexReasoningEffort: provider === 'codex' ? codexReasoningEffort : undefined,
         claudeReasoningEffort: provider === 'claude' ? claudeReasoningEffort : undefined,
@@ -2397,7 +2402,8 @@ export function CombinedModelPicker({
                         )
                         // Rows belong to the tab's provider — not necessarily the
                         // picker's selected one — so the lane is decided per row.
-                        const requiresApiKey = modelRequiresApiKey(group.provider, option.id)
+                        const route = parseProviderModelRoute(option.id)
+                        const requiresApiKey = route ? route.source === 'api-key' : modelRequiresApiKey(group.provider, option.id)
                         return (
                           <button
                             ref={(node) => {
@@ -2438,6 +2444,7 @@ export function CombinedModelPicker({
                           >
                             <span className="composer-combined-picker-row-label">
                               {option.label}
+                              {option.connectionLabel && <small style={{ display: 'block', opacity: 0.75 }}>{option.connectionLabel}</small>}
                             </span>
                             <OllamaCloudModelIndicator
                               provider={group.provider}
@@ -2504,7 +2511,8 @@ export function CombinedModelPicker({
                 fastModeCapableModelIds && fastModeCapableModelIds.has(option.id)
               )
               // Single-provider view: every row belongs to the picker's provider.
-              const requiresApiKey = modelRequiresApiKey(provider, option.id)
+              const route = parseProviderModelRoute(option.id)
+              const requiresApiKey = route ? route.source === 'api-key' : modelRequiresApiKey(provider, option.id)
               const rowHueClass = modelPickerHueClass(provider, option.id, option.label)
               return (
                 <button
@@ -2541,7 +2549,10 @@ export function CombinedModelPicker({
                     }
                   }}
                 >
-                  <span className="composer-combined-picker-row-label">{option.label}</span>
+                  <span className="composer-combined-picker-row-label">
+                    {option.label}
+                    {option.connectionLabel && <small style={{ display: 'block', opacity: 0.75 }}>{option.connectionLabel}</small>}
+                  </span>
                   <OllamaCloudModelIndicator provider={provider} modelId={option.id} />
                   {option.retiresAt && (
                     <span
@@ -2691,8 +2702,10 @@ export function CombinedModelPicker({
         disabled={disabled}
         aria-haspopup="dialog"
         aria-expanded={open}
-        aria-label={customTrigger?.ariaLabel || 'Provider, model, reasoning, and speed'}
-        title={customTrigger?.title || 'Provider, model, reasoning, and speed'}
+        aria-label={customTrigger?.ariaLabel || (selectedModelOption.connectionLabel
+          ? `Provider, model, reasoning, and speed · ${selectedModelOption.connectionLabel}`
+          : 'Provider, model, reasoning, and speed')}
+        title={customTrigger?.title || selectedModelOption.connectionLabel || 'Provider, model, reasoning, and speed'}
       >
         {customTrigger ? (
           customTrigger.content
@@ -2787,6 +2800,9 @@ export function CombinedModelPicker({
                   </span>
                 )}
               </>
+            )}
+            {parseProviderModelRoute(selectedModelOption.id) && selectedModelOption.connectionLabel && (
+              <small style={{ opacity: 0.75 }}>{selectedModelOption.connectionLabel}</small>
             )}
           </>
         )}

@@ -9,14 +9,14 @@ import {
 
 const START = Date.parse('2026-10-07T12:00:00.000Z')
 
-const claudeWork: ProviderCliAccount = {
+const claudeWork = {
   id: 'claude-work-abc123',
   provider: 'claude',
   label: 'Work',
   configDir: '/Users/tester/.claude-work',
   createdAt: '2026-10-01T00:00:00.000Z',
   updatedAt: '2026-10-01T00:00:00.000Z'
-}
+} satisfies ProviderCliAccount
 
 const codexSecond: ProviderCliAccount = {
   id: 'codex-second-def456',

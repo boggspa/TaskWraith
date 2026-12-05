@@ -841,6 +841,14 @@ const api = {
     }
     return models
   },
+  getProviderModelRoutes: (provider: 'claude' | 'codex' | 'mistral' | 'antigravity' | 'devin') =>
+    ipcRenderer.invoke('provider-model-routes:list', provider),
+  listProviderKeyAccounts: (provider: 'claude' | 'codex' | 'mistral' | 'antigravity' | 'devin') =>
+    ipcRenderer.invoke('provider-key-accounts:list', provider),
+  addProviderKeyAccount: (provider: 'claude' | 'codex' | 'mistral' | 'antigravity' | 'devin', label: string, key: string) =>
+    ipcRenderer.invoke('provider-key-accounts:add', provider, label, key),
+  removeProviderKeyAccount: (provider: 'claude' | 'codex' | 'mistral' | 'antigravity' | 'devin', accountId: string) =>
+    ipcRenderer.invoke('provider-key-accounts:remove', provider, accountId),
   onAgentModelCatalog: (listener: AgentModelCatalogListener) => {
     agentModelCatalogListeners.add(listener)
     for (const [provider, models] of latestAgentModelCatalogs) listener(provider, models)

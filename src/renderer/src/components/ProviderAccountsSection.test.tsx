@@ -70,7 +70,7 @@ describe('ProviderAccountsSectionView', () => {
     expect(html.match(/settings-provider-accounts-active-chip/g)).toHaveLength(1)
     expect(html.match(/>Sign in…</g)).toHaveLength(2)
     expect(html).toContain('aria-label="Remove Home"')
-    expect(html).toContain('CLAUDE_CONFIG_DIR')
+    expect(html).toContain('Choose a named row to pin that account')
   })
 
   it('shows the add form with a folder chooser for Claude but not for Codex', () => {
@@ -94,7 +94,7 @@ describe('ProviderAccountsSectionView', () => {
     expect(codex).not.toContain('>Choose…<')
     expect(codex).toMatch(/<button[^>]*type="button"[^>]*>Add<\/button>/)
     expect(codex).not.toMatch(/<button[^>]*disabled=""[^>]*>Add<\/button>/)
-    expect(codex).toContain('seats keep running from the primary home')
+    expect(codex).toContain('Choose its model row for any chat')
   })
 
   it('surfaces a registry error and an unprobed status honestly', () => {

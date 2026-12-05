@@ -1,3 +1,8 @@
+import {
+  codexConnectionEnvironment,
+  codexConnectionProcessOptions,
+  type CodexProviderConnection
+} from './CodexProviderRoutes'
 import { withCodexCodeModeHostEnv } from '../CodexCodeModeHost'
 import { withTaskWraithCodexHomeEnv } from './CodexHome'
 import {
@@ -26,6 +31,7 @@ export interface CodexAppServerProcessLaunchPlan {
 export interface CodexAppServerProcessLaunchPlanInput {
   readonly binaryPath: string
   readonly codexHome: string
+  readonly connection?: CodexProviderConnection
   readonly mcpConfigArgs: readonly string[]
   readonly mcp: CodexAppServerMcpLaunchFacts
   readonly runtimeProfile: RuntimeProfile | null
@@ -58,6 +64,7 @@ export async function buildCodexAppServerProcessLaunchPlan(
 ): Promise<CodexAppServerProcessLaunchPlan> {
   const args = [
     ...(input.forceFastServiceTier ? buildCodexFastServiceTierCompatibilityArgs() : []),
+    ...(input.connection ? codexConnectionProcessOptions(input.connection).args : []),
     ...input.mcpConfigArgs,
     'app-server'
   ]
@@ -80,7 +87,10 @@ export async function buildCodexAppServerProcessLaunchPlan(
     input.runtimeProfile
   )
   const withCodeModeHostEnv = input.withCodeModeHostEnv ?? withCodexCodeModeHostEnv
-  const env = await withCodeModeHostEnv(resolvedEnv, input.binaryPath)
+  const env = await withCodeModeHostEnv(
+    input.connection ? codexConnectionEnvironment(resolvedEnv, input.connection) : resolvedEnv,
+    input.binaryPath
+  )
   const spawnPlan = createCliSpawnPlan(input.binaryPath, args)
 
   return Object.freeze({

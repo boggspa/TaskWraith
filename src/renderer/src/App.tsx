@@ -35,6 +35,7 @@ import {
   providersTabMetadataRefreshes
 } from './lib/providerMetadataDelivery'
 import { PI_PROVIDER_MODEL_CATALOG_MUTATION_EVENT } from './lib/providerModelCatalogEvents'
+import { parseProviderModelRoute } from '../../shared/providerModelRoute'
 import { projectRunItemAssistantDelta, projectRunItemToolEvents } from './lib/runItemProjection'
 import {
   reconcileChatRefMap,
@@ -1480,10 +1481,19 @@ function App(): React.JSX.Element {
   const [grokProviderAvailable, setGrokProviderAvailable] = useState(false)
   const [cursorProviderAvailable, setCursorProviderAvailable] = useState(false)
   const antigravityGeminiApiSecretIdentity = useAntigravityGeminiApiSecretRefreshIdentity()
-  const configuredProviderSnapshot = useConfiguredProviderSnapshot(
+  const [providerModelRoutes, setProviderModelRoutes] = useState<Partial<Record<'claude' | 'codex' | 'mistral' | 'antigravity' | 'devin', CodexModelOption[]>>>({})
+  const baseConfiguredProviderSnapshot = useConfiguredProviderSnapshot(
     `${settings?.antigravityUseAcp === true}:${settings?.antigravityGeminiApiDisclosureAcceptedAt || ''}:` +
       antigravityGeminiApiSecretIdentity
   )
+  const configuredProviderSnapshot = useMemo(() => {
+    const added = (['claude', 'codex', 'mistral', 'antigravity', 'devin'] as const).filter((provider) =>
+      providerModelRoutes[provider]?.length && !baseConfiguredProviderSnapshot.providerIds.includes(provider)
+    )
+    return added.length
+      ? { ...baseConfiguredProviderSnapshot, providerIds: [...baseConfiguredProviderSnapshot.providerIds, ...added] }
+      : baseConfiguredProviderSnapshot
+  }, [baseConfiguredProviderSnapshot, providerModelRoutes])
   const isRunnableProvider = isLiveSelectableProvider
   const configuredAntigravityModels = configuredProviderSnapshot.modelsByProvider?.antigravity || []
   useEffect(() => {
@@ -4035,18 +4045,26 @@ function App(): React.JSX.Element {
   // model id on another provider's run, which Pi and then Mistral both silently
   // collected while looking correct in the picker. See that module's header
   // comment for the full history.
+  const modelsWithConnections = (
+    provider: 'claude' | 'codex' | 'mistral' | 'antigravity' | 'devin', legacy: CodexModelOption[]
+  ): CodexModelOption[] => {
+    const routes = providerModelRoutes[provider]
+    return routes?.length
+      ? [...routes, ...legacy.map((row) => ({ ...row, connectionLabel: 'Settings default' }))]
+      : legacy
+  }
   const getProviderModelOptions = (provider: ProviderId): CodexModelOption[] => {
-    if (provider === 'codex') return codexModels
-    if (provider === 'claude') return agentModelsByProvider.claude || CLAUDE_DEFAULT_MODELS
+    if (provider === 'codex') return modelsWithConnections('codex', codexModels)
+    if (provider === 'claude') return modelsWithConnections('claude', agentModelsByProvider.claude || CLAUDE_DEFAULT_MODELS)
     if (provider === 'ollama') return mergeOllamaModelCatalog(agentModelsByProvider.ollama)
-    if (provider === 'antigravity') return configuredAntigravityModels
+    if (provider === 'antigravity') return modelsWithConnections('antigravity', configuredAntigravityModels)
     if (provider === 'kimi') return agentModelsByProvider.kimi || KIMI_DEFAULT_MODELS
     // Mistral's Vibe seat is config-backed for ONE row: the Vibe-plan lane
     // for Mistral Large 4 exists only when the user's own ~/.vibe/config.toml
     // carries the model, so main returns it when it is there and the static
     // catalogue (the API-key rows) is the fallback. Same shape as Kimi.
     if (provider === 'mistral')
-      return agentModelsByProvider.mistral || getStaticProviderModelOptions('mistral')
+      return modelsWithConnections('mistral', agentModelsByProvider.mistral || getStaticProviderModelOptions('mistral'))
     // Pi was missing here and fell through to `[]`, so its picker group was
     // permanently empty ("Loading models…" is this picker's EMPTY state, not a
     // pending one) no matter how many upstream keys were stored. Main already
@@ -4056,6 +4074,7 @@ function App(): React.JSX.Element {
     // therefore state-backed and CANNOT move to the static switch, where `[]`
     // would instead mean "permanently unusable".
     if (provider === 'pi') return agentModelsByProvider.pi || []
+    if (provider === 'devin') return modelsWithConnections('devin', agentModelsByProvider.devin || getStaticProviderModelOptions('devin'))
     // Everything else is a fixed catalogue (gemini/grok/cursor).
     return getStaticProviderModelOptions(provider)
   }
@@ -4074,7 +4093,7 @@ function App(): React.JSX.Element {
         OLLAMA_DEFAULT_MODEL
       )
     }
-    if (provider === 'antigravity') return configuredAntigravityModels[0]?.id || 'cli-default'
+    if (provider === 'antigravity') return modelsWithConnections('antigravity', configuredAntigravityModels)[0]?.id || 'cli-default'
     // Without this, a Pi seat's default fell through to GEMINI_DEFAULT_MODEL —
     // a Gemini id on a Pi run. `isDefault` is only set on the deepseek row, so
     // a user who keyed only Mistral gets their first real model instead.
@@ -6175,6 +6194,8 @@ function App(): React.JSX.Element {
     modelId: string | undefined | null
   ): modelId is string => {
     if (!modelId) return false
+    const route = parseProviderModelRoute(modelId)
+    if (route) return route.provider === provider
     if (modelId === 'custom') return provider !== 'kimi'
     if (provider === 'codex') return isCodexModelId(modelId)
     if (provider === 'claude') return isClaudeModelId(modelId)
@@ -6353,12 +6374,10 @@ function App(): React.JSX.Element {
         ? runModel
         : getDefaultModelForProvider(provider)
     const modelOption =
-      provider === 'codex' ? codexModels.find((model) => model.id === selected) : undefined
+      provider === 'codex' ? getProviderModelOptions('codex').find((model) => model.id === selected) : undefined
     const claudeModelOption =
       provider === 'claude'
-        ? (agentModelsByProvider.claude || CLAUDE_DEFAULT_MODELS).find(
-            (model) => model.id === selected
-          )
+        ? getProviderModelOptions('claude').find((model) => model.id === selected)
         : undefined
     const providerModelOption = getProviderModelOptions(provider).find(
       (model) => model.id === selected
@@ -6983,10 +7002,41 @@ function App(): React.JSX.Element {
   }
   const sideWorkspace = sideChat ? getWorkspaceForChat(sideChat) : null
 
+  const providerModelRoutesRequest = useRef({ claude: 0, codex: 0, mistral: 0, antigravity: 0, devin: 0 })
+  const refreshProviderModelRoutes = useCallback(async (provider: 'claude' | 'codex' | 'mistral' | 'antigravity' | 'devin'): Promise<void> => {
+    if (typeof window.api.getProviderModelRoutes !== 'function') return
+    const request = ++providerModelRoutesRequest.current[provider]
+    const rows = await window.api.getProviderModelRoutes(provider).catch(() => [])
+    if (request === providerModelRoutesRequest.current[provider]) {
+      setProviderModelRoutes((previous) => ({ ...previous, [provider]: rows }))
+    }
+  }, [])
+  useEffect(() => {
+    const refresh = (): void => {
+      void refreshProviderModelRoutes('claude')
+      void refreshProviderModelRoutes('codex')
+      void refreshProviderModelRoutes('mistral')
+      void refreshProviderModelRoutes('antigravity')
+      void refreshProviderModelRoutes('devin')
+    }
+    const refreshConnection = (event: Event): void => {
+      const provider = (event as CustomEvent<unknown>).detail
+      if (provider === 'claude' || provider === 'codex' || provider === 'mistral' || provider === 'antigravity' || provider === 'devin') void refreshProviderModelRoutes(provider)
+    }
+    refresh()
+    window.addEventListener('taskwraith-provider-connections-changed', refreshConnection)
+    window.addEventListener('focus', refresh)
+    return () => {
+      window.removeEventListener('taskwraith-provider-connections-changed', refreshConnection)
+      window.removeEventListener('focus', refresh)
+    }
+  }, [refreshProviderModelRoutes])
+
   const refreshProviderModelCatalog = useCallback(async (provider: ProviderId): Promise<void> => {
     if (!isLiveSelectableProvider(provider) || typeof window.api.getAgentModels !== 'function')
       return
     try {
+      if (provider === 'claude' || provider === 'codex' || provider === 'mistral' || provider === 'antigravity' || provider === 'devin') void refreshProviderModelRoutes(provider)
       const models = await window.api.getAgentModels(provider)
       const normalized =
         provider === 'kimi'
@@ -7026,7 +7076,7 @@ function App(): React.JSX.Element {
       if (provider === 'ollama')
         setAgentModelsByProvider((prev) => ({ ...prev, ollama: mergeOllamaModelCatalog([]) }))
     }
-  }, [])
+  }, [refreshProviderModelRoutes])
 
   useEffect(() => {
     const refreshPiCatalog = (): void => {
@@ -8119,6 +8169,7 @@ function App(): React.JSX.Element {
   const handleStoreClaudeApiKey = async (key: string) => {
     if (typeof window.api.storeClaudeApiKey !== 'function') return
     await window.api.storeClaudeApiKey(key).catch(() => {})
+    void refreshProviderModelRoutes('claude')
     if (typeof window.api.getClaudeAuthStatus === 'function') {
       void window.api
         .getClaudeAuthStatus()
@@ -8130,6 +8181,7 @@ function App(): React.JSX.Element {
   const handleClearClaudeApiKey = async () => {
     if (typeof window.api.clearClaudeApiKey !== 'function') return
     await window.api.clearClaudeApiKey().catch(() => {})
+    void refreshProviderModelRoutes('claude')
     if (typeof window.api.getClaudeAuthStatus === 'function') {
       void window.api
         .getClaudeAuthStatus()
@@ -15196,6 +15248,9 @@ function App(): React.JSX.Element {
         promptMessageId,
         rawEventsFile: `run-events/${currentRunId}.jsonl`,
         requestedModel: modelToPass,
+        ...(composedPayload.providerModelRouteId
+          ? { providerModelRouteId: composedPayload.providerModelRouteId }
+          : {}),
         approvalMode: modeToPass,
         ...(workflowModeToPass ? { workflowMode: workflowModeToPass } : {}),
         runtimeProfileId: request.runtimeProfileId,
@@ -22951,6 +23006,7 @@ function App(): React.JSX.Element {
       return {
         id: model.id,
         label: model.label || model.id,
+        ...(model.connectionLabel ? { connectionLabel: model.connectionLabel } : {}),
         ...(model.disabled ? { disabled: true } : {}),
         ...(disabledReason ? { disabledReason } : {}),
         ...(retiresAt ? { retiresAt } : {})
@@ -23221,7 +23277,7 @@ function App(): React.JSX.Element {
     }
     const metadataPatch: Record<string, unknown> = { selectedModelType: nextModel }
     if (sideComposerProvider === 'codex') {
-      const modelOption = codexModels.find((model) => model.id === nextModel)
+      const modelOption = getProviderModelOptions('codex').find((model) => model.id === nextModel)
       if (modelOption?.defaultReasoningEffort) {
         metadataPatch.codexReasoningEffort = modelOption.defaultReasoningEffort
       }
@@ -23239,9 +23295,7 @@ function App(): React.JSX.Element {
         }) || ''
     }
     if (sideComposerProvider === 'claude') {
-      const modelOption = (agentModelsByProvider.claude || CLAUDE_DEFAULT_MODELS).find(
-        (model) => model.id === nextModel
-      )
+      const modelOption = getProviderModelOptions('claude').find((model) => model.id === nextModel)
       metadataPatch.claudeReasoningEffort = resolveClaudeDefaultReasoningEffort(modelOption)
       if (!modelOption?.additionalSpeedTiers?.includes('fast')) {
         metadataPatch.claudeFastMode = false

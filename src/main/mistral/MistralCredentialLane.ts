@@ -19,6 +19,7 @@ export interface MistralCredentialLaunchInput {
   resolvedEnv: Readonly<Record<string, string | undefined>>
   storedApiKeyPresent: boolean
   ambientApiKeyAllowed: boolean
+  lane?: MistralCredentialLane
   /** The run's Vibe thinking level, already normalized; null when it names none. */
   thinkingLevel?: MistralThinkingLevel | null
 }
@@ -58,9 +59,9 @@ export interface MistralCredentialLaunchResolution {
 export function resolveMistralCredentialLaunch(
   input: MistralCredentialLaunchInput
 ): MistralCredentialLaunchResolution {
-  const lane: MistralCredentialLane = modelRequiresApiKey('mistral', input.model)
-    ? 'byok-api-key'
-    : 'vibe-subscription'
+  const lane =
+    input.lane ??
+    (modelRequiresApiKey('mistral', input.model) ? 'byok-api-key' : 'vibe-subscription')
   const credentialEnvPresent = MISTRAL_CREDENTIAL_ENV_VARS.some((name) => {
     const value = input.resolvedEnv[name]
     return typeof value === 'string' && value.trim().length > 0

@@ -2560,7 +2560,7 @@ export interface ProviderApiKeyStatus {
 }
 
 /** Providers that can hold extra CLI sign-ins beside the primary one. */
-export type ProviderAccountProviderId = 'claude' | 'codex'
+export type ProviderAccountProviderId = 'claude' | 'codex' | 'mistral' | 'antigravity' | 'devin'
 
 /**
  * A secondary sign-in for a provider, tracked beside the primary account. The
@@ -4173,6 +4173,7 @@ export interface ChatRun {
   endedAt?: string
   promptMessageId?: string
   requestedModel?: string
+  providerModelRouteId?: string
   actualModel?: string
   /**
    * Provider-reported human model name, kept beside the wire id rather than

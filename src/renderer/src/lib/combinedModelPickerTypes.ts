@@ -6,6 +6,7 @@
  */
 export interface CombinedModelPickerModelOption {
   id: string
+  connectionLabel?: string
   label: string
   disabled?: boolean
   disabledReason?: string

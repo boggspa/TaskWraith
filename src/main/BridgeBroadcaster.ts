@@ -194,6 +194,7 @@ interface RemoteProjectionSnapshotBatchParams {
 
 export interface ProviderModelOption {
   id: string
+  connectionLabel?: string
   label: string
   isDefault?: boolean
   disabled?: boolean

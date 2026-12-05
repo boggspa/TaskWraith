@@ -10,6 +10,8 @@
  * windows, balances, labels, and timestamps only.
  */
 import type { ProviderCliAccount } from '../store/types'
+
+type MeteredProviderAccount = ProviderCliAccount & { provider: 'claude' | 'codex' }
 import type { CodexUsageCredential, ClaudeOAuthCredential } from '../providers/ProviderAuthUsage'
 import type { NormalizedProviderUsageSnapshot } from '../ProviderQuotaSnapshots'
 import type { QuotaSnapshotHookSnapshot } from '../../shared/quotaSnapshotHook'
@@ -44,7 +46,7 @@ function signInHint(account: ProviderCliAccount): string {
 
 /** Project a normalised provider snapshot into the hook contract for one account. */
 export function projectProviderAccountSnapshot(
-  account: ProviderCliAccount,
+  account: MeteredProviderAccount,
   snapshot: NormalizedProviderUsageSnapshot | null,
   options: { now: number; stale?: boolean; error?: string; configured?: boolean }
 ): QuotaSnapshotHookSnapshot {
@@ -104,7 +106,7 @@ export function createProviderAccountUsageReader(
   }
 
   const loadLive = async (
-    account: ProviderCliAccount,
+    account: MeteredProviderAccount,
     entry: AccountUsageCacheEntry
   ): Promise<NormalizedProviderUsageSnapshot | null> => {
     const credential =
@@ -123,7 +125,9 @@ export function createProviderAccountUsageReader(
     return snapshot
   }
 
-  const readAccount = async (account: ProviderCliAccount): Promise<QuotaSnapshotHookSnapshot> => {
+  const readAccount = async (
+    account: MeteredProviderAccount
+  ): Promise<QuotaSnapshotHookSnapshot> => {
     const entry = entryFor(account)
     const readAt = now()
     if (entry.snapshot && readAt - entry.fetchedAt < freshTtlMs) {
@@ -168,7 +172,12 @@ export function createProviderAccountUsageReader(
   }
 
   return async () => {
-    const accounts = deps.listAccounts()
+    const accounts = deps
+      .listAccounts()
+      .filter(
+        (account): account is MeteredProviderAccount =>
+          account.provider === 'claude' || account.provider === 'codex'
+      )
     const live = new Set(accounts.map((account) => account.id))
     for (const id of [...cache.keys()]) if (!live.has(id)) cache.delete(id)
     return Promise.all(accounts.map((account) => readAccount(account)))

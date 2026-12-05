@@ -111,6 +111,7 @@ export interface AgentRunPayload {
   appRunId?: string
   appChatId?: string
   model?: string
+  providerModelRouteId?: string
   reasoningEffort?: string | null
   serviceTier?: string | null
   claudeReasoningEffort?: string | null

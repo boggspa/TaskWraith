@@ -471,6 +471,7 @@ public struct ProviderModelCatalog: Codable, Sendable, Identifiable {
 public struct ModelOption: Codable, Sendable, Identifiable, Hashable {
     public let id: String
     public let label: String?
+    public let connectionLabel: String?
     public let isDefault: Bool?
     public let disabled: Bool?
     public let disabledReason: String?
@@ -486,10 +487,12 @@ public struct ModelOption: Codable, Sendable, Identifiable, Hashable {
         disabledReason: String? = nil,
         supportedReasoningEfforts: [ReasoningEffortOption]? = nil,
         defaultReasoningEffort: String? = nil,
-        contextWindow: Int? = nil
+        contextWindow: Int? = nil,
+        connectionLabel: String? = nil
     ) {
         self.id = id
         self.label = label
+        self.connectionLabel = connectionLabel
         self.isDefault = isDefault
         self.disabled = disabled
         self.disabledReason = disabledReason
