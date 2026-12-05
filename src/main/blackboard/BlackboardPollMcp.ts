@@ -31,8 +31,9 @@ export function executeBlackboardAwarePollResponse(
   }
 ): EnsemblePollToolResult {
   const now = deps.now?.() || new Date()
+  const chat = input.appChatId ? deps.getChat(input.appChatId) : null
   const blackboardVote = applyBlackboardPollVoteToChat({
-    chat: input.appChatId ? deps.getChat(input.appChatId) : null,
+    chat,
     pollId: input.pollId,
     choice: input.choice,
     voterId: deps.getParticipantIdForRun(input.appRunId) || '',
@@ -40,7 +41,16 @@ export function executeBlackboardAwarePollResponse(
     votedAt: now.toISOString(),
     updatedAtMs: now.getTime()
   })
-  if (!blackboardVote.handled) return input.fallback()
+  if (!blackboardVote.handled) {
+    if (chat?.ensemble?.collaborationMode !== 'team') return input.fallback()
+    return {
+      ok: false,
+      tool: 'ensemble_poll_response',
+      pollId: input.pollId,
+      message: 'No matching Team Blackboard poll was found.',
+      error: 'poll_not_found'
+    }
+  }
   if (!blackboardVote.ok) {
     return {
       ok: false,

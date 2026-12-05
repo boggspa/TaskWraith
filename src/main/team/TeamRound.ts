@@ -74,7 +74,6 @@ const TEAM_ORDERING_TOOLS: ReadonlySet<string> = new Set([
   'ensemble_fanout_all',
   'ensemble_roster_edit',
   'ensemble_brief_update',
-  'ensemble_poll_response',
   'ensemble_propose_goal_complete',
   'scout_brief',
   'schedule_wakeup',

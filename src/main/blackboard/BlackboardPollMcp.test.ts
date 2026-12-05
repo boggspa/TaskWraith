@@ -88,6 +88,22 @@ describe('executeBlackboardAwarePollResponse', () => {
     expect(fallback).not.toHaveBeenCalled()
   })
 
+  it('handles Team Blackboard votes without invoking Panel poll controls', () => {
+    const team = chat([pollEntry()])
+    team.ensemble!.collaborationMode = 'team'
+
+    const matching = run(team)
+    expect(matching.result).toMatchObject({ ok: true, pollId: 'blackboard-poll-1' })
+    expect(matching.deps.saveAndBroadcastChat).toHaveBeenCalledOnce()
+    expect(matching.fallback).not.toHaveBeenCalled()
+
+    team.ensemble!.blackboard = []
+    const missing = run(team)
+    expect(missing.result).toMatchObject({ ok: false, error: 'poll_not_found' })
+    expect(missing.deps.saveAndBroadcastChat).not.toHaveBeenCalled()
+    expect(missing.fallback).not.toHaveBeenCalled()
+  })
+
   it('falls through only when no Blackboard poll matches', () => {
     const { result, fallback } = run(chat([]))
 
