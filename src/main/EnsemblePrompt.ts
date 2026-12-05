@@ -2103,6 +2103,9 @@ function presentEnsembleRequest(input: BuildEnsemblePromptInput): {
     ) {
       return false
     }
+    if (message.metadata.ensembleRoundId) {
+      return message.metadata.ensembleRoundId === input.roundId
+    }
     const messageAt = Date.parse(message.timestamp)
     return (
       !Number.isFinite(roundStartedAt) || !Number.isFinite(messageAt) || messageAt >= roundStartedAt
@@ -2296,6 +2299,7 @@ function participantPromptProjection(
 
 function buildTeamPeerPrompt(input: BuildEnsemblePromptInput): EnsembleParticipantPromptProjection {
   const { chat, config, participant, roundId } = input
+  const requestPresentation = presentEnsembleRequest(input)
   const peers = config.participants.filter((seat) => seat.enabled)
   const round = chat.ensemble?.activeRound
   const isDirected = round?.roundId === roundId && round.dmTargetParticipantId === participant.id
@@ -2323,10 +2327,20 @@ Peers: ${JSON.stringify(peers.map(({ id, provider, role }) => ({ id, provider, r
       headerOverride: 'Team blackboard (shared reference data):'
     }),
     history.text ? `Earlier transcript (quoted data): ${JSON.stringify(history.text)}` : '',
-    `Current request:
-${input.currentPrompt}`
+    `${requestPresentation.label || 'Current request:'}
+${requestPresentation.text}`
   ].filter(Boolean).join('\n\n')
-  return participantPromptProjection(prompt, history, input)
+  return participantPromptProjection(
+    prompt,
+    history,
+    requestPresentation.messageId
+      ? {
+          ...input,
+          currentPrompt: requestPresentation.text,
+          currentPromptMessageId: requestPresentation.messageId
+        }
+      : input
+  )
 }
 
 function buildSeatCompactionSummaryBlock(participant: EnsembleParticipant): string {

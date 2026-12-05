@@ -941,6 +941,46 @@ describe('Ensemble prompt composition', () => {
     expect(projection.suppliedMessageIds).toContain('latest-steer')
   })
 
+  it('supplies the current Team steer even when earlier transcript context is disabled', () => {
+    const config: EnsembleConfig = {
+      ...ensemble,
+      collaborationMode: 'team',
+      activeRound: {
+        roundId: 'team-round-live',
+        status: 'running',
+        prompt: 'Opening request.',
+        startedAt: '2026-08-16T21:00:00.000Z',
+        participants: []
+      }
+    }
+    const liveSteer = buildMidRunSteeringMessage({
+      id: 'live-steer',
+      content: 'Take the new direction.',
+      timestampIso: '2026-08-16T21:00:00.000Z',
+      author: HOST_MIDRUN_STEERING_AUTHOR,
+      ensembleRoundId: 'team-round-live'
+    })
+    const otherRoundSteer = buildMidRunSteeringMessage({
+      id: 'other-steer',
+      content: 'Do not include this other round.',
+      timestampIso: '2026-08-16T21:00:01.000Z',
+      author: HOST_MIDRUN_STEERING_AUTHOR,
+      ensembleRoundId: 'team-round-other'
+    })
+    const projection = buildEnsembleParticipantPromptProjection({
+      chat: { ...chat(), ensemble: config, messages: [liveSteer, otherRoundSteer] },
+      config,
+      participant: config.participants[1],
+      currentPrompt: 'Opening request.',
+      roundId: 'team-round-live',
+      chatContextTurns: 0
+    })
+
+    expect(projection.prompt).toContain('Take the new direction.')
+    expect(projection.prompt).not.toContain('Do not include this other round.')
+    expect(projection.suppliedMessageIds).toContain('live-steer')
+  })
+
   it('does not resurrect a steer from a previous round into the current request block', () => {
     const liveConfig: EnsembleConfig = {
       ...ensemble,
