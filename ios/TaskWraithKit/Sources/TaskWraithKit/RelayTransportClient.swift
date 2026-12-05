@@ -51,6 +51,17 @@ public struct AckResult: Sendable {
     }
 }
 
+/// `AckResult.error` strings are a contract with the session model and the
+/// offline outbox. `timeout` = the link still looks calm but the Mac never
+/// answered; `disconnected` = the socket died with the request in flight.
+/// BOTH are ambiguous post-send (the frame may have been delivered) and must
+/// never be auto-replayed as a mutation. Only a thrown
+/// `TransportError.hostUnavailable` from `request` means provably unsent.
+public enum AckErrors {
+    public static let timeout = "timeout"
+    public static let disconnected = "disconnected"
+}
+
 public enum TransportError: Error, Sendable {
     case invalidRelayUrl
     case notScanned
@@ -109,7 +120,19 @@ public actor RelayTransportClient {
     /// proof the relay socket itself is up.
     private var inboundFrameCount: UInt64 = 0
     private var establishedWaiters: [UUID: CheckedContinuation<Void, Error>] = [:]
-    private var ackWaiters: [String: CheckedContinuation<AckResult, Never>] = [:]
+    /// An in-flight request, tied to the socket generation it was enqueued on.
+    /// A socket teardown resolves only its own waiters as
+    /// `AckErrors.disconnected` (ambiguous post-send — never auto-replay);
+    /// waiters on a newer socket survive an older socket's death.
+    private struct AckWaiter {
+        let continuation: CheckedContinuation<AckResult, Never>
+        let task: URLSessionWebSocketTask
+        let generation: UInt64
+    }
+    private var ackWaiters: [String: AckWaiter] = [:]
+    /// Bumped on every dial; recorded per waiter so a teardown can tell which
+    /// link actually carried the request.
+    private var dialGeneration: UInt64 = 0
     private var requestCounter = 0
 
     private let eventContinuation: AsyncStream<TransportEvent>.Continuation
@@ -132,6 +155,8 @@ public actor RelayTransportClient {
     public var isEstablished: Bool { established }
     public var currentSessionId: String? { bootstrap?.sessionId }
     var establishedWaiterCount: Int { establishedWaiters.count }
+    var ackWaiterCountForTesting: Int { ackWaiters.count }
+    var dialGenerationForTesting: UInt64 { dialGeneration }
     var receivedFrameCount: UInt64 { inboundFrameCount }
     // Test seams (internal, like the ones above): simulate a dialled socket and
     // its establishment state without standing up a relay.
@@ -291,6 +316,10 @@ public actor RelayTransportClient {
             throw TransportError.invalidRelayUrl
         }
         dropConnection()
+        // New link generation: ack waiters enqueued from here on belong to
+        // this socket; the old generation's waiters were already released by
+        // dropConnection() above.
+        dialGeneration &+= 1
         // A rehandshake must not send output queued for the previous socket.
         _ = session.drainOutbox()
         _ = session.takeEstablishedEdge()
@@ -353,8 +382,11 @@ public actor RelayTransportClient {
     public func dropConnection() {
         established = false
         establishmentError = nil
-        wsTask?.cancel(with: .goingAway, reason: nil)
-        wsTask = nil
+        if let task = wsTask {
+            wsTask = nil
+            task.cancel(with: .goingAway, reason: nil)
+            failAckWaiters(for: task, error: AckErrors.disconnected)
+        }
         failEstablishedWaiters(TransportError.hostUnavailable)
     }
 
@@ -365,8 +397,11 @@ public actor RelayTransportClient {
     public func close() {
         established = false
         establishmentError = nil
-        wsTask?.cancel(with: .normalClosure, reason: nil)
-        wsTask = nil
+        if let task = wsTask {
+            wsTask = nil
+            task.cancel(with: .normalClosure, reason: nil)
+            failAckWaiters(for: task, error: AckErrors.disconnected)
+        }
         failEstablishedWaiters(TransportError.hostUnavailable)
         eventContinuation.yield(.closed)
     }
@@ -448,29 +483,41 @@ public actor RelayTransportClient {
         await drainAndTransmit()
     }
 
-    /// Send an action and await its correlated `bridge.ack`.
+    /// Send an action on the live session and await its correlated
+    /// `bridge.ack` — the ack alone decides the command's outcome.
+    ///
+    /// Supervision rule (one owner of the socket): once the session is
+    /// established and a socket is live, the command goes straight out. No
+    /// liveness preflight gates the send — a busy Mac looks like a thinking
+    /// Mac, not a dead relay. Outcomes:
+    /// - a `bridge.ack` resolves with the Mac's result;
+    /// - no answer within `timeoutMs` resolves `AckErrors.timeout`;
+    /// - the socket dying with the request in flight resolves
+    ///   `AckErrors.disconnected` (see `failAckWaiters(for:error:)`).
+    /// Both error outcomes are ambiguous post-send and must never be
+    /// auto-replayed; only the `hostUnavailable` throw below is provably
+    /// unsent, because this guard runs before anything is enqueued.
+    ///
+    /// `skipPeerPreflight` is retained for source compatibility with callers
+    /// that used to share a peer probe; sends no longer wait on any probe.
     public func request(
         _ method: String, params: [String: Any], timeoutMs: Int = 8000,
         skipPeerPreflight: Bool = false
     ) async throws -> AckResult {
-        // A relay ping can succeed while the Mac is asleep. Never enqueue a
-        // user action into that zombie-looking session: prove the encrypted
-        // peer first so callers can reconnect/wake or show a safe notice.
-        // Callers that just completed a shared peer probe pass skipPeerPreflight
-        // so we do not spend a second 6s ping on the same proof.
-        if skipPeerPreflight {
-            guard established, wsTask != nil else { throw TransportError.hostUnavailable }
-        } else {
-            guard await checkPeerAlive() else { throw TransportError.hostUnavailable }
-        }
+        guard established, let task = wsTask else { throw TransportError.hostUnavailable }
         requestCounter += 1
         let requestId = "ios-req-\(requestCounter)"
         var withId = params
         withId["requestId"] = requestId
         let body = try JSONSerialization.data(withJSONObject: withId)
+        let generation = dialGeneration
         return await withCheckedContinuation { (c: CheckedContinuation<AckResult, Never>) in
-            ackWaiters[requestId] = c
-            Task { await self.sendAction(method, params: body) }
+            ackWaiters[requestId] = AckWaiter(
+                continuation: c, task: task, generation: generation)
+            Task {
+                await self.sendOnLiveSocket(
+                    method, params: body, task: task, generation: generation)
+            }
             Task {
                 try? await Task.sleep(nanoseconds: UInt64(timeoutMs) * 1_000_000)
                 self.fireAckTimeout(requestId)
@@ -497,7 +544,37 @@ public actor RelayTransportClient {
 
     private func fireAckTimeout(_ requestId: String) {
         guard let waiter = ackWaiters.removeValue(forKey: requestId) else { return }
-        waiter.resume(returning: AckResult(ok: false, result: nil, error: "timeout"))
+        waiter.continuation.resume(
+            returning: AckResult(ok: false, result: nil, error: AckErrors.timeout))
+    }
+
+    /// Enqueue + transmit a command only while the exact socket its waiter was
+    /// registered on is still the live link (same task, same dial generation).
+    /// After a re-dial the teardown has already resolved the waiter as
+    /// disconnected, and this must NOT enqueue the old command onto the new
+    /// link — a scheduled send re-entering after a redial would otherwise
+    /// replay the command on the fresh socket.
+    private func sendOnLiveSocket(
+        _ method: String, params: Data, task: URLSessionWebSocketTask, generation: UInt64
+    ) async {
+        guard wsTask === task, dialGeneration == generation else {
+            failAckWaiters(for: task, error: AckErrors.disconnected)
+            return
+        }
+        await sendAction(method, params: params)
+    }
+
+    /// Resolve every waiter carried by `task` with the given ambiguous
+    /// post-send error. Called on every socket teardown (drop, close, re-dial,
+    /// receive/send failure) so a dead link never leaks a continuation and
+    /// never leaves a command waiting out its full timeout. The request may
+    /// have reached the Mac, so this is an AckResult error — never a thrown
+    /// hostUnavailable, and never a safe auto-replay.
+    private func failAckWaiters(for task: URLSessionWebSocketTask, error: String) {
+        for (id, waiter) in ackWaiters where waiter.task === task {
+            ackWaiters.removeValue(forKey: id)
+            waiter.continuation.resume(returning: AckResult(ok: false, result: nil, error: error))
+        }
     }
 
     public func ping() async {
@@ -518,6 +595,7 @@ public actor RelayTransportClient {
                 if wsTask === task {
                     established = false
                     wsTask = nil
+                    failAckWaiters(for: task, error: AckErrors.disconnected)
                     failEstablishedWaiters(TransportError.hostUnavailable)
                     eventContinuation.yield(
                         .error(TransportErrorCopy.friendlyMessage(
@@ -573,6 +651,7 @@ public actor RelayTransportClient {
                     if wsTask === task {
                         established = false
                         wsTask = nil
+                        failAckWaiters(for: task, error: AckErrors.disconnected)
                         failEstablishedWaiters(TransportError.hostUnavailable)
                         eventContinuation.yield(
                             .error(TransportErrorCopy.friendlyMessage(
@@ -604,7 +683,7 @@ public actor RelayTransportClient {
                     resultData = try? JSONSerialization.data(
                         withJSONObject: result, options: [.fragmentsAllowed])
                 }
-                waiter.resume(
+                waiter.continuation.resume(
                     returning: AckResult(
                         ok: (obj["ok"] as? Bool) ?? false, result: resultData,
                         error: obj["error"] as? String))
