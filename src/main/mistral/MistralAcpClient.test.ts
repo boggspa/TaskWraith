@@ -270,6 +270,44 @@ describe('normalizeMistralVibePermissionRequest', () => {
     })
   })
 
+  it('translates the dot-qualified Vibe connector identity into the strict TaskWraith spelling', () => {
+    const request = permissionRequest({
+      toolCallId: 'shell-1',
+      title: 'Run shell command',
+      kind: 'other',
+      rawInput: { command: 'git status --porcelain', cwd: '/workspace' },
+      _meta: { tool_name: 'mcp_TaskWraith.run_shell_command', effect_kind: 'tool' }
+    })
+
+    const normalized = normalizeMistralVibePermissionRequest(request)
+
+    expect(normalized).not.toBe(request)
+    expect(normalized.rawToolCall?.rawInput).toEqual({
+      command: 'git status --porcelain',
+      cwd: '/workspace',
+      tool_name: 'TaskWraith__run_shell_command'
+    })
+    expect(mistralTaskWraithBrokerToolRequested(normalized)).toBe(true)
+    expect(resolveStructuredTaskWraithToolRequest(normalized, MISTRAL_NAMESPACES)).toMatchObject({
+      toolName: 'run_shell_command',
+      effectiveToolName: 'run_shell_command'
+    })
+  })
+
+  it('fails closed on an unknown dot-qualified connector tool', () => {
+    const request = permissionRequest({
+      toolCallId: 'unknown-1',
+      kind: 'other',
+      rawInput: {},
+      _meta: { tool_name: 'mcp_TaskWraith.not_a_catalog_tool', effect_kind: 'tool' }
+    })
+
+    const normalized = normalizeMistralVibePermissionRequest(request)
+
+    expect(mistralTaskWraithBrokerToolRequested(normalized)).toBe(false)
+    expect(resolveStructuredTaskWraithToolRequest(normalized, MISTRAL_NAMESPACES)).toBeNull()
+  })
+
   it('translates the read-only scoped server alias without widening its namespace', () => {
     const request = permissionRequest({
       toolCallId: 'read-1',

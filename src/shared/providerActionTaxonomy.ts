@@ -3019,6 +3019,15 @@ const STRICT_TASKWRAITH_MCP_SERVER_NAMES = new Set([
 ])
 
 const STRICT_TASKWRAITH_FLAT_PREFIXES = [
+  // Vibe exposes connector groups dot-qualified (`mcp_TaskWraith.<tool>`).
+  // Hyphenated server names come first: 'mcp_taskwraith-' would otherwise
+  // shadow 'mcp_taskwraith-broker.<tool>' and slice it to 'broker.<tool>'.
+  'mcp_taskwraith-broker.',
+  'mcp_taskwraith-grok.',
+  'mcp_taskwraith-mistral.',
+  'mcp_taskwraith-devin.',
+  'mcp_TaskWraith.',
+  'mcp_taskwraith.',
   'TaskWraith__',
   'mcp_TaskWraith_',
   'mcp_taskwraith-broker_',
@@ -3137,7 +3146,8 @@ function strictUnqualifiedCatalogCanonicalName(
  * prefixes below stay case-EXACT in both modes because that half is the
  * OWNERSHIP CLAIM ("this is TaskWraith's MCP server"), not a tool name — the
  * declared sets already enumerate every casing real transports emit
- * (`TaskWraith` and `taskwraith`, `TaskWraith__` and `mcp_TaskWraith_`), and
+ * (`TaskWraith` and `taskwraith`, `TaskWraith__`, `mcp_TaskWraith_` and the dot-qualified
+ * `mcp_TaskWraith.`), and
  * folding them would let an undeclared `mcp__TASKWRAITH-BROKER__…` spelling
  * claim broker identity.
  */

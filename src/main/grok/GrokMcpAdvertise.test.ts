@@ -432,3 +432,46 @@ describe('shouldAdvertiseTaskWraithMcpToGrok', () => {
     ).toBe(false)
   })
 })
+
+describe('dot-qualified Vibe connector identity', () => {
+  it('accepts mcp_TaskWraith.<tool> as a broker tool request', () => {
+    const request = {
+      toolName: 'use_tool',
+      rawToolCall: {
+        tool_name: 'mcp_TaskWraith.run_shell_command',
+        rawInput: { command: 'npm run test', cwd: '.' }
+      }
+    }
+
+    expect(grokTaskWraithBrokerToolRequested(request)).toBe(true)
+    expect(
+      resolveStructuredTaskWraithToolRequest(request, [
+        'taskwraith-grok',
+        'taskwraith-broker',
+        'TaskWraith'
+      ])
+    ).toMatchObject({
+      toolName: 'run_shell_command',
+      effectiveToolName: 'run_shell_command'
+    })
+  })
+
+  it('still fails closed on an unknown dot-qualified tool', () => {
+    const request = {
+      toolName: 'use_tool',
+      rawToolCall: {
+        tool_name: 'mcp_TaskWraith.not_a_catalog_tool',
+        rawInput: {}
+      }
+    }
+
+    expect(grokTaskWraithBrokerToolRequested(request)).toBe(false)
+    expect(
+      resolveStructuredTaskWraithToolRequest(request, [
+        'taskwraith-grok',
+        'taskwraith-broker',
+        'TaskWraith'
+      ])
+    ).toBeNull()
+  })
+})

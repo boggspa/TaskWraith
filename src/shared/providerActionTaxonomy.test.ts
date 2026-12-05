@@ -32,6 +32,7 @@ import {
   TASKWRAITH_TOOL_ACTIONS,
   TAXONOMY_AUDIT_MCP_TOOL_NAMES,
   TAXONOMY_CAPABILITY_GATEWAY_TOOL_NAMES,
+  claimsTaskWraithMcpNamespace,
   compactProviderActionIdentifier,
   resolveCatalogActionStrict,
   resolveProviderActionStrict,
@@ -831,6 +832,21 @@ describe('provider action taxonomy', () => {
       denied: true,
       code: 'unmapped_catalog_action'
     })
+    expect(resolveCatalogActionStrict('mcp_TaskWraith.run_shell_command')).toMatchObject({
+      ok: true,
+      catalogTool: 'run_shell_command'
+    })
+    expect(resolveCatalogActionStrict('mcp_taskwraith-broker.read_file')).toMatchObject({
+      ok: true,
+      catalogTool: 'read_file'
+    })
+    expect(resolveCatalogActionStrict('mcp_TaskWraith.not_a_catalog_tool')).toMatchObject({
+      ok: false,
+      denied: true,
+      code: 'unmapped_catalog_action'
+    })
+    expect(claimsTaskWraithMcpNamespace('mcp_TaskWraith.run_shell_command')).toBe(true)
+    expect(claimsTaskWraithMcpNamespace('mcp_OtherServer.run_shell_command')).toBe(false)
     for (const untrustedPresentation of [
       'Ask User Question',
       'AskUserQuestion',

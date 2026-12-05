@@ -22,9 +22,14 @@ const GROK_TASKWRAITH_MCP_TOOL_NAMESPACES = [
 
 function unqualifyTaskWraithMcpTool(value: unknown, namespaces: readonly string[]): string | null {
   if (typeof value !== 'string') return null
+  const normalized = value.toLowerCase()
   for (const namespace of namespaces) {
     const prefix = `${namespace}__`
     if (value.startsWith(prefix)) return value.slice(prefix.length) || null
+    // Vibe exposes the connector group dot-qualified (`mcp_TaskWraith.<tool>`);
+    // accept that machine identity exactly like the underscore-qualified form.
+    const dotPrefix = `mcp_${namespace.toLowerCase()}.`
+    if (normalized.startsWith(dotPrefix)) return value.slice(dotPrefix.length) || null
   }
   return null
 }

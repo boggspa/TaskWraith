@@ -127,12 +127,16 @@ function canonicalVibeTaskWraithToolName(machineName: unknown): string | null {
       const lowerAlias = alias.toLowerCase()
       const doubleUnderscorePrefix = `${lowerAlias}__`
       const singleUnderscorePrefix = `${lowerAlias}_`
+      // Vibe exposes the connector group dot-qualified: `mcp_TaskWraith.<tool>`.
+      const mcpDotPrefix = `mcp_${lowerAlias}.`
       const prefixLength = normalizedName.startsWith(doubleUnderscorePrefix)
         ? lowerAlias.length + 2
         : normalizedName.startsWith(singleUnderscorePrefix) &&
             normalizedName.charAt(lowerAlias.length) === '_'
           ? lowerAlias.length + 1
-          : 0
+          : normalizedName.startsWith(mcpDotPrefix)
+            ? mcpDotPrefix.length
+            : 0
       if (!prefixLength) continue
       if (trimmedName.length <= prefixLength) continue
       return `${canonical}__${trimmedName.slice(prefixLength)}`
