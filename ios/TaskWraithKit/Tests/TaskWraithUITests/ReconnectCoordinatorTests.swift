@@ -283,3 +283,18 @@ struct ReconnectBackoffLadderTests {
         #expect(ladder.nextDelay() == 1.5)
     }
 }
+
+@Suite("ReconnectBackoffLadder restore")
+struct ReconnectBackoffLadderRestoreTests {
+    @Test("a restored rung continues the climb and clamps negatives to the first rung")
+    func restoredRungContinues() {
+        var restored = ReconnectBackoffLadder(attempt: 2)
+        #expect(restored.attempt == 2)
+        #expect(restored.nextDelay() == 6)
+        #expect(restored.nextDelay() == 12)
+
+        var clamped = ReconnectBackoffLadder(attempt: -3)
+        #expect(clamped.attempt == 0)
+        #expect(clamped.nextDelay() == 1.5)
+    }
+}
