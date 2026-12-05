@@ -17757,8 +17757,14 @@ function ensembleRoundLiveForSteerAbsorb(
   chatId: string,
   round: Parameters<typeof isEnsembleRoundDispatchLive>[0]
 ): boolean {
+  if (
+    ensembleOrchestratorRef?.canAbsorbMidRunSteering(chatId, round?.roundId, {
+      allowTeamRound: true
+    })
+  ) {
+    return true
+  }
   if (!isEnsembleRoundDispatchLive(round)) return false
-  if (ensembleOrchestratorRef?.canAbsorbMidRunSteering(chatId, round?.roundId)) return true
   if ((round?.pendingWakeupIds?.length || 0) > 0) return true
   if ((round?.sleepingParticipantIds?.length || 0) > 0) return true
   return RUN_MANAGER_PROVIDERS.some((provider) =>
@@ -51239,7 +51245,7 @@ if (isGeminiMcpBridgeProcess) {
             midRunSteeringAbsorbEligible({
               mode: 'steer',
               roundLive: ensembleRoundLiveForSteerAbsorb(action.threadId, absorbRound),
-              text,
+              text: steerProviderPrompt,
               hasImageAttachments: Boolean(action.imageAttachments?.length),
               hasDmTarget: Boolean(dmTargetParticipantId),
               hasDiscordContext: false,
@@ -51250,6 +51256,7 @@ if (isGeminiMcpBridgeProcess) {
               chatId: action.threadId,
               text: steerProviderPrompt,
               roundId: absorbRound.roundId,
+              allowTeamRound: true,
               ...(steerImagePaths.length
                 ? {
                     imageAttachments: steerImagePaths.map((imagePath) => ({
@@ -51263,6 +51270,7 @@ if (isGeminiMcpBridgeProcess) {
               ...(action.origin ? { origin: action.origin } : {})
             })
             if (absorbed?.status === 'steered') {
+              await AppStore.awaitChatRecordPersisted(action.threadId)
               broadcastThreadUpdate(action.threadId, { remoteProjectionSnapshot: false })
               pushRemoteTaskCardDelta(action.threadId)
               return { ok: true, ...absorbed }
