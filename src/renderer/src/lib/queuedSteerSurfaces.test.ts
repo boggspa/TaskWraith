@@ -80,13 +80,13 @@ describe('a slash-command round refusal is not treated as a send', () => {
   // ran on ignored/busy/no-receipt too: draft cleared, attachments dropped and
   // the Thinking badge lit for a round that was never started.
   it('classifies the receipt instead of assuming the round started', () => {
-    expect(handler).toContain(squash('ensembleRoundDispatchRefusal(settled)'))
+    expect(handler).toContain(squash('ensembleRoundDispatchRefusal(receipt)'))
     expect(handler).not.toContain(squash('.then(() => {'))
   })
 
-  it('re-sends a refused steer as an ordinary round so it still lands', () => {
-    expect(handler).toContain(squash("slashRoundMode === 'steer' && ensembleRoundDispatchRefusal("))
-    expect(handler).toContain(squash("...slashRoundPayload, mode: 'normal'"))
+  it('submits the slash command through the steer path exactly once', () => {
+    expect(handler).toContain(squash("...slashRoundPayload, mode: 'steer'"))
+    expect(handler.match(/\.runEnsembleRound\(/g)).toHaveLength(1)
   })
 
   it('reports the refusal and returns before any success side effect', () => {

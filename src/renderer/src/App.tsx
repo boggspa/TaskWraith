@@ -14726,9 +14726,12 @@ function App(): React.JSX.Element {
           }
           window.api.saveChat(updatedRunChat)
         }
-        const mode = isEnsembleActiveRoundDispatchLive(runChat.ensemble?.activeRound)
-          ? ('queue' as const)
-          : ('normal' as const)
+        const scheduled = Boolean(request.scheduledTaskId || request.scheduledRunAt)
+        const mode = scheduled
+          ? isEnsembleActiveRoundDispatchLive(runChat.ensemble?.activeRound)
+            ? ('queue' as const)
+            : ('normal' as const)
+          : ('steer' as const)
         // Keep the configured policy on the wire until MAIN resolves the
         // prompt against its authoritative roster. Renderer ids are only
         // hints and may coexist with a multi-participant routing request.
@@ -18012,10 +18015,9 @@ function App(): React.JSX.Element {
   }
 
   /**
-   * Steer is append-now / deliver-at-boundary. Ensemble text steering is
-   * absorbed by main into the live round; solo steering appends the user row
-   * immediately and leaves the active provider turn untouched, then the
-   * durable queue resumes the same provider session at its natural boundary.
+   * Main handles Team and Panel steering and acknowledges after persisting the
+   * user message. Solo steering appends the user row and uses the durable run
+   * queue to resume the provider session at its next supported boundary.
    */
   const handleSteer = async (
     overrideModel?: string,
@@ -18056,13 +18058,6 @@ function App(): React.JSX.Element {
 
     const targetChat = request.chatRecord || currentChat
     if (targetChat?.chatKind === 'ensemble') {
-      // Single-flight: ignore a re-entrant Steer click for this chat while the
-      // previous dispatch's IPC round-trip is still in flight (the button is
-      // never disabled on the ensemble path, so a fast double-click would
-      // otherwise fire two independent steers).
-      if (ensembleSteerInFlightChatIdsRef.current.has(targetChatId)) {
-        return
-      }
       // A direct composer Steer must preserve the same participant hints as a
       // normal send. MAIN resolves those hints against the current roster and
       // clamps fan-out only after it proves the prompt targets one seat.
@@ -18076,7 +18071,6 @@ function App(): React.JSX.Element {
         targetChat.ensemble?.fanoutPolicy,
         targetChat.ensemble?.concurrentModeEnabled
       )
-      ensembleSteerInFlightChatIdsRef.current.add(targetChatId)
       // Main acknowledges only after the accepted steer is durably persisted.
       // The transcript can therefore show the routed message while this await
       // is still pending. Consume the exact draft now, with edit-aware rollback
@@ -18099,6 +18093,15 @@ function App(): React.JSX.Element {
         ...(dmTargetParticipantId ? { dmTargetParticipantId } : {}),
         ...(rewind ? { rewind } : {}),
         ...(exactPickerParticipantId ? { exactPickerParticipantId } : {}),
+        ...(request.discordContextSnapshots?.length
+          ? { discordContextSnapshots: request.discordContextSnapshots }
+          : {}),
+        ...(request.externalPathGrants?.length
+          ? { externalPathGrants: request.externalPathGrants }
+          : {}),
+        ...(request.projectReferenceContextSelection
+          ? { projectReferenceContextSelection: request.projectReferenceContextSelection }
+          : {}),
         imageAttachments: request.imageAttachments.map((attachment) => ({
           id: attachment.id,
           path: attachment.path,
@@ -18108,38 +18111,22 @@ function App(): React.JSX.Element {
         }))
       }
       try {
-        // Keep the explicit steer intent on the wire. Main absorbs a plain
-        // text interjection into a genuinely-live round without cancellation;
-        // shape-changing requests (attachments/directed routing) retain their
-        // separate round boundary, and an idle chat starts normally.
-        let result = await window.api.runEnsembleRound({
+        const result = await window.api.runEnsembleRound({
           ...ensembleRoundPayload,
           mode: 'steer'
         })
         if (!isAcceptedEnsembleSteerResult(result)) {
-          // A STEER MUST LAND. A refusal here is main stating it did not retain
-          // the prompt -- isAcceptedEnsembleSteerResult admits exactly the
-          // statuses that prove retention -- so re-dispatching cannot
-          // double-deliver. Send it as an ordinary round instead: a live round
-          // QUEUES it (full retention, delivered at the next boundary) and an
-          // idle chat starts it. Previously this returned, and the text was
-          // only restored to the composer when the user had not typed since --
-          // so a user who kept typing simply lost what they had sent.
-          //
-          // The steer lane is chosen upstream by a predicate that reports live
-          // during a turn handoff while main's absorb gate refuses, so this
-          // refusal is routine rather than exceptional.
-          result = await window.api.runEnsembleRound({
-            ...ensembleRoundPayload,
-            mode: 'normal'
-          })
-        }
-        if (!isAcceptedEnsembleSteerResult(result)) {
           draftSubmission?.restoreIfUntouched()
+          settleProjectReferenceContextForRequest(request, 'rejected')
+          const refusal = ensembleRoundDispatchRefusal(result)
+          if (refusal) {
+            appendThreadRawLog(targetChatId, { type: 'stderr', content: refusal.message })
+          }
           return
         }
         draftSubmission?.commit()
-        clearComposerAttachmentsForSubmittedRequest(request)
+        if (!request.existingPrompt) clearSubmittedExecutionStackContext(request, targetChatId)
+        settleProjectReferenceContextForRequest(request, 'accepted')
         // `isThinking` is the visible main transcript's badge; a pane steer of
         // a non-visible chat must not flip it (same gate as the queued steer).
         if (targetChatId === (currentChatIdRef.current || currentChat?.appChatId)) {
@@ -18148,9 +18135,8 @@ function App(): React.JSX.Element {
         void refreshSingleChat(targetChatId)
       } catch (error) {
         draftSubmission?.restoreIfUntouched()
+        settleProjectReferenceContextForRequest(request, 'rejected')
         throw error
-      } finally {
-        ensembleSteerInFlightChatIdsRef.current.delete(targetChatId)
       }
       return
     }
@@ -28054,9 +28040,6 @@ function App(): React.JSX.Element {
       chat.ensemble.fanoutPolicy,
       chat.ensemble.concurrentModeEnabled
     )
-    const slashRoundMode = isEnsembleActiveRoundDispatchLive(chat.ensemble.activeRound)
-      ? 'steer'
-      : 'normal'
     const slashRoundPayload = {
       chatId: chat.appChatId,
       prompt: promptText,
@@ -28071,16 +28054,9 @@ function App(): React.JSX.Element {
       }))
     }
     void window.api
-      .runEnsembleRound({ ...slashRoundPayload, mode: slashRoundMode })
-      .then(async (receipt) => {
-        // A STEER MUST LAND. A refusal is main stating it did not retain the
-        // prompt, so re-sending as an ordinary round cannot double-deliver: a
-        // live round queues it, an idle chat starts it.
-        const settled =
-          slashRoundMode === 'steer' && ensembleRoundDispatchRefusal(receipt)
-            ? await window.api.runEnsembleRound({ ...slashRoundPayload, mode: 'normal' })
-            : receipt
-        const refusal = ensembleRoundDispatchRefusal(settled)
+      .runEnsembleRound({ ...slashRoundPayload, mode: 'steer' })
+      .then((receipt) => {
+        const refusal = ensembleRoundDispatchRefusal(receipt)
         if (refusal) {
           // Every refusal arrives as a FULFILLED promise, so this used to fall
           // straight through: the draft was cleared, the attachments dropped

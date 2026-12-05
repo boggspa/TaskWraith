@@ -28,7 +28,7 @@ export const isQueuedDesktopRunQueueJob = (job: RunQueueJob): boolean =>
   (job.status === 'queued' || job.status === 'steer_promoting') && !isRemoteComposerRunQueueJob(job)
 
 export const acceptedEnsembleRunQueueWrapperReason = (input: {
-  mode: 'normal' | 'queue'
+  mode: 'normal' | 'queue' | 'steer'
   scheduledTaskId?: string
   scheduledRunAt?: string
 }): string | null => {
