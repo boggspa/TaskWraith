@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { normalizeCatalogueChatRecord } from '../store/ThreadCatalogueNormalize'
 import type { ChatRecord } from '../store/types'
 import { createDefaultEnsembleConfig } from '../EnsembleDefaults'
-import { createTeamConfig, teamPeerRoster } from './TeamRound'
+import { createTeamConfig, isTeamOrderingTool, teamPeerRoster } from './TeamRound'
 
 describe('durable Team identity', () => {
   const defaults = createDefaultEnsembleConfig('codex')
@@ -44,5 +44,16 @@ describe('durable Team identity', () => {
     expect(() =>
       teamPeerRoster({ ...team, participants: [team.participants[0]!, team.participants[0]!] })
     ).toThrow('unique')
+  })
+
+  it('treats ensemble_send as peer messaging, not an ordering action', () => {
+    expect(isTeamOrderingTool('ensemble_send', { to: 'ensemble-codex', message: 'hi' })).toBe(false)
+    expect(isTeamOrderingTool('ensemble_send', { to: 'user', message: 'done' })).toBe(false)
+  })
+
+  it('still treats delegation and turn-handoff tools as Team ordering', () => {
+    expect(isTeamOrderingTool('ensemble_fanout', {})).toBe(true)
+    expect(isTeamOrderingTool('ensemble_yield', {})).toBe(true)
+    expect(isTeamOrderingTool('ensemble_control', { action: 'assign_work' })).toBe(true)
   })
 })

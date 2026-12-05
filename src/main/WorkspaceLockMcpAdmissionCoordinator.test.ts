@@ -883,6 +883,19 @@ describe('Team peer control admission', () => {
     expect(result).toMatchObject({ ok: true })
   })
 
+  it.each([
+    ['peer note', { to: 'ensemble-codex', message: 'I am taking the parser.' }],
+    ['User note', { to: 'user', message: 'Parser is done.' }]
+  ])('admits ensemble_send as a visible %s for every Team peer', async (_label, args) => {
+    const coordinator = new WorkspaceLockMcpAdmissionCoordinator(
+      dependencies({
+        getChat: () => ({ ensemble: { collaborationMode: 'team' } })
+      })
+    )
+    const result = await coordinator.admit(input({ toolName: 'ensemble_send', args }))
+    expect(result).toMatchObject({ ok: true })
+  })
+
   it.each(['ensemble_yield', 'ensemble_fanout', 'ensemble_lane_result', 'ensemble_control'])(
     'rejects %s from a Team scope, including a context with just the canonical chat binding',
     async (toolName) => {

@@ -63,9 +63,11 @@ export function teamPeerRoster(config: EnsembleConfig): EnsembleParticipant[] {
   return peers
 }
 
+// `ensemble_send` is deliberately absent: it is a visible note to peers (or the
+// durable User transcript), not an ordering action, so every Team peer may use
+// it to coordinate without taking over another seat's work.
 const TEAM_ORDERING_TOOLS: ReadonlySet<string> = new Set([
   'ensemble_yield',
-  'ensemble_send',
   'ensemble_control',
   'ensemble_bossman_control',
   'ensemble_await',

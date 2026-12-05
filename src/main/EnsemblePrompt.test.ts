@@ -4246,6 +4246,19 @@ describe('slim resumed-turn prompt shape', () => {
     expect(prompt).toContain('use blackboard_read to check shared notes and polls')
   })
 
+  it('tells every Team peer how to use ensemble_send for visible teammate notes', () => {
+    const config: EnsembleConfig = { ...ensemble, collaborationMode: 'team' }
+    const prompt = buildEnsembleParticipantPrompt({
+      chat: { ...chat(), ensemble: config },
+      config,
+      participant: config.participants.find((entry) => entry.id === 'claude')!,
+      currentPrompt: 'Split the work.',
+      roundId: 'round-team-send'
+    })
+    expect(prompt).toContain('When ensemble_send is listed, use it for short visible notes to teammates')
+    expect(prompt).toContain('Use to: "user" only for a durable transcript message')
+  })
+
   it('flags unseen-count on the full-briefing blackboard digest and stays quiet when all seen', () => {
     const base = chat()
     const blackboard = [
