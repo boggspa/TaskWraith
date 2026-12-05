@@ -267,3 +267,29 @@ public struct ReconnectCoordinator: Sendable, Equatable {
         return action
     }
 }
+
+/// The auto-retry ladder the supervisor owns: 1.5 s, 3 s, 6 s, 12 s, then 24 s
+/// for every later rung. A plain value type, so the policy is asserted without
+/// a clock. Only an explicit user retry resets it. The timer's own path must
+/// never reset it, or the ladder can never climb past its first rung.
+public struct ReconnectBackoffLadder: Sendable, Equatable {
+    public static let firstDelay: TimeInterval = 1.5
+    /// Doublings stop at this rung: 1.5 * 2^4 = 24 s, which is the ceiling.
+    public static let maxDoublings = 4
+
+    public private(set) var attempt: Int = 0
+
+    public init() {}
+
+    /// The delay before the next retry. Advances the ladder by one rung.
+    public mutating func nextDelay() -> TimeInterval {
+        let delay = Self.firstDelay * pow(2.0, Double(min(attempt, Self.maxDoublings)))
+        attempt += 1
+        return delay
+    }
+
+    /// Only an explicit user retry calls this.
+    public mutating func reset() {
+        attempt = 0
+    }
+}

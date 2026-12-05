@@ -254,3 +254,32 @@ struct ReconnectCoordinatorTests {
         #expect(ignores == 2)
     }
 }
+
+@Suite("ReconnectBackoffLadder")
+struct ReconnectBackoffLadderTests {
+    @Test("climbs 1.5s, 3s, 6s, 12s, then holds at 24s")
+    func climbsAndHolds() {
+        var ladder = ReconnectBackoffLadder()
+        let delays = (0..<7).map { _ in ladder.nextDelay() }
+        #expect(delays == [1.5, 3, 6, 12, 24, 24, 24])
+    }
+
+    @Test("advancing the ladder from the timer path never resets it")
+    func timerPathDoesNotReset() {
+        var ladder = ReconnectBackoffLadder()
+        _ = ladder.nextDelay()
+        _ = ladder.nextDelay()
+        _ = ladder.nextDelay()
+        #expect(ladder.attempt == 3)
+        #expect(ladder.nextDelay() == 12)
+    }
+
+    @Test("only an explicit user reset returns the ladder to 1.5s")
+    func userResetStartsOver() {
+        var ladder = ReconnectBackoffLadder()
+        for _ in 0..<5 { _ = ladder.nextDelay() }
+        ladder.reset()
+        #expect(ladder.attempt == 0)
+        #expect(ladder.nextDelay() == 1.5)
+    }
+}
