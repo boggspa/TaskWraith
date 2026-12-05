@@ -145,7 +145,7 @@ describe.skipIf(!enabled)('Swift ↔ Node live interop', () => {
     await relay?.close()
   })
 
-  it('pairs, snapshots, acts, and survives a trusted reconnect', async () => {
+  it('pairs, snapshots, acts, and survives a trusted reconnect and live handoff', async () => {
     const begin = runtime.beginPairing('Interop iPad')
     const bootstrapJson = JSON.stringify(begin.bootstrap.bootstrapPayload)
 
@@ -188,16 +188,17 @@ describe.skipIf(!enabled)('Swift ↔ Node live interop', () => {
     // (1) Pairing: the Swift-derived confirm code equals the Mac's prompt code.
     const confirmLine = lines.find((l) => l.startsWith('CONFIRM '))
     expect(confirmLine).toBeDefined()
-    expect(prompts.length).toBeGreaterThanOrEqual(1)
+    expect(prompts).toHaveLength(1)
     expect(confirmLine).toBe(`CONFIRM ${prompts[0].code}`)
 
     // (2) Snapshot, (3) action accepted, (4) trusted reconnect.
     expect(lines).toContain('SNAPSHOT ok')
     expect(lines).toContain('ACK true')
     expect(lines).toContain('RECONNECT ok')
+    expect(lines).toContain('HANDOFF ok')
     expect(lines).toContain('DONE')
 
     // The allowlisted cancelRun reached the real executor through the router.
-    expect(calls).toContain('executeCancelRun')
+    expect(calls.filter((call) => call === 'executeCancelRun')).toHaveLength(2)
   }, 60_000)
 })

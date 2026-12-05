@@ -63,10 +63,20 @@ export interface RemoteTransportClientOptions {
   maxReconnectDelayMs?: number
 }
 
+const MAX_HANDOFF_CANDIDATES = 4
+
+interface PendingHandoffCandidate {
+  session: E2eeSession
+  promoted: boolean
+  closedByRelay: boolean
+  promoteResolver?: (ok: boolean) => void
+}
+
 export class RemoteTransportClient {
   private readonly opts: RemoteTransportClientOptions
   private session: E2eeSession | null = null
   private socket: TransportSocket | null = null
+  private readonly candidates = new Map<string, PendingHandoffCandidate>()
   private relayUrl = ''
   private sessionId = ''
   private connected = false
@@ -127,9 +137,19 @@ export class RemoteTransportClient {
     return this.trustedPeerRaw
   }
 
+  private clearCandidates(): void {
+    for (const entry of this.candidates.values()) {
+      entry.closedByRelay = true
+      entry.promoteResolver?.(false)
+      entry.promoteResolver = undefined
+    }
+    this.candidates.clear()
+  }
+
   dispose(): void {
     this.disposed = true
     this.stopPing()
+    this.clearCandidates()
     this.socket?.close()
     this.socket = null
     this.session = null
@@ -138,16 +158,19 @@ export class RemoteTransportClient {
 
   private pendingPeerRaw: Buffer | null = null
 
-  private openSocket(): void {
-    if (this.disposed) return
-    this.session = new E2eeSession({
+  private buildSession(overrides: {
+    send: (frame: E2eeFrame) => void
+    trustPeer: (peerRaw: Buffer, code: string) => boolean | Promise<boolean>
+    onError?: (err: Error) => void
+  }): E2eeSession {
+    return new E2eeSession({
       role: 'mac',
       sessionId: this.sessionId,
       identityKeyPair: this.opts.identityKeyPair,
       peerIdentityPublicKey: this.trustedPeerRaw
         ? importRawEd25519PublicKey(this.trustedPeerRaw)
         : undefined,
-      send: (frame: E2eeFrame) => this.socket?.send(JSON.stringify(frame)),
+      send: overrides.send,
       onAppMessage: (method, params) => this.opts.onMessage?.(method, params),
       // The confirm code surfaces from decideTrust (unpinned path only) so a
       // trusted reconnect never re-prompts the user.
@@ -159,24 +182,191 @@ export class RemoteTransportClient {
       },
       onPong: () => this.onPong(),
       onReplayGap: () => this.opts.onReplayGap?.(),
-      trustPeer: (peerRaw, code) => this.decideTrust(peerRaw, code),
+      trustPeer: overrides.trustPeer,
+      onError: overrides.onError,
       log: this.opts.log
+    })
+  }
+
+  private openSocket(): void {
+    if (this.disposed) return
+    this.clearCandidates()
+    let activeSocket: TransportSocket | null = null
+    this.session = this.buildSession({
+      send: (frame: E2eeFrame) => {
+        if (this.socket && this.socket === activeSocket) {
+          this.socket.send(JSON.stringify(frame))
+        }
+      },
+      trustPeer: (peerRaw, code) => this.decideTrust(peerRaw, code)
     })
 
     const url = `${this.relayUrl.replace(/\/$/, '')}/v1/session/${this.sessionId}`
-    this.socket = this.opts.socketFactory(
+    activeSocket = this.opts.socketFactory(
       url,
-      { 'x-taskwraith-role': 'mac', 'x-taskwraith-protocol': E2EE_PROTOCOL },
       {
-        onOpen: () => this.session?.start(),
-        onMessage: (data) => {
-          const frame = parseFrame(data)
-          if (frame) void this.session?.handleFrame(frame)
+        'x-taskwraith-role': 'mac',
+        'x-taskwraith-protocol': E2EE_PROTOCOL,
+        'x-taskwraith-handoff': 'authenticated'
+      },
+      {
+        onOpen: () => {
+          if (this.socket === activeSocket) this.session?.start()
         },
-        onClose: () => this.onSocketClosed(),
+        onMessage: (data) => {
+          if (!activeSocket || this.socket !== activeSocket) return
+          this.handleSocketMessage(data, activeSocket)
+        },
+        onClose: () => {
+          if (this.socket === activeSocket) this.onSocketClosed()
+        },
         onError: (err) => this.opts.log?.(`[transport] socket error: ${err.message}`)
       }
     )
+    this.socket = activeSocket
+  }
+
+  private handleSocketMessage(data: string, activeSocket: TransportSocket): void {
+    if (data.includes('"relay.candidate')) {
+      let envelope: Record<string, unknown> | null = null
+      try {
+        const parsed = JSON.parse(data) as unknown
+        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+          envelope = parsed as Record<string, unknown>
+        }
+      } catch {
+        envelope = null
+      }
+      if (envelope && typeof envelope.t === 'string') {
+        const candidateId = typeof envelope.candidateId === 'string' ? envelope.candidateId : null
+        if (
+          envelope.t === 'relay.candidateClosed' ||
+          envelope.t === 'relay.candidatePromoteRejected'
+        ) {
+          if (candidateId) {
+            const entry = this.candidates.get(candidateId)
+            this.candidates.delete(candidateId)
+            if (entry) {
+              entry.closedByRelay = true
+              entry.promoteResolver?.(false)
+              entry.promoteResolver = undefined
+            }
+          }
+          return
+        }
+        if (envelope.t === 'relay.candidatePromoted') {
+          if (!candidateId) return
+          const entry = this.candidates.get(candidateId)
+          if (!entry || !entry.promoteResolver) return
+          entry.promoted = true
+          this.candidates.delete(candidateId)
+          if (this.session) {
+            entry.session.adoptAppState(this.session)
+          }
+          this.session = entry.session
+          const resolve = entry.promoteResolver
+          entry.promoteResolver = undefined
+          resolve(true)
+          return
+        }
+        if (envelope.t === 'relay.candidateFrame') {
+          if (!candidateId) return
+          const frame =
+            envelope.frame && typeof envelope.frame === 'object'
+              ? parseFrame(JSON.stringify(envelope.frame))
+              : null
+          if (!frame) {
+            this.rejectCandidate(candidateId, activeSocket)
+            return
+          }
+          this.handleCandidateFrame(candidateId, frame, activeSocket)
+          return
+        }
+      }
+    }
+    const frame = parseFrame(data)
+    if (frame) void this.session?.handleFrame(frame)
+  }
+
+  private rejectCandidate(candidateId: string, activeSocket: TransportSocket): void {
+    this.candidates.delete(candidateId)
+    if (!this.disposed && this.socket === activeSocket) {
+      activeSocket.send(JSON.stringify({ t: 'relay.rejectCandidate', candidateId }))
+    }
+  }
+
+  private handleCandidateFrame(
+    candidateId: string,
+    frame: E2eeFrame,
+    activeSocket: TransportSocket
+  ): void {
+    let entry = this.candidates.get(candidateId)
+    if (!entry) {
+      // Only a pre-pinned pairing may authenticate as a handoff candidate,
+      // and every candidate handshake must open with a matching clientHello.
+      if (
+        !this.trustedPeerRaw ||
+        frame.t !== 'clientHello' ||
+        frame.protocol !== E2EE_PROTOCOL ||
+        frame.sessionId !== this.sessionId
+      ) {
+        this.rejectCandidate(candidateId, activeSocket)
+        return
+      }
+      while (this.candidates.size >= MAX_HANDOFF_CANDIDATES) {
+        const oldestId = this.candidates.keys().next().value
+        if (!oldestId) break
+        this.rejectCandidate(oldestId, activeSocket)
+      }
+      const candidateEntry: PendingHandoffCandidate = {
+        // Assigned immediately below.
+        session: null as unknown as E2eeSession,
+        promoted: false,
+        closedByRelay: false
+      }
+      const candidateSession = this.buildSession({
+        send: (outFrame) => {
+          if (this.disposed || this.socket !== activeSocket) return
+          if (candidateEntry.promoted) {
+            activeSocket.send(JSON.stringify(outFrame))
+          } else {
+            activeSocket.send(
+              JSON.stringify({ t: 'relay.candidateSend', candidateId, frame: outFrame })
+            )
+          }
+        },
+        trustPeer: (peerRaw) => {
+          if (this.disposed || this.socket !== activeSocket) return false
+          if (!this.trustedPeerRaw || !this.trustedPeerRaw.equals(peerRaw)) return false
+          const current = this.candidates.get(candidateId)
+          if (!current || current.session !== candidateSession || current.promoteResolver) {
+            return false
+          }
+          // Wait for the relay's exact `relay.candidatePromoted` receipt before
+          // switching `this.session` or adopting incumbent app state, so a race
+          // where the candidate expires/disconnects mid-auth leaves the
+          // incumbent's crypto and seat completely untouched.
+          return new Promise<boolean>((resolve) => {
+            current.promoteResolver = resolve
+            activeSocket.send(JSON.stringify({ t: 'relay.promoteCandidate', candidateId }))
+          })
+        },
+        onError: () => {
+          if (candidateEntry.promoted) return
+          if (candidateEntry.closedByRelay) {
+            this.candidates.delete(candidateId)
+            return
+          }
+          this.rejectCandidate(candidateId, activeSocket)
+        }
+      })
+      candidateEntry.session = candidateSession
+      candidateSession.start()
+      entry = candidateEntry
+      this.candidates.set(candidateId, entry)
+    }
+    if (entry.promoteResolver) return
+    void entry.session.handleFrame(frame)
   }
 
   /** Trust decision:
@@ -260,6 +450,7 @@ export class RemoteTransportClient {
 
   private onSocketClosed(): void {
     this.stopPing()
+    this.clearCandidates()
     this.setConnected(false)
     this.socket = null
     if (this.disposed || !this.trustedPeerRaw) {

@@ -215,3 +215,271 @@ describe('taskwraith-relay round-trip', () => {
     expect(await closed.promise).toBe(4001)
   })
 })
+
+describe('taskwraith-relay authenticated handoff', () => {
+  it('keeps an incumbent iphone alive when a silent or unpromoted candidate arrives', async () => {
+    relay = await createRelayServer({ handoffTimeoutMs: 120 })
+    const url = `ws://127.0.0.1:${relay.port}/v1/session/${SESSION_ID}`
+
+    const mac = new WebSocket(url, {
+      headers: {
+        'x-taskwraith-role': 'mac',
+        'x-taskwraith-handoff': 'authenticated'
+      }
+    })
+    openSockets.push(mac)
+    const macClosed = deferred<number>()
+    const macMessages: string[] = []
+    mac.on('message', (d) => macMessages.push(d.toString()))
+    mac.on('close', (code) => macClosed.resolve(code))
+    await new Promise<void>((resolve, reject) => {
+      mac.on('open', () => resolve())
+      mac.on('error', reject)
+    })
+
+    const incumbent = new WebSocket(url, { headers: { 'x-taskwraith-role': 'iphone' } })
+    openSockets.push(incumbent)
+    let incumbentClosed = false
+    incumbent.on('close', () => {
+      incumbentClosed = true
+    })
+    await new Promise<void>((resolve, reject) => {
+      incumbent.on('open', () => resolve())
+      incumbent.on('error', reject)
+    })
+
+    // Silent newcomer opens and never promotes -> expires with 4008, incumbent untouched.
+    const newcomer = new WebSocket(url, { headers: { 'x-taskwraith-role': 'iphone' } })
+    openSockets.push(newcomer)
+    const newcomerClosed = deferred<number>()
+    newcomer.on('close', (code) => newcomerClosed.resolve(code))
+    await new Promise<void>((resolve, reject) => {
+      newcomer.on('open', () => resolve())
+      newcomer.on('error', reject)
+    })
+
+    expect(await newcomerClosed.promise).toBe(4008)
+    expect(incumbentClosed).toBe(false)
+    expect(incumbent.readyState).toBe(WebSocket.OPEN)
+
+    incumbent.send('{"t":"incumbent-still-live"}')
+    await new Promise((r) => setTimeout(r, 30))
+    expect(macMessages).toContain('{"t":"incumbent-still-live"}')
+  })
+
+  it('promotes a candidate only on relay.promoteCandidate and isolates incumbent traffic until then', async () => {
+    relay = await createRelayServer({})
+    const url = `ws://127.0.0.1:${relay.port}/v1/session/${SESSION_ID}`
+
+    const mac = new WebSocket(url, {
+      headers: {
+        'x-taskwraith-role': 'mac',
+        'x-taskwraith-handoff': 'authenticated'
+      }
+    })
+    openSockets.push(mac)
+    const candidateFramePromise = deferred<{ candidateId: string; frame: unknown }>()
+    const macRawMessages: string[] = []
+    mac.on('message', (data) => {
+      const text = data.toString()
+      macRawMessages.push(text)
+      const parsed = JSON.parse(text) as { t?: string; candidateId?: string; frame?: unknown }
+      if (parsed.t === 'relay.candidateFrame' && parsed.candidateId) {
+        candidateFramePromise.resolve({ candidateId: parsed.candidateId, frame: parsed.frame })
+      }
+    })
+    await new Promise<void>((resolve, reject) => {
+      mac.on('open', () => resolve())
+      mac.on('error', reject)
+    })
+
+    const incumbent = new WebSocket(url, { headers: { 'x-taskwraith-role': 'iphone' } })
+    openSockets.push(incumbent)
+    const incumbentClosed = deferred<number>()
+    const incumbentMessages: string[] = []
+    incumbent.on('message', (d) => incumbentMessages.push(d.toString()))
+    incumbent.on('close', (code) => incumbentClosed.resolve(code))
+    await new Promise<void>((resolve, reject) => {
+      incumbent.on('open', () => resolve())
+      incumbent.on('error', reject)
+    })
+
+    const newcomer = new WebSocket(url, { headers: { 'x-taskwraith-role': 'iphone' } })
+    openSockets.push(newcomer)
+    const newcomerMessages: string[] = []
+    newcomer.on('message', (d) => newcomerMessages.push(d.toString()))
+    await new Promise<void>((resolve, reject) => {
+      newcomer.on('open', () => resolve())
+      newcomer.on('error', reject)
+    })
+
+    // Newcomer's frame arrives wrapped as a candidate frame; incumbent stays open.
+    newcomer.send('{"t":"clientHello","probe":1}')
+    const { candidateId, frame } = await candidateFramePromise.promise
+    expect(frame).toEqual({ t: 'clientHello', probe: 1 })
+    expect(incumbent.readyState).toBe(WebSocket.OPEN)
+
+    // Unknown candidate promotion is ignored and never evicts incumbent.
+    mac.send(JSON.stringify({ t: 'relay.promoteCandidate', candidateId: 'bogus-id' }))
+    await new Promise((r) => setTimeout(r, 30))
+    expect(incumbent.readyState).toBe(WebSocket.OPEN)
+
+    // Mac replies to candidate directly; incumbent does not receive candidate traffic.
+    mac.send(
+      JSON.stringify({ t: 'relay.candidateSend', candidateId, frame: { t: 'serverHello', ok: 1 } })
+    )
+    await new Promise((r) => setTimeout(r, 30))
+    expect(newcomerMessages).toContain('{"t":"serverHello","ok":1}')
+    expect(incumbentMessages).toEqual([])
+
+    // Promoting the verified candidate evicts incumbent with 4006, emits exact
+    // relay.candidatePromoted receipt to Mac, and routes newcomer raw.
+    mac.send(JSON.stringify({ t: 'relay.promoteCandidate', candidateId }))
+    expect(await incumbentClosed.promise).toBe(4006)
+    expect(macRawMessages).toContain(JSON.stringify({ t: 'relay.candidatePromoted', candidateId }))
+
+    newcomer.send('{"t":"after-promote"}')
+    await new Promise((r) => setTimeout(r, 30))
+    expect(macRawMessages).toContain('{"t":"after-promote"}')
+  })
+
+  it('bounds pending candidates per room without touching the incumbent', async () => {
+    relay = await createRelayServer({ maxPendingCandidates: 2 })
+    const url = `ws://127.0.0.1:${relay.port}/v1/session/${SESSION_ID}`
+
+    const mac = new WebSocket(url, {
+      headers: {
+        'x-taskwraith-role': 'mac',
+        'x-taskwraith-handoff': 'authenticated'
+      }
+    })
+    openSockets.push(mac)
+    const closedNotifications: string[] = []
+    mac.on('message', (data) => {
+      const parsed = JSON.parse(data.toString()) as { t?: string; candidateId?: string }
+      if (parsed.t === 'relay.candidateClosed' && parsed.candidateId) {
+        closedNotifications.push(parsed.candidateId)
+      }
+    })
+    await new Promise<void>((resolve, reject) => {
+      mac.on('open', () => resolve())
+      mac.on('error', reject)
+    })
+
+    const incumbent = new WebSocket(url, { headers: { 'x-taskwraith-role': 'iphone' } })
+    openSockets.push(incumbent)
+    let incumbentClosed = false
+    incumbent.on('close', () => {
+      incumbentClosed = true
+    })
+    await new Promise<void>((resolve, reject) => {
+      incumbent.on('open', () => resolve())
+      incumbent.on('error', reject)
+    })
+
+    const c1 = new WebSocket(url, { headers: { 'x-taskwraith-role': 'iphone' } })
+    const c2 = new WebSocket(url, { headers: { 'x-taskwraith-role': 'iphone' } })
+    const c3 = new WebSocket(url, { headers: { 'x-taskwraith-role': 'iphone' } })
+    openSockets.push(c1, c2, c3)
+    const c1Closed = deferred<number>()
+    c1.on('close', (code) => c1Closed.resolve(code))
+    await Promise.all(
+      [c1, c2, c3].map(
+        (ws) =>
+          new Promise<void>((resolve, reject) => {
+            ws.on('open', () => resolve())
+            ws.on('error', reject)
+          })
+      )
+    )
+
+    expect(await c1Closed.promise).toBe(4008)
+    expect(closedNotifications.length).toBeGreaterThanOrEqual(1)
+    expect(incumbentClosed).toBe(false)
+    expect(incumbent.readyState).toBe(WebSocket.OPEN)
+  })
+
+  it('ignores promoteCandidate from a displaced non-seat mac socket and fails closed after candidate close', async () => {
+    relay = await createRelayServer({})
+    const url = `ws://127.0.0.1:${relay.port}/v1/session/${SESSION_ID}`
+
+    const oldMac = new WebSocket(url, {
+      headers: {
+        'x-taskwraith-role': 'mac',
+        'x-taskwraith-handoff': 'authenticated'
+      }
+    })
+    openSockets.push(oldMac)
+    const oldMacClosed = deferred<number>()
+    oldMac.on('close', (code) => oldMacClosed.resolve(code))
+    await new Promise<void>((resolve, reject) => {
+      oldMac.on('open', () => resolve())
+      oldMac.on('error', reject)
+    })
+
+    // A new mac seat replaces oldMac.
+    const mac = new WebSocket(url, {
+      headers: {
+        'x-taskwraith-role': 'mac',
+        'x-taskwraith-handoff': 'authenticated'
+      }
+    })
+    openSockets.push(mac)
+    const candidateFramePromise = deferred<{ candidateId: string }>()
+    const macMessages: string[] = []
+    mac.on('message', (data) => {
+      const text = data.toString()
+      macMessages.push(text)
+      const parsed = JSON.parse(text) as { t?: string; candidateId?: string }
+      if (parsed.t === 'relay.candidateFrame' && parsed.candidateId) {
+        candidateFramePromise.resolve({ candidateId: parsed.candidateId })
+      }
+    })
+    await new Promise<void>((resolve, reject) => {
+      mac.on('open', () => resolve())
+      mac.on('error', reject)
+    })
+    expect(await oldMacClosed.promise).toBe(4006)
+
+    const incumbent = new WebSocket(url, { headers: { 'x-taskwraith-role': 'iphone' } })
+    openSockets.push(incumbent)
+    let incumbentClosed = false
+    incumbent.on('close', () => {
+      incumbentClosed = true
+    })
+    await new Promise<void>((resolve, reject) => {
+      incumbent.on('open', () => resolve())
+      incumbent.on('error', reject)
+    })
+
+    const candidate = new WebSocket(url, { headers: { 'x-taskwraith-role': 'iphone' } })
+    openSockets.push(candidate)
+    await new Promise<void>((resolve, reject) => {
+      candidate.on('open', () => resolve())
+      candidate.on('error', reject)
+    })
+    candidate.send('{"t":"clientHello"}')
+    const { candidateId } = await candidateFramePromise.promise
+
+    // Displaced mac attempting promote is ignored (even before close settles).
+    oldMac.send(JSON.stringify({ t: 'relay.promoteCandidate', candidateId }))
+    await new Promise((r) => setTimeout(r, 30))
+    expect(incumbentClosed).toBe(false)
+    expect(incumbent.readyState).toBe(WebSocket.OPEN)
+
+    // Candidate disconnects before promotion -> promoting that dead id fails closed.
+    candidate.close()
+    await new Promise((r) => setTimeout(r, 40))
+    mac.send(JSON.stringify({ t: 'relay.promoteCandidate', candidateId }))
+    await new Promise((r) => setTimeout(r, 30))
+    expect(incumbentClosed).toBe(false)
+    expect(incumbent.readyState).toBe(WebSocket.OPEN)
+    expect(macMessages).toContain(
+      JSON.stringify({ t: 'relay.candidatePromoteRejected', candidateId })
+    )
+
+    incumbent.send('{"t":"still-seated"}')
+    await new Promise((r) => setTimeout(r, 30))
+    expect(macMessages).toContain('{"t":"still-seated"}')
+  })
+})

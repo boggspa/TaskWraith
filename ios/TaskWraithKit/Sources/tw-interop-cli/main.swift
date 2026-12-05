@@ -9,6 +9,7 @@
 //   SNAPSHOT ok        received bridge.broadcastRemoteProjectionSnapshot
 //   ACK <true|false>   result of an allowlisted cancelRun action
 //   RECONNECT ok       re-established after a hard drop (trusted, no re-pair)
+//   HANDOFF ok         a new authenticated link replaced the live incumbent
 //   DONE               success → exit 0
 //   ERR <message>      failure → exit 1
 
@@ -48,6 +49,7 @@ struct InteropCLI {
         // Consume the event stream on a background task: surface the confirm
         // code and snapshot, ignore everything else.
         let snapshotSeen = SnapshotFlag()
+        let incumbentClosed = SnapshotFlag()
         let eventTask = Task {
             for await event in await client.events {
                 switch event {
@@ -63,7 +65,9 @@ struct InteropCLI {
                 case .error(let message):
                     note("event error \(message)")
                     emit("EVT-ERR \(message)")
-                case .closed: note("event closed")
+                case .closed:
+                    note("event closed")
+                    _ = await incumbentClosed.markAndCheckFirst()
                 }
             }
         }
@@ -93,6 +97,23 @@ struct InteropCLI {
             try await client.reconnect()
             try await client.waitForEstablished(timeoutMs: 10000)
             emit("RECONNECT ok")
+
+            let replacement = try RelayTransportClient(identitySeed: seed)
+            try await replacement.resolveAndScan(
+                relayUrl: bootstrap.relayUrl, macIdentityPubKey: bootstrap.macIdentityPubKey)
+            try await replacement.connectAndWaitEstablished(timeoutMs: 5000)
+            try await waitUntil(timeoutMs: 5000) { await incumbentClosed.value }
+            guard await incumbentClosed.value else { fail("incumbent did not close after handoff") }
+            let replacementAck = try await replacement.request(
+                "bridge.requestActionAck",
+                params: BridgeAction.cancelRun(
+                    provider: "claude", runId: "run-interop", workspaceId: "ws-allowed",
+                    threadId: "thread-1"),
+                timeoutMs: 5000)
+            guard replacementAck.ok else {
+                fail("handoff action failed: \(replacementAck.error ?? "")")
+            }
+            emit("HANDOFF ok")
 
             emit("DONE")
             eventTask.cancel()

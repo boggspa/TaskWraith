@@ -134,7 +134,7 @@ export class E2eeSession {
    * with restarted msgId counters — the receiver must reset its inbound
    * dedup watermark or every new message drops as a "duplicate". A peer
    * resuming with the SAME epoch keeps full replay semantics. */
-  private readonly localEpoch = randomBytes(8).toString('hex')
+  private localEpoch = randomBytes(8).toString('hex')
   private peerEpoch: string | null = null
   private replayBuffer: BufferedAppMessage[] = []
   private replayBytes = 0
@@ -143,6 +143,21 @@ export class E2eeSession {
     this.opts = options
     this.role = options.role
     this.peerIdentityPublicKey = options.peerIdentityPublicKey ?? null
+  }
+
+  /** Transfer cross-connection app state (msgId counters, epochs, and replay
+   * buffer) from an incumbent session during an authenticated handoff so
+   * transport.resume preserves replay continuity across socket replacement. */
+  adoptAppState(previous: E2eeSession): void {
+    this.nextOutboundMsgId = previous.nextOutboundMsgId
+    this.lastDeliveredInboundMsgId = previous.lastDeliveredInboundMsgId
+    this.localEpoch = previous.localEpoch
+    this.peerEpoch = previous.peerEpoch
+    this.replayBuffer = previous.replayBuffer.map((entry) => ({
+      msgId: entry.msgId,
+      plaintext: Buffer.from(entry.plaintext)
+    }))
+    this.replayBytes = previous.replayBytes
   }
 
   get isEstablished(): boolean {

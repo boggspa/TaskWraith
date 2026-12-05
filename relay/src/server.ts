@@ -9,6 +9,7 @@
  * protocol the endpoints speak across this pipe.
  */
 
+import { randomUUID } from 'crypto'
 import { createServer, type IncomingMessage, type ServerResponse } from 'http'
 import { WebSocket, WebSocketServer, type RawData } from 'ws'
 import { createResolveDirectory, type ResolveDirectoryOptions } from './resolve'
@@ -16,9 +17,18 @@ import type { ApnsGateway } from './apnsGatewayTypes'
 
 type Role = 'mac' | 'iphone'
 
+interface PendingCandidate {
+  id: string
+  ws: WebSocket
+  timer: ReturnType<typeof setTimeout>
+  promoted: boolean
+}
+
 interface Room {
   mac?: WebSocket
   iphone?: WebSocket
+  authenticatedHandoff?: boolean
+  pendingIphones?: Map<string, PendingCandidate>
   lastActivity: number
 }
 
@@ -36,6 +46,10 @@ export interface RelayOptions {
   maxRooms?: number
   /** Cap on concurrent sockets from one remote address. */
   maxConnectionsPerIp?: number
+  /** Cap on concurrent unpromoted iPhone handoff candidates per room. */
+  maxPendingCandidates?: number
+  /** Handshake TTL for a pending iPhone candidate awaiting Mac promotion. */
+  handoffTimeoutMs?: number
   /** Trusted-reconnect directory tuning (freshness window, max TTL). */
   resolve?: ResolveDirectoryOptions
   /**
@@ -86,7 +100,34 @@ export interface RelayServerHandle {
 }
 
 const ROLE_HEADER = 'x-taskwraith-role'
+const HANDOFF_HEADER = 'x-taskwraith-handoff'
+const AUTHENTICATED_HANDOFF_MODE = 'authenticated'
 const SESSION_PATH = /^\/v1\/session\/([A-Za-z0-9._-]+)$/
+
+function rawDataToBuffer(data: RawData): Buffer {
+  if (typeof data === 'string') return Buffer.from(data, 'utf8')
+  if (Buffer.isBuffer(data)) return data
+  if (Array.isArray(data)) return Buffer.concat(data)
+  return Buffer.from(data)
+}
+
+function evictWithGrace(ws: WebSocket, code: number, reason: string): void {
+  ws.close(code, reason)
+  const evict = setTimeout(() => ws.terminate(), 2_000)
+  evict.unref?.()
+  ws.once('close', () => clearTimeout(evict))
+}
+
+function clearPendingCandidates(room: Room, code = 4008, reason = 'host disconnected'): void {
+  if (!room.pendingIphones || room.pendingIphones.size === 0) return
+  for (const cand of room.pendingIphones.values()) {
+    clearTimeout(cand.timer)
+    if (cand.ws.readyState === WebSocket.OPEN || cand.ws.readyState === WebSocket.CONNECTING) {
+      evictWithGrace(cand.ws, code, reason)
+    }
+  }
+  room.pendingIphones.clear()
+}
 
 export function createRelayServer(options: RelayOptions = {}): Promise<RelayServerHandle> {
   // Snapshot frames carry every visible chat's projections in one app
@@ -100,6 +141,10 @@ export function createRelayServer(options: RelayOptions = {}): Promise<RelayServ
   // otherwise grow `rooms` without limit. Cap total rooms + per-IP sockets.
   const maxRooms = options.maxRooms ?? 4096
   const maxConnectionsPerIp = options.maxConnectionsPerIp ?? 64
+  const maxPendingCandidates = Math.max(1, options.maxPendingCandidates ?? 4)
+  // Shorter than the phone's 5s LAN dial timeout so a stalled candidate is
+  // reaped before the phone advances to the next candidate door.
+  const handoffTimeoutMs = Math.max(50, options.handoffTimeoutMs ?? 4_000)
   const rooms = new Map<string, Room>()
   const connectionsPerIp = new Map<string, number>()
   const resolveDirectory = createResolveDirectory(options.resolve)
@@ -236,33 +281,142 @@ export function createRelayServer(options: RelayOptions = {}): Promise<RelayServ
       room = { lastActivity: Date.now() }
       rooms.set(sessionId, room)
     }
+    const wantsAuthenticatedHandoff =
+      role === 'mac' && req.headers[HANDOFF_HEADER] === AUTHENTICATED_HANDOFF_MODE
     const incumbent = room[role]
-    if (incumbent) {
-      // Takeover, not reject. A role seat is only a FORWARDING slot — trust
-      // is established end-to-end by the e2ee handshake against the pinned
-      // identity, and sessionIds are unguessable (UUID via QR or signed
-      // resolve), so seating a newcomer grants nothing by itself. Rejecting
-      // the newcomer (the old 4002 behavior) deadlocked trusted reconnect:
-      // an app killed behind a proxy (tailscale serve) leaves a zombie
-      // socket that never FINs, and the live peer's pongs kept the room's
-      // idle sweep from ever reaping it — so the REAL device could never
-      // get its seat back. Single occupancy still holds: the incumbent is
-      // evicted before the newcomer is seated.
-      incumbent.close(4006, 'replaced by a newer connection')
-      const evict = setTimeout(() => incumbent.terminate(), 2_000)
-      evict.unref?.()
-      incumbent.once('close', () => clearTimeout(evict))
+    let pendingCandidate: PendingCandidate | null = null
+
+    if (
+      role === 'iphone' &&
+      room.authenticatedHandoff &&
+      incumbent &&
+      incumbent.readyState === WebSocket.OPEN
+    ) {
+      // Authenticated handoff: keep the live incumbent iPhone seat untouched
+      // while the newcomer completes E2EE authentication through the Mac.
+      if (!room.pendingIphones) room.pendingIphones = new Map()
+      while (room.pendingIphones.size >= maxPendingCandidates) {
+        const oldest = room.pendingIphones.values().next().value
+        if (!oldest) break
+        clearTimeout(oldest.timer)
+        room.pendingIphones.delete(oldest.id)
+        evictWithGrace(oldest.ws, 4008, 'superseded pending candidate')
+        if (room.mac && room.mac.readyState === WebSocket.OPEN) {
+          room.mac.send(JSON.stringify({ t: 'relay.candidateClosed', candidateId: oldest.id }))
+        }
+      }
+      const candidateId = randomUUID()
+      const timer = setTimeout(() => {
+        const r = rooms.get(sessionId)
+        const cand = r?.pendingIphones?.get(candidateId)
+        if (!r || !cand || cand.promoted) return
+        r.pendingIphones?.delete(candidateId)
+        evictWithGrace(ws, 4008, 'handoff timeout')
+        if (r.mac && r.mac.readyState === WebSocket.OPEN) {
+          r.mac.send(JSON.stringify({ t: 'relay.candidateClosed', candidateId }))
+        }
+      }, handoffTimeoutMs)
+      timer.unref?.()
+      pendingCandidate = { id: candidateId, ws, timer, promoted: false }
+      room.pendingIphones.set(candidateId, pendingCandidate)
+    } else {
+      if (incumbent) {
+        // Legacy / Mac takeover: evict incumbent before seating newcomer.
+        evictWithGrace(incumbent, 4006, 'replaced by a newer connection')
+      }
+      if (role === 'mac') {
+        clearPendingCandidates(room, 4008, 'host replaced')
+        room.authenticatedHandoff = wantsAuthenticatedHandoff
+      }
+      room[role] = ws
     }
-    room[role] = ws
     const peerRole: Role = role === 'mac' ? 'iphone' : 'mac'
 
     ws.on('message', (data: RawData) => {
       const r = rooms.get(sessionId)
       if (!r) return
+      if (pendingCandidate && !pendingCandidate.promoted) {
+        if (r.pendingIphones?.get(pendingCandidate.id)?.ws !== ws) return
+        r.lastActivity = Date.now()
+        let parsed: unknown
+        try {
+          parsed = JSON.parse(rawDataToBuffer(data).toString('utf8'))
+        } catch {
+          evictWithGrace(ws, 4008, 'bad candidate frame')
+          return
+        }
+        if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+          evictWithGrace(ws, 4008, 'bad candidate frame')
+          return
+        }
+        if (r.mac && r.mac.readyState === WebSocket.OPEN) {
+          r.mac.send(
+            JSON.stringify({
+              t: 'relay.candidateFrame',
+              candidateId: pendingCandidate.id,
+              frame: parsed
+            })
+          )
+        }
+        return
+      }
       // Only the current seat-holder forwards — an evicted incumbent may
       // linger up to its terminate grace, but its frames are dead.
       if (r[role] !== ws) return
       r.lastActivity = Date.now()
+      if (role === 'mac' && r.authenticatedHandoff) {
+        const raw = rawDataToBuffer(data)
+        if (raw.includes('"relay.')) {
+          let control: Record<string, unknown> | null = null
+          try {
+            const parsed = JSON.parse(raw.toString('utf8')) as unknown
+            if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+              const obj = parsed as Record<string, unknown>
+              if (typeof obj.t === 'string' && obj.t.startsWith('relay.')) {
+                control = obj
+              }
+            }
+          } catch {
+            control = null
+          }
+          if (control) {
+            const candidateId = typeof control.candidateId === 'string' ? control.candidateId : null
+            if (!candidateId) return
+            const cand = r.pendingIphones?.get(candidateId)
+            if (control.t === 'relay.candidateSend') {
+              if (cand && cand.ws.readyState === WebSocket.OPEN && control.frame !== undefined) {
+                cand.ws.send(JSON.stringify(control.frame))
+              }
+              return
+            }
+            if (control.t === 'relay.promoteCandidate') {
+              if (!cand || cand.ws.readyState !== WebSocket.OPEN) {
+                ws.send(JSON.stringify({ t: 'relay.candidatePromoteRejected', candidateId }))
+                return
+              }
+              clearTimeout(cand.timer)
+              r.pendingIphones?.delete(candidateId)
+              cand.promoted = true
+              const prior = r.iphone
+              r.iphone = cand.ws
+              if (prior && prior !== cand.ws) {
+                evictWithGrace(prior, 4006, 'replaced by authenticated connection')
+              }
+              ws.send(JSON.stringify({ t: 'relay.candidatePromoted', candidateId }))
+              return
+            }
+            if (control.t === 'relay.rejectCandidate') {
+              if (cand) {
+                clearTimeout(cand.timer)
+                r.pendingIphones?.delete(candidateId)
+                evictWithGrace(cand.ws, 4008, 'candidate rejected')
+              }
+              return
+            }
+            return
+          }
+        }
+      }
       const peer = r[peerRole]
       if (peer && peer.readyState === WebSocket.OPEN) {
         // Forward bytes verbatim — the relay never parses or decrypts.
@@ -300,8 +454,26 @@ export function createRelayServer(options: RelayOptions = {}): Promise<RelayServ
       releaseIpSlot()
       const r = rooms.get(sessionId)
       if (!r) return
-      if (r[role] === ws) r[role] = undefined
-      if (!r.mac && !r.iphone) rooms.delete(sessionId)
+      if (pendingCandidate && !pendingCandidate.promoted) {
+        clearTimeout(pendingCandidate.timer)
+        if (r.pendingIphones?.get(pendingCandidate.id)?.ws === ws) {
+          r.pendingIphones.delete(pendingCandidate.id)
+          if (r.mac && r.mac.readyState === WebSocket.OPEN) {
+            r.mac.send(
+              JSON.stringify({ t: 'relay.candidateClosed', candidateId: pendingCandidate.id })
+            )
+          }
+        }
+      }
+      if (r[role] === ws) {
+        r[role] = undefined
+        if (role === 'mac') {
+          r.authenticatedHandoff = false
+          clearPendingCandidates(r, 4008, 'host disconnected')
+        }
+      }
+      const hasPending = (r.pendingIphones?.size ?? 0) > 0
+      if (!r.mac && !r.iphone && !hasPending) rooms.delete(sessionId)
     }
     ws.on('close', cleanup)
     ws.on('error', cleanup)
@@ -313,6 +485,7 @@ export function createRelayServer(options: RelayOptions = {}): Promise<RelayServ
       if (now - room.lastActivity > idleTtlMs) {
         room.mac?.close(4003, 'idle')
         room.iphone?.close(4003, 'idle')
+        clearPendingCandidates(room, 4003, 'idle')
         rooms.delete(id)
       }
     }
@@ -349,6 +522,13 @@ export function createRelayServer(options: RelayOptions = {}): Promise<RelayServ
               for (const room of rooms.values()) {
                 room.mac?.terminate()
                 room.iphone?.terminate()
+                if (room.pendingIphones) {
+                  for (const cand of room.pendingIphones.values()) {
+                    clearTimeout(cand.timer)
+                    cand.ws.terminate()
+                  }
+                  room.pendingIphones.clear()
+                }
               }
               rooms.clear()
               wss.close(() => http.close(() => res()))
