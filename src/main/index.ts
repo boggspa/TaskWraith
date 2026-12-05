@@ -797,10 +797,8 @@ import {
   MidRunSteeringRegistry,
   HOST_MIDRUN_STEERING_AUTHOR,
   buildMidRunSteeringMessage,
-  type MidRunSteeringEntry,
   findScheduledSteeringMessage,
   midRunSteeringAbsorbEligible,
-  planLiveSteerDelivery,
   planSteeringContext,
   scheduledSteeringMessageId,
   shouldAppendScheduledSteeringOnBusy
@@ -814,7 +812,10 @@ import { createClaudePostToolBatchSteerHook } from './steering/ClaudePostToolBat
 import { classifyPreparedSoloSteerPayload } from './steering/SteeringPayloadPolicy'
 import { resolveSoloSteerInjectionAuthority } from './steering/SoloSteerInjectionAuthority'
 import { rendererMutationTargetsMainOwnedSteer } from './steering/RendererSteerMutationAuthority'
-import { steerEnsembleSideMessageToActiveRuns } from './steering/EnsembleSideMessageSteering'
+import {
+  steerEnsembleSideMessageToActiveRuns,
+  steerEnsembleUserMessageToActiveRuns
+} from './steering/EnsembleSideMessageSteering'
 import { reservePendingSteerTextFromSession } from './steering/BrokerSteerTransport'
 import { midTurnSteerEnabled } from './steering/SteeringFeatureGate'
 import { classifyProviderQuotaWall } from './ProviderQuotaWallClassifier'
@@ -17822,11 +17823,6 @@ function appendEnsembleSteerIntoLiveRound(
     authorKind: 'host',
     createdAtIso: nowIso
   })
-  // The seat that is RUNNING right now is the one seat no later hop prompt can
-  // reach. A pi seat can take the interjection mid-turn; every other provider
-  // composes its turn once at dispatch and must wait for the boundary. Opt-in,
-  // best-effort, and confirmed only by pi's own queue drain.
-  attemptPiLiveSteerDelivery(chatId, entry)
   return { messageId, entryId: entry.id }
 }
 
@@ -20604,54 +20600,6 @@ function releasePiLiveSteerBinding(appRunId: string | undefined): void {
         stranded.length === 1 ? 'y' : 'ies'
       } unconfirmed; leaving them for boundary delivery`
     )
-  }
-}
-
-/**
- * Try to deliver a just-absorbed interjection into any pi seat RUNNING in this
- * chat. Best-effort by construction: a refused plan, a failed write, or a pi
- * that never drains the queue all leave the entry untouched for the existing
- * boundary path. Never throws into the caller's absorb path.
- */
-// Takes the ENTRY rather than a loose (id, text) pair: the delivery decision
-// now depends on who authored the text, and passing the pieces separately would
-// let a caller hand this function one entry's id with another's words.
-function attemptPiLiveSteerDelivery(chatId: string, entry: MidRunSteeringEntry): void {
-  const { id: entryId, text } = entry
-  if (!piLiveSteerEnabled()) return
-  try {
-    for (const session of runManager.getActiveByProvider('pi')) {
-      if (session.appChatId !== chatId) continue
-      const appRunId = session.runId
-      const writer = piRunSteerWriters.get(appRunId)
-      const state = session.state as CliProviderStreamState | undefined
-      if (
-        !planLiveSteerDelivery({
-          enabled: true,
-          provider: 'pi',
-          text,
-          authorKind: entry.authorKind,
-          hasLiveTransport: Boolean(writer),
-          // A settled run still ACKS a steer and never runs another turn.
-          runSettled: Boolean(state?.completed)
-        })
-      ) {
-        continue
-      }
-      if (!writer?.(piSteerCommand(text))) continue
-      const binding = piRunSteerBindings.get(appRunId) || {
-        chatId,
-        ...(state?.ensembleRun?.participantId
-          ? { participantId: state.ensembleRun.participantId }
-          : {}),
-        tracker: new PiLiveSteerTracker(),
-        deliveryHooksByEntryId: new Map()
-      }
-      binding.tracker.registerPending(entryId, text)
-      piRunSteerBindings.set(appRunId, binding)
-    }
-  } catch (error) {
-    console.warn('[pi-live-steer] live delivery attempt failed:', error)
   }
 }
 
@@ -63018,6 +62966,16 @@ if (isGeminiMcpBridgeProcess) {
         }),
       deliverSideMessageSteering: (input) =>
         steerEnsembleSideMessageToActiveRuns(
+          {
+            runManager,
+            registry: midRunSteeringRegistry,
+            midTurnSteeringEnabled: midTurnSteerEnabled(),
+            piLiveSteerEnabled: piLiveSteerEnabled()
+          },
+          input
+        ),
+      deliverUserMessageSteering: (input) =>
+        steerEnsembleUserMessageToActiveRuns(
           {
             runManager,
             registry: midRunSteeringRegistry,

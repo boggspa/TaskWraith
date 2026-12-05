@@ -1,4 +1,4 @@
-import type { MidRunSteeringRegistry } from '../run/MidRunSteering'
+import type { MidRunSteeringEntry } from '../run/MidRunSteering'
 import type { ProviderId } from '../store/types'
 import {
   routeSteerDelivery,
@@ -204,12 +204,10 @@ export function formatEnsembleSideMessageSteer(
  * receipts can mark the exact seat that actually observed it.
  */
 export function steerEnsembleSideMessageToActiveRuns(
-  deps: SteeringOrchestratorDeps & { registry: MidRunSteeringRegistry },
+  deps: SteeringOrchestratorDeps,
   input: EnsembleSideMessageSteeringInput
 ): EnsembleSideMessageSteeringResult {
-  const uniqueTargets = [...new Map(input.targets.map((target) => [target.runId, target])).values()]
-  if (uniqueTargets.length === 0) return { attempts: [] }
-
+  if (input.targets.length === 0) return { attempts: [] }
   const entry = deps.registry.register({
     chatId: input.chatId,
     messageId: input.messageId,
@@ -218,18 +216,45 @@ export function steerEnsembleSideMessageToActiveRuns(
     authorKind: 'ensembleParticipant',
     createdAtIso: input.createdAtIso
   })
+  return steerEnsembleEntryToActiveRuns(deps, input.chatId, entry, input.targets)
+}
+
+export interface EnsembleUserMessageSteeringInput {
+  chatId: string
+  entryId: string
+  targets: EnsembleSideMessageSteeringTarget[]
+}
+
+/** Use the exact durable user entry so peer notes cannot acquire user authority. */
+export function steerEnsembleUserMessageToActiveRuns(
+  deps: SteeringOrchestratorDeps,
+  input: EnsembleUserMessageSteeringInput
+): EnsembleSideMessageSteeringResult {
+  const entry = deps.registry
+    .pendingForChat(input.chatId)
+    .find((candidate) => candidate.id === input.entryId)
+  if (entry?.source !== 'ensembleSteer' || entry.authorKind !== 'host') return { attempts: [] }
+  return steerEnsembleEntryToActiveRuns(deps, input.chatId, entry, input.targets)
+}
+
+function steerEnsembleEntryToActiveRuns(
+  deps: SteeringOrchestratorDeps,
+  chatId: string,
+  entry: MidRunSteeringEntry,
+  targets: EnsembleSideMessageSteeringTarget[]
+): EnsembleSideMessageSteeringResult {
+  const uniqueTargets = [...new Map(targets.map((target) => [target.runId, target])).values()]
   const attempts = uniqueTargets.map((target): EnsembleSideMessageSteeringAttempt => {
     const attempt = routeSteerDelivery(deps, {
-      chatId: input.chatId,
+      chatId,
       runId: target.runId,
       entry,
       provider: target.provider,
       deliveryHooks: {
         entryId: entry.id,
+        messageId: entry.messageId,
         onDelivered: () => {
-          deps.registry.markEntriesDeliveredToParticipant(input.chatId, target.participantId, [
-            entry.id
-          ])
+          deps.registry.markEntriesDeliveredToParticipant(chatId, target.participantId, [entry.id])
         }
       }
     })

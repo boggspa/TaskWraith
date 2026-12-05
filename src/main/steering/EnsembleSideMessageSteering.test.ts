@@ -7,6 +7,7 @@ import {
   formatEnsembleSideMessageSteer,
   selectEnsembleSideMessageSteeringTargets,
   steerEnsembleSideMessageToActiveRuns,
+  steerEnsembleUserMessageToActiveRuns,
   type EnsembleSideMessageSteeringInput
 } from './EnsembleSideMessageSteering'
 
@@ -188,6 +189,53 @@ describe('selectEnsembleSideMessageSteeringTargets', () => {
       summaryText: ''
     })
     expect(deliver).not.toHaveBeenCalled()
+  })
+})
+
+describe('steerEnsembleUserMessageToActiveRuns', () => {
+  it('routes the exact host entry and marks only the recipient with delivery evidence', () => {
+    const runManager = new RunManager()
+    const registry = new MidRunSteeringRegistry()
+    const deps = {
+      runManager,
+      registry,
+      midTurnSteeringEnabled: true,
+      piLiveSteerEnabled: false
+    }
+    const entry = registry.register({
+      chatId: 'chat-1',
+      messageId: 'user-message',
+      text: 'Focus the next step on the failing test.',
+      source: 'ensembleSteer',
+      authorKind: 'host',
+      createdAtIso: '2026-08-14T10:45:42.000Z'
+    })
+    runManager.create({
+      runId: 'run-codex',
+      provider: 'codex',
+      appChatId: 'chat-1',
+      status: 'running'
+    })
+    const sendSteer = vi.fn((_text: string, _hooks?: LiveSteerDeliveryHooks) => true)
+    runManager.registerLiveSteerTransport('run-codex', { sendSteer, cancel: vi.fn() })
+
+    const result = steerEnsembleUserMessageToActiveRuns(deps, {
+      chatId: 'chat-1',
+      entryId: entry.id,
+      targets: [
+        { participantId: 'codex', runId: 'run-codex', provider: 'codex' },
+        { participantId: 'other', runId: 'absent-run', provider: 'mistral' }
+      ]
+    })
+    expect(result.attempts).toMatchObject([
+      { participantId: 'codex', status: 'injected' },
+      { participantId: 'other', status: 'boundary' }
+    ])
+    const [text, hooks] = sendSteer.mock.calls[0]!
+    expect(text).toBe(entry.text)
+    expect(entry.deliveredToParticipantIds).toEqual([])
+    hooks?.onDelivered()
+    expect(registry.pendingForChat('chat-1')[0]?.deliveredToParticipantIds).toEqual(['codex'])
   })
 })
 
