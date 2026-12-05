@@ -138,6 +138,34 @@ function harness(
 }
 
 describe('EnsembleOrchestrator round_start spans', () => {
+  it('uses the configured handoff cap for a coordinated panel (no hard 48 floor)', async () => {
+    const initial = chat('panel', [
+      participant('peer', 'claude', 1),
+      participant('lead', 'codex', 2)
+    ])
+    initial.ensemble!.bossmanParticipantId = 'lead'
+    initial.ensemble!.threadPermissionPresetId = 'workspace_write'
+    initial.ensemble!.maxContinuationHops = 2
+    const h = harness([initial])
+    h.orchestrator.startRound({
+      chatId: 'panel',
+      prompt: 'Check this plan.',
+      event: { sender: {} as Electron.WebContents }
+    })
+    await vi.waitFor(() => expect(h.dispatched).toHaveLength(1))
+    expect(h.getChat('panel')?.ensemble?.activeRound?.maxContinuationHops).toBe(2)
+    const runId = h.dispatched[0].appRunId!
+    h.orchestrator.handleProviderOutput(
+      h.dispatched[0].provider,
+      { appRunId: runId, appChatId: 'panel' },
+      { type: 'content', text: 'The plan looks fine.' }
+    )
+    h.orchestrator.markRunExited(runId, 0)
+    h.settle(runId)
+    await vi.waitFor(() =>
+      expect(h.getChat('panel')?.ensemble?.activeRound?.status).toBe('completed')
+    )
+  })
   it('lets the Panel coordinator answer a discussion request without dispatching idle members', async () => {
     const initial = chat('panel', [
       participant('peer', 'claude', 1),
@@ -206,6 +234,10 @@ describe('EnsembleOrchestrator round_start spans', () => {
     ])
     initial.ensemble!.bossmanParticipantId = 'lead'
     initial.ensemble!.threadPermissionPresetId = 'read_only'
+    // These passes are quota/review behavior, not handoff-cap behavior: give the
+    // round enough continuation hops now that coordinated panels no longer get a
+    // hard 48 floor.
+    initial.ensemble!.maxContinuationHops = 8
     const h = harness([initial])
     const settleAnswer = async (index: number, text: string) => {
       await vi.waitFor(() => expect(h.dispatched).toHaveLength(index + 1))
@@ -256,6 +288,10 @@ describe('EnsembleOrchestrator round_start spans', () => {
     ])
     initial.ensemble!.bossmanParticipantId = 'lead'
     initial.ensemble!.threadPermissionPresetId = 'workspace_write'
+    // These passes are quota/review behavior, not handoff-cap behavior: give the
+    // round enough continuation hops now that coordinated panels no longer get a
+    // hard 48 floor.
+    initial.ensemble!.maxContinuationHops = 8
     const scheduleWakeupTimer =
       vi.fn<NonNullable<EnsembleOrchestratorDeps['scheduleWakeupTimer']>>()
     const h = harness([initial], { scheduleWakeupTimer })

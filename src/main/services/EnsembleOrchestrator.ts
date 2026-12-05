@@ -14526,9 +14526,9 @@ export class EnsembleOrchestrator {
     )
     const promptForParticipants = promptWithAttachmentReferences(prompt, normalizedImageAttachments)
     const orchestrationMode = resolveEnsembleOrchestrationMode(chat.ensemble)
-    const maxContinuationHops = coordinatedPanel
-      ? Math.max(48, resolveMaxContinuationHops(chat.ensemble))
-      : resolveMaxContinuationHops(chat.ensemble)
+    // No hard floor for coordinated panels: handoff caps were removed, so the
+    // round uses the configured maxContinuationHops as-is (transcript included).
+    const maxContinuationHops = resolveMaxContinuationHops(chat.ensemble)
     // Directed user rounds are a hard routing boundary. Clamp fan-out here as
     // defence-in-depth even when an older or remote caller forgets to do so;
     // otherwise a one-participant DM can inherit a roster-wide concurrent
