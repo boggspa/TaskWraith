@@ -16,6 +16,8 @@ import TaskWraithKit
     import UIKit
 
     private let twMaxComposerImageAttachments = ComposerMarkupWiring.maxComposerImageAttachments
+#elseif canImport(AppKit)
+    import AppKit
 #endif
 
 /// Exact saved reasoning value used when the composer re-binds to an existing
@@ -108,6 +110,9 @@ struct Composer: View {
     @State private var showContextMeter = false
     /// Native iOS schedule sheet for queued future sends.
     @State private var showScheduleSheet = false
+    /// Recovery surface for prompts that left the phone but were never
+    /// confirmed. Only reachable while the outbox actually holds one.
+    @State private var showOutboxRecovery = false
     /// Scope-global chat — every phone-origin turn is clamped to the
     /// read-only floor by the Mac; the composer pins the picker to match.
     private var isGlobalChat: Bool {
@@ -373,6 +378,13 @@ struct Composer: View {
                     .padding(.top, 8)
                     .accessibilityLabel(providerUnavailableReason)
             }
+            // Unconfirmed sends outlive the compact/expanded swap: the prompt is
+            // no longer in `card.queuedComposerPrompts` (it was already handed
+            // to the Mac), so nothing else would surface it once the composer
+            // idles. This row is the only entry point to the recovery sheet.
+            if model.offlineOutboxHeldCount > 0 {
+                outboxRecoveryRow
+            }
             if foldsControlsIntoInput {
                 // Compact phone chrome: one card, controls folded into the input
                 // footer (Claude/Codex). No separate model/approval band.
@@ -483,6 +495,20 @@ struct Composer: View {
                     trustedSessionAcknowledged = false
                 },
                 onConfirm: enableTrustedSession)
+            .twSheetLiquidGlass(detents: [.medium, .large])
+        }
+        .sheet(isPresented: $showOutboxRecovery) {
+            OfflineOutboxInspectorSheet(
+                rows: model.offlineOutboxHeldPrompts.compactMap(
+                    OfflineOutboxHeldRow.init(entry:)),
+                onSendAgain: { id in
+                    model.sendAgainOfflineOutboxHeldPrompt(id: id)
+                },
+                onCopyText: copyOutboxText,
+                onDiscard: { id in
+                    model.discardOfflineOutboxHeldPrompt(id: id)
+                }
+            )
             .twSheetLiquidGlass(detents: [.medium, .large])
         }
     }
@@ -1001,6 +1027,37 @@ struct Composer: View {
         .accessibilityHint("Queues this message behind the active run.")
     }
 
+    /// Entry point to the unconfirmed-prompt recovery sheet.
+    ///
+    /// Deliberately inert on tap beyond opening the sheet: the prompt may
+    /// already have run on the Mac, so a one-tap "send again" here would be the
+    /// exact replay the hold exists to prevent. The user decides inside.
+    private var outboxRecoveryRow: some View {
+        Button {
+            showOutboxRecovery = true
+        } label: {
+            HStack(spacing: 6) {
+                Image(systemName: "exclamationmark.bubble")
+                    .font(.system(size: 11, weight: .semibold))
+                Text(OfflineOutboxRecoveryCopy.countLine(model.offlineOutboxHeldCount))
+                    .font(.caption2.weight(.semibold))
+                    .lineLimit(1)
+                Spacer(minLength: 4)
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 9, weight: .bold))
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 7)
+            .foregroundStyle(TWTheme.statusAttention)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel(OfflineOutboxRecoveryCopy.countLine(model.offlineOutboxHeldCount))
+        .accessibilityHint("Review unconfirmed prompts you can send again or discard.")
+        .accessibilityIdentifier("composer.outboxRecovery")
+    }
+
     private var scheduleButton: some View {
         Button {
             showScheduleSheet = true
@@ -1393,6 +1450,19 @@ struct Composer: View {
             }
         }
     #endif
+
+    /// Copy one held prompt verbatim. Text-only recovery still matters: the
+    /// user may want the words back somewhere other than this Mac, and that must
+    /// not require re-running them.
+    private func copyOutboxText(_ text: String) {
+        #if canImport(UIKit)
+            UIPasteboard.general.string = text
+        #elseif canImport(AppKit)
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString(text, forType: .string)
+        #endif
+        model.reportOfflineOutboxOutcome("Copied the unconfirmed prompt.")
+    }
 
     /// Short, single-line preview of a dropped prompt, so an eviction names
     /// what it dropped instead of just admitting one happened.
