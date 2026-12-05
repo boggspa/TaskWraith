@@ -749,6 +749,11 @@ interface ActiveParticipantRun {
   antigravityFalseRefusalRecovery?: boolean
   /** At least one exact provider cancellation returned an affirmative receipt. */
   transportCancellationConfirmed?: boolean
+  /** One steer interrupt/resume per exact run — not once per participant per round. */
+  steerInterruptResumeAttempted?: boolean
+  /** In-flight exact-cancellation proof for a steer interrupt/resume; the serial
+   * continuation awaits this before redispatching the same seat. */
+  steerInterruptResumeCancellation?: Promise<boolean>
   laneId?: string
   laneIntent?: ConcurrentLane['intent']
   /** A host-owned background lane must not consume the seat's ordinary turn state. */
@@ -1487,7 +1492,6 @@ interface ActiveRoundRuntime {
    * steer in its fresh prompt. One attempt per seat per round.
    */
   pendingSteerInterruptResumeParticipantIds?: Set<string>
-  steerInterruptResumeAttemptedParticipantIds?: Set<string>
   bossmanParticipantId?: string
   captainParticipantIds?: string[]
   secondInCommandParticipantId?: string
@@ -3248,9 +3252,10 @@ export class EnsembleOrchestrator {
       const run = this.runsByRunId.get(attempt.runId)
       if (!run || run.terminalFinalized || run.laneId) continue
       if (runtime.activeRunId !== run.runId || runtime.cancelled) continue
-      runtime.steerInterruptResumeAttemptedParticipantIds ??= new Set()
-      if (runtime.steerInterruptResumeAttemptedParticipantIds.has(run.participant.id)) continue
-      runtime.steerInterruptResumeAttemptedParticipantIds.add(run.participant.id)
+      // Duplicate guard is per RUN: a later run of the same seat may be
+      // interrupted again when a new steer lands.
+      if (run.steerInterruptResumeAttempted) continue
+      run.steerInterruptResumeAttempted = true
       runtime.pendingSteerInterruptResumeParticipantIds ??= new Set()
       runtime.pendingSteerInterruptResumeParticipantIds.add(run.participant.id)
       this.finalizeRun(
@@ -3258,7 +3263,12 @@ export class EnsembleOrchestrator {
         'cancelled',
         'Steer interrupt/resume: seat redispatched with the new user direction.'
       )
-      void this.requestExactRunCancellation(run).catch(() => undefined)
+      // Track the exact-cancellation promise: the serial continuation awaits
+      // confirmed transport settlement before redispatching the seat, so the
+      // replacement run cannot overlap the old provider session.
+      run.steerInterruptResumeCancellation = this.requestExactRunCancellation(run).catch(
+        () => false
+      )
     }
   }
 
@@ -6957,7 +6967,13 @@ export class EnsembleOrchestrator {
         }
       }
     }
-    if (runtime && this.isParticipantActivelyExecuting(runtime, before.id)) {
+    // Presentation-only edits (role label, instructions — anything outside
+    // ENSEMBLE_SEAT_EXECUTION_CONFIG_FIELDS) do not change what the running
+    // dispatch executes, so they persist immediately even on the active seat;
+    // only execution-config changes queue for the execution boundary. The
+    // active run keeps its own frozen participant snapshot either way.
+    const presentationOnly = !ensembleSeatExecutionConfigChanged(before, resolvedAfter)
+    if (runtime && !presentationOnly && this.isParticipantActivelyExecuting(runtime, before.id)) {
       const queuedAt = this.deps.nowIso()
       runtime.pendingParticipantSeatChanges = [
         ...(runtime.pendingParticipantSeatChanges || []).filter(
@@ -16232,6 +16248,10 @@ export class EnsembleOrchestrator {
           }
           if (steerInterruptResume) {
             runtime.pendingSteerInterruptResumeParticipantIds?.delete(participant.id)
+            // Redispatch only after the old transport's exact cancellation is
+            // proven settled, so the same seat never runs two live sessions.
+            const settlement = run.steerInterruptResumeCancellation
+            if (settlement) await settlement
           }
           remaining.unshift(participant)
           runtime.activeRunId = undefined
