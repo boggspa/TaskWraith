@@ -281,6 +281,14 @@ public struct ReconnectBackoffLadder: Sendable, Equatable {
 
     public init() {}
 
+    /// Start at a known rung. The ladder is otherwise advanced only by
+    /// `nextDelay`, so this exists for callers that must RESTORE pacing state
+    /// (the supervisor's test/diagnostic setter, and a restore after a relaunch
+    /// that persisted the rung).
+    public init(attempt: Int) {
+        self.attempt = max(0, attempt)
+    }
+
     /// The delay before the next retry. Advances the ladder by one rung.
     public mutating func nextDelay() -> TimeInterval {
         let delay = Self.firstDelay * pow(2.0, Double(min(attempt, Self.maxDoublings)))

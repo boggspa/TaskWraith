@@ -1,4 +1,5 @@
 import Foundation
+import TaskWraithKit
 
 /// One prompt the user sent while the Mac was not answering.
 ///
@@ -23,6 +24,21 @@ public struct QueuedComposerSend: Codable, Sendable, Equatable, Identifiable {
     /// `acknowledge`/`requeue`. Prevents the same prompt being sent twice when
     /// two flush triggers race (reconnect + foreground both fire).
     public private(set) var inFlight: Bool
+    /// Why this prompt is WITHDRAWN from automatic draining; `nil` means it is
+    /// still drainable.
+    ///
+    /// Set when a send left the phone but its outcome was never learned — an ack
+    /// timeout, or a link that died with the request still in flight. The Mac
+    /// may have run it, so replaying it automatically can execute a mutation
+    /// twice; deleting it would be the silent loss this type exists to prevent.
+    /// So the prompt stays, is reported, and `flush` skips it until the user
+    /// decides.
+    ///
+    /// Persisted with the entry on purpose: a relaunch must not resurrect a
+    /// possibly-executed command into the drain.
+    public private(set) var heldReason: String?
+
+    public var isHeld: Bool { heldReason != nil }
 
     public init(
         id: String,
@@ -30,7 +46,8 @@ public struct QueuedComposerSend: Codable, Sendable, Equatable, Identifiable {
         text: String,
         queuedAt: Date,
         attempts: Int = 0,
-        inFlight: Bool = false
+        inFlight: Bool = false,
+        heldReason: String? = nil
     ) {
         self.id = id
         self.threadId = threadId
@@ -38,6 +55,7 @@ public struct QueuedComposerSend: Codable, Sendable, Equatable, Identifiable {
         self.queuedAt = queuedAt
         self.attempts = attempts
         self.inFlight = inFlight
+        self.heldReason = heldReason
     }
 
     fileprivate mutating func markHandedOut() {
@@ -47,6 +65,15 @@ public struct QueuedComposerSend: Codable, Sendable, Equatable, Identifiable {
 
     fileprivate mutating func markReturned() {
         inFlight = false
+    }
+
+    fileprivate mutating func markHeld(_ reason: String) {
+        inFlight = false
+        heldReason = reason
+    }
+
+    fileprivate mutating func markReleased() {
+        heldReason = nil
     }
 }
 
@@ -137,8 +164,16 @@ public struct OfflineComposerQueue: Codable, Sendable, Equatable {
     /// How many entries beyond `capacity` are currently held. Zero when healthy.
     public var overflowCount: Int { max(0, entries.count - capacity) }
 
-    /// Entries waiting to be handed out (not currently in flight).
-    public var pending: [QueuedComposerSend] { entries.filter { !$0.inFlight } }
+    /// Entries waiting to be handed out: not in flight AND not held.
+    public var pending: [QueuedComposerSend] { entries.filter { !$0.inFlight && !$0.isHeld } }
+
+    /// Entries withheld from automatic draining because their outcome is
+    /// unknown. They are still HERE — visible, reportable and discardable —
+    /// which is the whole difference between an ambiguity and a loss.
+    public var held: [QueuedComposerSend] { entries.filter(\.isHeld) }
+
+    /// Count of withheld entries, for a badge or a report line.
+    public var heldCount: Int { entries.reduce(into: 0) { $0 += ($1.isHeld ? 1 : 0) } }
 
     /// Count for a single thread — drives a per-thread "N waiting" affordance.
     public func count(forThread threadId: String) -> Int {
@@ -193,7 +228,10 @@ public struct OfflineComposerQueue: Codable, Sendable, Equatable {
 
         var evicted: QueuedComposerSend?
         if entries.count == capacity {
-            guard let victimIndex = entries.firstIndex(where: { !$0.inFlight }) else {
+            // Held entries are never victims: dropping one would discard the
+            // only local record of a command the Mac may already have run.
+            guard let victimIndex = entries.firstIndex(where: { !$0.inFlight && !$0.isHeld })
+            else {
                 // At capacity AND every entry is in flight: no evictable victim
                 // exists. Refuse rather than append — an earlier version fell
                 // through to `append` here and quietly grew past `capacity`,
@@ -221,7 +259,9 @@ public struct OfflineComposerQueue: Codable, Sendable, Equatable {
     public mutating func flush(threadId: String? = nil) -> [QueuedComposerSend] {
         var handedOut: [QueuedComposerSend] = []
         for index in entries.indices {
-            guard !entries[index].inFlight else { continue }
+            // A held entry's outcome is unknown, so handing it out again is
+            // exactly the silent replay the hold exists to prevent.
+            guard !entries[index].inFlight, !entries[index].isHeld else { continue }
             if let threadId, entries[index].threadId != threadId { continue }
             entries[index].markHandedOut()
             handedOut.append(entries[index])
@@ -248,7 +288,32 @@ public struct OfflineComposerQueue: Codable, Sendable, Equatable {
         return true
     }
 
-    /// Drop an entry at the user's request (a "discard" affordance).
+    /// Withdraw an entry from automatic draining because its outcome is
+    /// unknown, recording why. The prompt stays in the queue (so nothing is
+    /// lost and the user can be told) but `flush` skips it from now on,
+    /// including after a relaunch.
+    ///
+    /// Idempotent: re-holding an already-held entry refreshes the reason
+    /// instead of failing, because a second ambiguous attempt on the same
+    /// prompt is possible when the user re-sends it by hand.
+    @discardableResult
+    public mutating func hold(id: String, reason: String) -> Bool {
+        guard let index = entries.firstIndex(where: { $0.id == id }) else { return false }
+        entries[index].markHeld(reason)
+        return true
+    }
+
+    /// Put a held entry back in the drainable pool — the user read the thread,
+    /// decided it did not run, and wants it sent after all.
+    @discardableResult
+    public mutating func release(id: String) -> Bool {
+        guard let index = entries.firstIndex(where: { $0.id == id }) else { return false }
+        entries[index].markReleased()
+        return true
+    }
+
+    /// Drop an entry at the user's request (a "discard" affordance). This is
+    /// the ONLY way a held entry leaves the queue without a host ack.
     @discardableResult
     public mutating func discard(id: String) -> Bool { acknowledge(id: id) }
 
@@ -274,7 +339,7 @@ public struct OfflineComposerQueue: Codable, Sendable, Equatable {
     public mutating func shedToCapacity() -> [QueuedComposerSend] {
         var shed: [QueuedComposerSend] = []
         while entries.count > capacity,
-            let victimIndex = entries.firstIndex(where: { !$0.inFlight })
+            let victimIndex = entries.firstIndex(where: { !$0.inFlight && !$0.isHeld })
         {
             shed.append(entries.remove(at: victimIndex))
         }
@@ -590,9 +655,66 @@ public enum OfflineOutboxDelivery: Sendable, Equatable {
     /// returns to the outbox and the reason is reported, because the Mac stays
     /// authoritative and the user is entitled to know their prompt did not run.
     case rejected(String)
-    /// The host could not be reached at all. The entry returns and the drain
-    /// stops — continuing would just fail once per remaining prompt.
+    /// The host could not be reached at all, and we can PROVE the request
+    /// never left the phone (the transport threw before enqueueing it). The
+    /// entry returns and the drain stops — continuing would just fail once per
+    /// remaining prompt. Replay is safe here and only here.
     case unreachable
+    /// The request left the phone but its outcome was never learned: the ack
+    /// timed out, or the link died with the request still in flight. **The Mac
+    /// may have executed it.**
+    ///
+    /// This is not `.unreachable` — that would silently replay a command that
+    /// already ran, which for a mutation is corruption, not a retry. It is not
+    /// `.rejected` either: no Mac-authored verdict arrived, so claiming a
+    /// refusal would be inventing an answer. The entry is therefore HELD: it
+    /// stays in the outbox, stops being drainable (including after a relaunch),
+    /// and is reported so the user can check the thread and then re-send or
+    /// discard it.
+    case unconfirmed(String)
+}
+
+extension OfflineOutboxDelivery {
+    /// The outbox's single classification of a completed action attempt.
+    ///
+    /// Lives here, not in the view model, so the rule is unit-testable and so
+    /// there is exactly one place that decides whether a replay is safe.
+    ///
+    /// `provablyUnsent` is the only evidence that makes an automatic replay
+    /// safe: it must be true exactly when the transport guarantees the request
+    /// never reached the socket (TaskWraith throws `.hostUnavailable` BEFORE
+    /// enqueueing). An ack timeout is not that: the Mac can execute the command
+    /// and lose the answer, so it is `.unconfirmed`.
+    ///
+    /// Deliberately asymmetric on an outer `ok: false`: without a Mac-authored
+    /// verdict we cannot distinguish "never delivered" from "the Mac said no",
+    /// so we do not claim a refusal. Holding a genuinely-refused prompt costs
+    /// the user one look; replaying an executed mutation costs their data.
+    public static func verdict(forAck ack: AckResult, provablyUnsent: Bool = false)
+        -> OfflineOutboxDelivery
+    {
+        if accepted(ack) { return .delivered }
+        if provablyUnsent { return .unreachable }
+        guard ack.ok else {
+            return .unconfirmed(
+                ack.error.map { "the Mac never confirmed it (\($0))" }
+                    ?? "the Mac never confirmed it")
+        }
+        return .rejected(ack.error ?? "your Mac declined it")
+    }
+
+    /// The recipient accepted AND executed it. An `ok` ack whose body carries a
+    /// Mac-authored refusal is not a delivery, and returning `true` there would
+    /// erase the prompt while telling the user it ran.
+    private static func accepted(_ ack: AckResult) -> Bool {
+        guard ack.ok else { return false }
+        guard let data = ack.result,
+            let actionAck = try? TWCoders.decoder.decode(BridgeActionAck.self, from: data)
+        else { return true }
+        if actionAck.accepted == false { return false }
+        if actionAck.executed == false { return false }
+        return true
+    }
 }
 
 public struct OfflineOutboxRejection: Sendable, Equatable {
@@ -608,18 +730,49 @@ public struct OfflineOutboxRejection: Sendable, Equatable {
 /// Exactly what one drain did. Every entry handed out lands in precisely one
 /// bucket, so nothing can be delivered "somewhere" — the caller can always name
 /// what happened to each prompt.
+public struct OfflineOutboxUnconfirmed: Sendable, Equatable {
+    public let entry: QueuedComposerSend
+    public let reason: String
+
+    public init(entry: QueuedComposerSend, reason: String) {
+        self.entry = entry
+        self.reason = reason
+    }
+}
+
 public struct OfflineOutboxDrainReport: Sendable, Equatable {
     public var delivered: [QueuedComposerSend] = []
     public var rejected: [OfflineOutboxRejection] = []
     public var deferred: [QueuedComposerSend] = []
+    /// Entries this drain put on hold: sent, never answered, possibly executed.
+    public var unconfirmed: [OfflineOutboxUnconfirmed] = []
 
     public init() {}
 
     public var isEmpty: Bool {
-        delivered.isEmpty && rejected.isEmpty && deferred.isEmpty
+        delivered.isEmpty && rejected.isEmpty && deferred.isEmpty && unconfirmed.isEmpty
     }
     /// Total entries this drain accounted for.
-    public var handledCount: Int { delivered.count + rejected.count + deferred.count }
+    public var handledCount: Int {
+        delivered.count + rejected.count + deferred.count + unconfirmed.count
+    }
+
+    /// One actionable sentence naming the prompts this drain had to hold, or
+    /// `nil` when it held none.
+    ///
+    /// The report is the only place the ambiguity is observable, so the copy has
+    /// to say all three things the user needs: it may have run, we will not
+    /// resend it by ourselves, and here is what to do.
+    public var unconfirmedNotice: String? {
+        guard !unconfirmed.isEmpty else { return nil }
+        let one = unconfirmed.count == 1
+        let prompts = one ? "1 prompt" : "\(unconfirmed.count) prompts"
+        return prompts
+            + " may already have reached your Mac, but it never confirmed — so "
+            + (one ? "it" : "they") + " won't be sent again automatically. "
+            + "Check the thread, then send again or discard"
+            + (one ? " it." : " them.")
+    }
 }
 
 /// Drains the offline outbox once a session is established.
@@ -673,6 +826,29 @@ public final class OfflineOutboxDrainer {
         return outcome
     }
 
+    /// Put one held prompt back in the drainable pool and persist that.
+    ///
+    /// The user's decision, so it must survive a relaunch: a hold that is not
+    /// persisted until the next unrelated save would resurrect itself.
+    @discardableResult
+    public func release(id: String) -> Bool {
+        guard queue.release(id: id) else { return false }
+        store?.save(queue)
+        return true
+    }
+
+    /// Discard one prompt — held or waiting — at the user's explicit request.
+    ///
+    /// This is the only removal that needs no host verdict, which is exactly why
+    /// it takes a deliberate call from the recovery surface rather than being
+    /// reachable from a drain.
+    @discardableResult
+    public func discard(id: String) -> Bool {
+        guard queue.discard(id: id) else { return false }
+        store?.save(queue)
+        return true
+    }
+
     /// Attempt delivery of everything waiting, oldest first.
     ///
     /// Returns an empty report when a drain is already running; that is the
@@ -705,6 +881,20 @@ public final class OfflineOutboxDrainer {
                 // un-attempted one still marked in flight, then stop.
                 queue.reclaimInFlight()
                 report.deferred.append(contentsOf: batch[index...])
+                store?.save(queue)
+                return report
+            case let .unconfirmed(reason):
+                // The request went out and no answer came back, so the Mac may
+                // have run it. `requeue` here would replay a mutation and
+                // `acknowledge` would erase the only record of it — hold it
+                // instead, then stop: a link that swallowed this answer will
+                // swallow the next one too, and every later prompt would
+                // inherit the same ambiguity.
+                queue.hold(id: entry.id, reason: reason)
+                report.unconfirmed.append(
+                    OfflineOutboxUnconfirmed(entry: entry, reason: reason))
+                queue.reclaimInFlight()
+                report.deferred.append(contentsOf: batch[(index + 1)...])
                 store?.save(queue)
                 return report
             }
