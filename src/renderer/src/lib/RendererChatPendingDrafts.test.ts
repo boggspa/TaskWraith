@@ -7,6 +7,59 @@ import { mergeChatUpdatedForRender } from './chatUpdateRenderMerge'
 // covered by RendererChatTranscriptPersistence.integration.test.ts.
 // The canonical store is safe, but App currently has no retained conflict DTO.
 describe('renderer recovery conflict draft retention', () => {
+  it('reconciles a normal turn with an acknowledged prompt, streamed reply and canonical tool row', () => {
+    const base: ChatRecord = {
+      appChatId: 'chat-1',
+      provider: 'mistral',
+      scope: 'global',
+      title: 'Chat',
+      createdAt: 1,
+      updatedAt: 1,
+      archived: false,
+      persistenceRevision: 3,
+      messages: [],
+      runs: []
+    }
+    const prompt = {
+      id: 'prompt',
+      role: 'user',
+      content: 'Question',
+      timestamp: '2026-12-05T00:00:00.000Z'
+    } as const
+    const reply = {
+      id: 'reply',
+      role: 'assistant',
+      content: 'The full answer',
+      timestamp: '2026-12-05T00:00:02.000Z',
+      runId: 'run-1'
+    } as const
+    const local = { ...base, messages: [prompt, reply] }
+    const canonical = {
+      ...base,
+      persistenceRevision: 4,
+      messages: [
+        { ...prompt },
+        { ...reply, id: 'tool', role: 'tool' as const, content: 'Tool output' },
+        { ...reply, content: 'The full', metadata: { providerModel: 'model' } }
+      ]
+    }
+    const drafts = new RendererChatPendingDrafts()
+    const advanced = drafts.advance(base, canonical, local)
+    expect(advanced?.record.persistenceRevision).toBe(4)
+    expect(advanced?.record.messages).toEqual([
+      ...canonical.messages.slice(0, 2),
+      { ...canonical.messages[2], content: reply.content }
+    ])
+    expect(drafts.conflicts(base.appChatId)).toEqual([])
+    const settled = {
+      ...canonical,
+      persistenceRevision: 5,
+      messages: structuredClone(advanced!.record.messages)
+    }
+    expect(drafts.apply(settled, settled, advanced?.record)).toBe(settled)
+    expect(drafts.has(base.appChatId)).toBe(false)
+  })
+
   it('retains a conflicting local title when the rejected whole-save broadcasts canonical', () => {
     const before: ChatRecord = {
       appChatId: 'chat-1',

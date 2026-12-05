@@ -1,15 +1,55 @@
 import type { ChatMessage, ChatRecord, ChatRun } from '../../../main/store/types'
 import {
   applyChatTranscriptOps,
+  buildChatTranscriptOps,
   plainDataEqual,
   type ChatTranscriptOp
 } from '../../../shared/chatUpdateTransport'
-import {
-  buildTailChatTranscriptOps,
-  chatPersistenceRevision
-} from '../../../shared/rendererChatTranscriptMutation'
-function messageById(messages: readonly ChatMessage[], id: string): ChatMessage | undefined {
-  return messages.find((message) => message.id === id)
+import { chatPersistenceRevision } from '../../../shared/rendererChatTranscriptMutation'
+import { shouldPreferLiveAssistantContent } from './chatUpdatedAssistantMerge'
+
+/** Same streamed row on two revisions. Keep the accepted row's annotations. */
+function mergeStreamedAssistant(
+  canonical: ChatMessage,
+  local: ChatMessage,
+  base?: ChatMessage
+): ChatMessage | null {
+  if (
+    canonical.role !== 'assistant' ||
+    local.role !== 'assistant' ||
+    !local.runId ||
+    canonical.runId !== local.runId
+  ) {
+    return null
+  }
+  if (
+    !canonical.content.startsWith(local.content) &&
+    !local.content.startsWith(canonical.content)
+  ) {
+    return null
+  }
+  const preferLocal = shouldPreferLiveAssistantContent(canonical, local)
+  const merged = { ...canonical, content: preferLocal ? local.content : canonical.content }
+  const metadata = { ...canonical.metadata }
+  const localMetadata = local.metadata ?? {}
+  const baseMetadata = base?.metadata ?? {}
+  const keys = new Set([...Object.keys(baseMetadata), ...Object.keys(localMetadata)]) as Set<
+    keyof NonNullable<ChatMessage['metadata']>
+  >
+  for (const key of keys) {
+    if (key === 'codexItemId') {
+      if (preferLocal && localMetadata[key]) metadata[key] = localMetadata[key]
+      continue
+    }
+    if (plainDataEqual(localMetadata[key], baseMetadata[key])) continue
+    if (plainDataEqual(localMetadata[key], metadata[key])) continue
+    if (!plainDataEqual(metadata[key], baseMetadata[key])) return null
+    if (localMetadata[key] === undefined) delete metadata[key]
+    else Object.assign(metadata, { [key]: localMetadata[key] })
+  }
+  if (Object.keys(metadata).length) merged.metadata = metadata
+  else delete merged.metadata
+  return plainDataEqual(canonical, merged) ? canonical : merged
 }
 
 export function rebaseTailTranscript(
@@ -17,33 +57,54 @@ export function rebaseTailTranscript(
   target: ChatRecord,
   canonical: ChatRecord
 ): { target: ChatRecord; ops: ChatTranscriptOp[] } | null {
-  const desiredOps = buildTailChatTranscriptOps(base.messages, target.messages)
+  if (base.messages === target.messages) return { target: canonical, ops: [] }
+  // A rendered turn can contain independently acknowledged rows and tool rows
+  // interleaved with stream updates. Recover those edits by id, including
+  // changes behind the tail. The normal streaming write still uses tail ops.
+  const desiredOps = buildChatTranscriptOps(base.messages, target.messages)
   if (!desiredOps) return null
+  if (desiredOps.length === 0) return { target: canonical, ops: [] }
+  const baseById = new Map(base.messages.map((message) => [message.id, message]))
+  const canonicalById = new Map(canonical.messages.map((message) => [message.id, message]))
   const applicable: ChatTranscriptOp[] = []
 
   for (const operation of desiredOps) {
     if (operation.op === 'append') {
-      const canonicalById = new Map(canonical.messages.map((message) => [message.id, message]))
-      const existing = operation.messages.filter((message) => canonicalById.has(message.id))
-      if (existing.length === operation.messages.length) {
-        if (existing.every((message) => plainDataEqual(canonicalById.get(message.id), message))) {
+      const missing: ChatMessage[] = []
+      for (const message of operation.messages) {
+        const saved = canonicalById.get(message.id)
+        if (!saved) {
+          missing.push(message)
           continue
         }
-        return null
+        if (plainDataEqual(saved, message)) continue
+        const merged = mergeStreamedAssistant(saved, message)
+        if (!merged) return null
+        if (merged !== saved) applicable.push({ op: 'update', id: message.id, message: merged })
       }
-      if (existing.length > 0) return null
-      applicable.push(operation)
+      // Replaying an unseen row before an already-saved row at the end would
+      // invert their order. That edit cannot be expressed with append ops.
+      if (missing.length > 0) {
+        if (operation.messages.slice(-missing.length).some(({ id }) => canonicalById.has(id))) {
+          return null
+        }
+        applicable.push({ op: 'append', messages: missing })
+      }
       continue
     }
 
-    const canonicalMessage = messageById(canonical.messages, operation.id)
-    const baseMessage = messageById(base.messages, operation.id)
+    const canonicalMessage = canonicalById.get(operation.id)
+    const baseMessage = baseById.get(operation.id)
     if (operation.op === 'update') {
       if (plainDataEqual(canonicalMessage, operation.message)) continue
-      if (!canonicalMessage || !baseMessage || !plainDataEqual(canonicalMessage, baseMessage)) {
-        return null
+      if (!canonicalMessage || !baseMessage) return null
+      if (plainDataEqual(canonicalMessage, baseMessage)) {
+        applicable.push(operation)
+      } else {
+        const merged = mergeStreamedAssistant(canonicalMessage, operation.message, baseMessage)
+        if (!merged) return null
+        if (merged !== canonicalMessage) applicable.push({ ...operation, message: merged })
       }
-      applicable.push(operation)
       continue
     }
 

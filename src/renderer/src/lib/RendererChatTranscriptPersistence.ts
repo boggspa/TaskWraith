@@ -1,4 +1,7 @@
-import { computeChatSubRevisions } from '../../../shared/chatUpdateTransport'
+import {
+  buildChatTranscriptOps,
+  computeChatSubRevisions
+} from '../../../shared/chatUpdateTransport'
 import type { ChatRecord } from '../../../main/store/types'
 import { rebaseTailTranscript, hasOnlyTranscriptChanges } from './advanceRendererRecord'
 import {
@@ -12,6 +15,7 @@ import {
 interface PendingTranscriptSave {
   base: ChatRecord
   target: ChatRecord
+  recoveryAttempts?: number
 }
 
 interface ChatPersistenceState {
@@ -40,7 +44,12 @@ export interface RendererChatTranscriptPersistenceDeps {
     rebasedTarget: ChatRecord,
     canonical: ChatRecord
   ) => void
-  onUnrecoverable: (chatId: string, canonical: ChatRecord | null) => void
+  onUnrecoverable: (
+    chatId: string,
+    canonical: ChatRecord | null,
+    base: ChatRecord,
+    optimisticTarget: ChatRecord
+  ) => void
 }
 
 /**
@@ -111,10 +120,11 @@ export class RendererChatTranscriptPersistence {
       return
     }
 
-    const transcriptOps = buildTailChatTranscriptOps(pending.base.messages, pending.target.messages)
+    const buildOps = pending.recoveryAttempts ? buildChatTranscriptOps : buildTailChatTranscriptOps
+    const transcriptOps = buildOps(pending.base.messages, pending.target.messages)
     if (!transcriptOps || transcriptOps.length === 0) {
       state.pending = undefined
-      this.deps.onUnrecoverable(chatId, null)
+      this.deps.onUnrecoverable(chatId, null, pending.base, pending.target)
       this.deleteIfIdle(chatId, state)
       return
     }
@@ -220,14 +230,21 @@ export class RendererChatTranscriptPersistence {
         const recovered = canonical
           ? rebaseTailTranscript(pending.base, optimisticTarget, canonical)
           : null
-        if (canonical && recovered) {
+        const recoveryAttempts = pending.recoveryAttempts ?? 0
+        const canRetry =
+          recoveryAttempts < 2 && (result.accepted || result.reason === 'revision-conflict')
+        if (canonical && recovered && (recovered.ops.length === 0 || canRetry)) {
           this.deps.onRecovered(request.chatId, optimisticTarget, recovered.target, canonical)
           if (recovered.ops.length > 0) {
-            state.pending = { base: canonical, target: recovered.target }
+            state.pending = {
+              base: canonical,
+              target: recovered.target,
+              recoveryAttempts: recoveryAttempts + 1
+            }
             state.flushAfterFlight = true
           }
         } else {
-          this.deps.onUnrecoverable(request.chatId, canonical)
+          this.deps.onUnrecoverable(request.chatId, canonical, pending.base, optimisticTarget)
         }
       }
     } finally {

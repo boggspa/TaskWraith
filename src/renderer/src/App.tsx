@@ -5571,17 +5571,15 @@ function App(): React.JSX.Element {
         )
         if (advanced) publishPersistedRecord(chatId, advanced.record)
       },
-      onUnrecoverable: (chatId, canonical) => {
+      onUnrecoverable: (chatId, canonical, base, optimisticTarget) => {
         chatUpdateBaselineByIdRef.current.delete(chatId)
         if (canonical) {
-          publishPersistedRecord(
-            chatId,
-            pendingChatDraftsRef.current.apply(
-              canonical,
-              canonical,
-              chatByIdRef.current.get(chatId)
-            )
+          const advanced = pendingChatDraftsRef.current.advance(
+            base,
+            canonical,
+            chatByIdRef.current.get(chatId) ?? optimisticTarget
           )
+          if (advanced) publishPersistedRecord(chatId, advanced.record)
           return
         }
         const latest = chatByIdRef.current.get(chatId)

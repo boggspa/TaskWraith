@@ -73,6 +73,8 @@ function adoptedSettlement(base: ChatRecord): ChatRecord {
 }
 
 interface ScenarioOptions {
+  base?: ChatRecord
+  target?: ChatRecord
   settlement?: boolean
   changeCanonical?: (chat: ChatRecord) => ChatRecord
   lateLocal?: (chat: ChatRecord) => ChatRecord
@@ -85,8 +87,11 @@ interface ScenarioOptions {
  * same main-owned run guards as both AppStore.saveChat branches.
  */
 async function scenario(options: ScenarioOptions = {}) {
-  const base = baseChat()
-  const target = { ...base, messages: [...base.messages, message('m2', 'New message')] }
+  const base = options.base ?? baseChat()
+  const target = options.target ?? {
+    ...base,
+    messages: [...base.messages, message('m2', 'New message')]
+  }
   let canonical = options.settlement === false ? structuredClone(base) : adoptedSettlement(base)
   if (options.changeCanonical) canonical = options.changeCanonical(canonical)
   let current = target
@@ -148,9 +153,11 @@ async function scenario(options: ScenarioOptions = {}) {
     }
   )
   const loadCanonical = vi.fn(async () => structuredClone(canonical))
-  const onUnrecoverable = vi.fn((_chatId: string, record: ChatRecord | null) => {
-    if (record) current = record
-  })
+  const onUnrecoverable = vi.fn(
+    (_chatId: string, record: ChatRecord | null, before: ChatRecord) => {
+      if (record) current = advanceRendererRecord(before, record, current).record
+    }
+  )
   const persistence = new RendererChatTranscriptPersistence({
     mutate,
     loadCanonical,
@@ -209,6 +216,45 @@ function expectSettlement(chat: ChatRecord): void {
 }
 
 describe('renderer transcript persistence after canonical recovery', () => {
+  it('retries a streamed update to an assistant row that a canonical tool row now follows', async () => {
+    const reply = { ...message('reply', 'Hello'), role: 'assistant' as const, runId: 'old-run' }
+    const base = baseChat()
+    base.messages.push(reply)
+    const target = { ...base, messages: [base.messages[0], { ...reply, content: 'Hello there' }] }
+    const result = await scenario({ base, target })
+    expect(result.mutate.mock.calls.map(([request]) => request.baseRevision)).toEqual([3, 4])
+    expect(result.onUnrecoverable).not.toHaveBeenCalled()
+    expect(result.advances.flatMap(({ conflicts }) => conflicts)).toEqual([])
+    expect(result.beforeWholeSave.messages.map(({ id, content }) => [id, content])).toEqual([
+      ['m1', 'Original'],
+      ['reply', 'Hello there'],
+      ['settlement', 'Stale run settled']
+    ])
+  })
+
+  it('retains a genuinely divergent edit without retrying over the saved row', async () => {
+    const base = baseChat()
+    const target = { ...base, messages: [message('m1', 'Local edit')] }
+    const result = await scenario({
+      base,
+      target,
+      changeCanonical: (chat) => ({
+        ...chat,
+        messages: [message('m1', 'Saved edit'), ...chat.messages.slice(1)]
+      })
+    })
+    expect(result.mutate).toHaveBeenCalledTimes(1)
+    expect(result.onUnrecoverable).toHaveBeenCalledWith(
+      base.appChatId,
+      expect.anything(),
+      base,
+      target
+    )
+    expect(result.current.messages[0].content).toBe('Local edit')
+    expect(result.wholeSaveAccepted).toBe(false)
+    expect(result.final.messages[0].content).toBe('Saved edit')
+  })
+
   it('preserves an adopted settlement through tail conflict, retry, ACK and whole-record save', async () => {
     const result = await scenario()
     expect(result.mutate).toHaveBeenCalledTimes(2)
