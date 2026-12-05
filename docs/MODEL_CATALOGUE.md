@@ -347,11 +347,13 @@ llama-server.
 | Model | Vendor | Reasoning (default in bold) | List price (in / out per 1M tokens) | Notes |
 | --- | --- | --- | --- | --- |
 | **SWE-1.6 Slow** `swe-1-6-slow` **(Default)** | Cognition | — | $0.5 / $2.5 | Seat default. Free-plan Devin accounts are restricted to this model. |
-| **SWE-2** `swe-2` | Cognition | Medium · **High** · Max | not published | Cognition's newest, added in CLI 3000.6.14. The ONLY family Devin lists with no `cost_summary`, so TaskWraith records no price rather than guessing one; the picker says "list price not published". Devin's own picker badges it **Pro**, and the free-plan gate already hides it. Defaults to **High**, not Max like the other Cognition ladders. `swe` alias resolves here. |
+| **SWE-2.1** `swe-2-1` | Cognition | Low · **Medium** · High · XHigh · Max | $2 / $10 | Cognition's newest, added in CLI 3000.14.30821 (2026-12-05). Defaults to **Medium**. The CLI also lists a bare `swe-2-1` uid labelled only "SWE-2.1" that names no level; it is kept as a level-less variant rather than assigned a guessed one. No alias. |
+| **SWE-2** `swe-2` | Cognition | Medium · **High** · Max | $0.5 / $2.5 | Added in CLI 3000.6.14. Devin published no price for it until 3000.11.x; 3000.14.30821 lists $0.5 / $0.05 / $2.5. Devin's own picker badges it **Pro**, and the free-plan gate already hides it. Defaults to **High**, not Max like the other Cognition ladders. `swe` alias resolves here. |
+| **SWE-2 Flash** `swe-2-flash` | Cognition | **Medium** · High · Max | $0.1 / $0.5 | The low-cost tier of the SWE-2 generation, added in CLI 3000.14.30821. Defaults to **Medium**. The only SWE family for which the CLI publishes a context window (`max_context_tokens` 262,144, reported for Medium only). No alias. |
 | **SWE-1.6** `swe-1-6` | Cognition | — | $0.5 / $2.5 | — |
-| **SWE-1.6 Fast** `swe-1-6-fast` | Cognition | — | $0.5 / $2.5 | — |
+| **SWE-1.6 Fast** `swe-1-6-fast` | Cognition | — | $0.5 / $2.5 | **No longer listed by the CLI** as of 3000.14.30821 (2026-12-05). The row is retained because dropping a picker row is a product decision; the price is the last one the CLI published. |
 | **SWE-1.7** `swe-1-7` | Cognition | Medium · **Max** | $0.5 / $2.5 | The family the CLI resolves a bare `swe-1.7` to |
-| **SWE-1.7 Lightning** `swe-1-7-lightning` | Cognition | Medium · **Max** | $2.5 / $12.5 | Held the `swe` alias until 3000.6.14 moved it to SWE-2; the CLI now lists this family with no aliases |
+| **SWE-1.7 Lightning** `swe-1-7-lightning` | Cognition | Medium · **Max** | $2.5 / $12.5 | Held the `swe` alias until 3000.6.14 moved it to SWE-2. **No longer listed by the CLI** as of 3000.14.30821 (2026-12-05); the row is retained because dropping a picker row is a product decision, and the price is the last one the CLI published |
 | **Adaptive** `adaptive` | Cognition | — | $0.5 / $2 | Cognition's model router; enterprise admins must enable it |
 | **Claude Fable 5.2** `claude-fable-5-2` | Anthropic | Low · **Medium** · High · Extra High · Max | $8 / $40 | new on the Devin CLI's own list (2026-11-17); the CLI lists a `-fast` twin of every variant at $16 / $80, omitted by the curation rule |
 | **Claude Fable 5.1** `claude-fable-5-1` | Anthropic | Low · **Medium** · High · Extra High · Max | $10 / $50 | new |
@@ -378,7 +380,8 @@ llama-server.
 
 Devin's rows are the model families the Devin CLI itself enumerates
 (`devin models list --format json`, CLI 3000.6.7, retrieved 2026-09-01; Claude Opus
-5.5 from CLI 3000.11.1 on 2026-09-22), one
+5.5 from CLI 3000.11.1 on 2026-09-22; SWE-2.1 and SWE-2 Flash from CLI 3000.14.30821
+on 2026-12-05), one
 picker row per family with the CLI's own label and the list price it showed for
 a self-serve seat; enterprise seats are metered in ACUs instead. A family's
 reasoning column is its variant ladder: the ordinary effort slider picks the
@@ -387,7 +390,8 @@ level and the run folds it into the exact CLI variant as
 uid), so "Claude Opus 5" plus "High" dispatches `claude-opus-5-high`. The
 picker carries Cognition's own families and the Adaptive router in full, plus
 the newest generation of every other vendor line without the double-price
-`-fast` / `-priority` speed tiers; the curation rule lives in
+`-fast` / `-priority` speed tiers (the `-lightning` "Ultrafast" twins inside the
+SWE-2, SWE-2 Flash and SWE-2.1 families are omitted on the same rule); the curation rule lives in
 `src/shared/devinModelCatalog.ts`. There is no "CLI default" row — a legacy
 stored `cli-default` selection resolves to SWE-1.6 Slow, and a custom id
 outside the catalogue passes through verbatim and fails visibly at the CLI if

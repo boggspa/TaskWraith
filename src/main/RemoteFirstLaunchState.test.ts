@@ -444,7 +444,7 @@ describe('buildRemoteFirstLaunchState', () => {
       newAdditions?.groups?.find((group) => group.provider === 'claude')?.models[0]?.name
     ).toBe('Haiku 5.5')
     expect(newAdditions?.groups?.find((group) => group.provider === 'devin')?.models[0]?.name).toBe(
-      'SWE-2'
+      'SWE-2.1'
     )
     expect(
       newAdditions?.groups?.find((group) => group.provider === 'antigravity')?.models[0]?.name

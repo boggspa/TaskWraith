@@ -7,7 +7,8 @@
  * generated from 3000.6.7 (260a97c8) on 2026-09-01; the Claude Opus 5.5 family
  * was added from 3000.11.1 (cc4e349ca55e) on 2026-09-22, and Claude Sonnet 5.5
  * from the same build on 2026-09-29. Claude Fable 5.2 was added from the CLI's
- * own listing on 2026-11-17. Every variant `uid` below
+ * own listing on 2026-11-17, and the SWE-2.1 and SWE-2 Flash families from CLI
+ * 3000.14.30821 (a09cd7f323ee) on 2026-12-05. Every variant `uid` below
  * is a `model_uid` from that output — the exact value `devin acp --model <uid>`
  * receives — and every label is the CLI's own.
  *
@@ -20,8 +21,13 @@
  *
  * Curation rule (apply the same rule when refreshing from a newer CLI):
  *   - Cognition's own families (SWE-1.6 Slow — the seat default, so it leads —
- *     SWE-1.6 Fast / SWE-1.6, SWE-1.7, SWE-1.7 Lightning) and the Adaptive
- *     router are listed in full.
+ *     then SWE-2.1, SWE-2, SWE-2 Flash, SWE-1.7, SWE-1.7 Lightning,
+ *     SWE-1.6 Fast, SWE-1.6) and the Adaptive router are listed in full.
+ *     NOTE: as of 3000.14.30821 the CLI no longer lists the SWE-1.7 Lightning
+ *     or SWE-1.6 Fast families. Their rows are retained — dropping a picker
+ *     row is a product decision, and an id the CLI no longer advertises may
+ *     still resolve — but they are no longer part of a refresh's transcribed
+ *     set, and should be revisited deliberately rather than silently kept.
  *   - Every other family is the newest generation per vendor line only; older
  *     generations the CLI still lists (Claude Opus 4.5–4.8, Sonnet 4.5/4.6,
  *     Haiku 4.5, Fable 5, GPT-4.1 / 5.1 / 5.2 / 5.4 / 5.4 Mini / 5.5, Gemini 3
@@ -31,8 +37,11 @@
  *     alias still resolves to Opus 5 (3000.11.1, 2026-09-22), and dropping a
  *     picker row is a product decision rather than part of a refresh.
  *   - `-fast` / `-priority` speed-tier variants are omitted: same model,
- *     double the list price. (SWE-1.6 Fast / Slow are distinct families, so
- *     they stay.)
+ *     double the list price. (SWE-1.6 Fast / Slow were distinct families when
+ *     transcribed, so they stayed; see the note above for the CLI's current
+ *     listing.) The `-lightning` "Ultrafast" twins inside the SWE-2,
+ *     SWE-2 Flash and SWE-2.1 families are the same kind of speed tier and are
+ *     omitted on the same rule.
  *   - Variants keep the CLI's own order inside a family; the first one is the
  *     family default the CLI resolves a bare family slug or alias to, and it
  *     sets the family's default reasoning effort.
@@ -84,20 +93,27 @@ export interface DevinModelPricing {
 }
 
 /**
- * Absent when the CLI lists the variant with NO `cost_summary` at all.
- *
- * This is not a gap in the transcription: as of 3000.6.14, SWE-2 is the only
- * family in the whole 47-family / 208-variant list that Devin publishes without
- * a price, and every other curated variant carries one. Recording a plausible
- * figure — the SWE base rate, say — would put a number TaskWraith invented in
- * front of the user, so the field stays absent and the picker description omits
- * the price clause instead.
+ * Absent when the CLI lists the variant with NO `cost_summary` at all, in which
+ * case the picker description says "list price not published" rather than
+ * quoting a rate TaskWraith invented. SWE-2 was the one such family between CLI
+ * 3000.6.14 and 3000.11.x; 3000.14.30821 publishes a price for every variant,
+ * so nothing is currently unpriced. The branch stays because a future family
+ * can reintroduce the gap.
  *
  * Nothing bills from this: `BAKED_IN_RATES.devin` is deliberately empty because
  * Devin meters ACUs on a subscription rather than per token. These figures are
  * the CLI's own list prices, carried for display and comparison only.
  */
 
+/**
+ * Context window in tokens, present ONLY when the CLI publishes
+ * `max_context_tokens` for the variant.
+ *
+ * Devin lists that field for exactly two models as of 3000.14.30821
+ * (SWE-1.6 Slow and SWE-2 Flash); every other variant leaves it to the
+ * provider fallback in shared/contextWindows.ts, so the field is deliberately
+ * absent rather than copied from a sibling model.
+ */
 export interface DevinModelVariant {
   /** Exact `model_uid` — the value passed to `devin acp --model`. */
   readonly uid: string
@@ -107,6 +123,8 @@ export interface DevinModelVariant {
   readonly effort: DevinReasoningEffort | null
   /** Omitted when the CLI publishes no `cost_summary` for this variant. */
   readonly pricing?: DevinModelPricing
+  /** Omitted when the CLI publishes no `max_context_tokens` for this variant. */
+  readonly contextWindow?: number
   readonly isNew?: true
   readonly isBeta?: true
 }
@@ -153,20 +171,88 @@ export const DEVIN_MODEL_CATALOG: readonly DevinModelFamily[] = [
         uid: 'swe-1-6-slow',
         label: 'SWE-1.6 Slow',
         effort: null,
-        pricing: { input: 0.5, cachedInput: 0.2, output: 2.5 }
+        pricing: { input: 0.5, cachedInput: 0.2, output: 2.5 },
+        contextWindow: 200_000
       }
     ],
     defaultEffort: null,
     pricing: { input: 0.5, cachedInput: 0.2, output: 2.5 }
   },
   {
-    // SWE-2 (CLI 3000.6.14) — Cognition's newest, and the family that now owns
-    // the bare `swe` alias upstream; it moved off SWE-1.7 Lightning, which the
-    // CLI now lists with no aliases at all.
+    // SWE-2.1 (CLI 3000.14.30821, 2026-12-05) — Cognition's newest family. The
+    // CLI also lists a bare `swe-2-1` uid labelled only "SWE-2.1"; unlike
+    // SWE-1.7's bare uid (labelled "... Max"), its label names no reasoning
+    // level, so this catalogue does not guess one. It is kept as a level-less
+    // variant so a run recorded against it still resolves to this family. The
+    // family has no alias: the bare `swe` alias still belongs to SWE-2. Its
+    // `-lightning` "Ultrafast" twins ($5 / $0.5 / $25) are omitted as a speed
+    // tier.
+    id: 'swe-2-1',
+    label: 'SWE-2.1',
+    familySlug: 'swe-2.1',
+    aliases: [],
+    vendor: 'Cognition',
+    variants: [
+      {
+        uid: 'swe-2-1-medium',
+        label: 'SWE-2.1 Medium',
+        effort: 'medium',
+        pricing: { input: 2, cachedInput: 0.2, output: 10 },
+        isNew: true
+      },
+      {
+        // The bare uid. It pins no level (see above); DEVIN_MODEL_LABELS folds
+        // the family id over it, and devinReasoningEfforts skips the null.
+        uid: 'swe-2-1',
+        label: 'SWE-2.1',
+        effort: null,
+        pricing: { input: 2, cachedInput: 0.2, output: 10 },
+        isNew: true
+      },
+      {
+        uid: 'swe-2-1-low',
+        label: 'SWE-2.1 Low',
+        effort: 'low',
+        pricing: { input: 2, cachedInput: 0.2, output: 10 },
+        isNew: true
+      },
+      {
+        uid: 'swe-2-1-high',
+        label: 'SWE-2.1 High',
+        effort: 'high',
+        pricing: { input: 2, cachedInput: 0.2, output: 10 },
+        isNew: true
+      },
+      {
+        uid: 'swe-2-1-xhigh',
+        label: 'SWE-2.1 XHigh',
+        effort: 'xhigh',
+        pricing: { input: 2, cachedInput: 0.2, output: 10 },
+        isNew: true
+      },
+      {
+        uid: 'swe-2-1-max',
+        label: 'SWE-2.1 Max',
+        effort: 'max',
+        pricing: { input: 2, cachedInput: 0.2, output: 10 },
+        isNew: true
+      }
+    ],
+    // Medium leads the CLI's labelled ladder, so it is the level TaskWraith
+    // folds "SWE-2.1" plus no effort into.
+    defaultEffort: 'medium',
+    pricing: { input: 2, cachedInput: 0.2, output: 10 },
+    isNew: true
+  },
+  {
+    // SWE-2 (CLI 3000.6.14) — the family that owns the bare `swe` alias
+    // upstream; it took it off SWE-1.7 Lightning, which the CLI no longer
+    // lists at all (kept here: dropping a picker row is a product decision).
     //
-    // Devin lists it WITHOUT a `cost_summary` — the only family in the whole
-    // list without one — so `pricing` is deliberately absent rather than
-    // guessed. It is also a paid model: a free plan may still select only
+    // Devin listed it WITHOUT a `cost_summary` from 3000.6.14 until
+    // 3000.11.x; 3000.14.30821 publishes $0.5 / $0.05 / $2.5, transcribed
+    // here. Its `-lightning` "Ultrafast" twins ($1 / $0.1 / $5) are omitted as
+    // a speed tier. It is still a paid model: a free plan may select only
     // SWE-1.6 Slow, so DEVIN_FREE_PLAN_MODEL_IDS needs no change and a free
     // seat never sees this row (shared/devinPlanAccess.ts).
     id: 'swe-2',
@@ -178,23 +264,66 @@ export const DEVIN_MODEL_CATALOG: readonly DevinModelFamily[] = [
       {
         uid: 'swe-2-high',
         label: 'SWE-2 High',
-        effort: 'high'
+        effort: 'high',
+        pricing: { input: 0.5, cachedInput: 0.05, output: 2.5 }
       },
       {
         uid: 'swe-2-medium',
         label: 'SWE-2 Medium',
-        effort: 'medium'
+        effort: 'medium',
+        pricing: { input: 0.5, cachedInput: 0.05, output: 2.5 }
       },
       {
         uid: 'swe-2-max',
         label: 'SWE-2 Max',
-        effort: 'max'
+        effort: 'max',
+        pricing: { input: 0.5, cachedInput: 0.05, output: 2.5 }
       }
     ],
     // High leads the CLI's own variant order, so it is the level a bare
     // `--model swe-2` resolves to — NOT Max, which is where the other
     // Cognition ladders default.
-    defaultEffort: 'high'
+    defaultEffort: 'high',
+    pricing: { input: 0.5, cachedInput: 0.05, output: 2.5 }
+  },
+  {
+    // SWE-2 Flash (CLI 3000.14.30821, 2026-12-05) — the low-cost tier of the
+    // SWE-2 generation at a fifth of its price, flagged "Low cost" upstream.
+    // It is the only SWE family whose Medium variant publishes
+    // `max_context_tokens` (262,144), so that variant carries it. Its
+    // `-lightning` twins ($1 / $0.1 / $5) are omitted as a speed tier.
+    id: 'swe-2-flash',
+    label: 'SWE-2 Flash',
+    familySlug: 'swe-2-flash',
+    aliases: [],
+    vendor: 'Cognition',
+    variants: [
+      {
+        uid: 'swe-2-flash-medium',
+        label: 'SWE-2 Flash Medium',
+        effort: 'medium',
+        pricing: { input: 0.1, cachedInput: 0.01, output: 0.5 },
+        contextWindow: 262_144,
+        isNew: true
+      },
+      {
+        uid: 'swe-2-flash-high',
+        label: 'SWE-2 Flash High',
+        effort: 'high',
+        pricing: { input: 0.1, cachedInput: 0.01, output: 0.5 },
+        isNew: true
+      },
+      {
+        uid: 'swe-2-flash-max',
+        label: 'SWE-2 Flash Max',
+        effort: 'max',
+        pricing: { input: 0.1, cachedInput: 0.01, output: 0.5 },
+        isNew: true
+      }
+    ],
+    defaultEffort: 'medium',
+    pricing: { input: 0.1, cachedInput: 0.01, output: 0.5 },
+    isNew: true
   },
   {
     id: 'swe-1-7',

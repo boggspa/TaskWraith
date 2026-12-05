@@ -148,6 +148,14 @@ const CONTEXT_WINDOWS_BY_MODEL: Record<string, number> = {
   'ministral-14b-2512': 262_144,
   'ministral-8b-2512': 262_144,
   'ministral-3b-2512': 262_144,
+  // Devin's CLI publishes `max_context_tokens` for exactly two of its models
+  // (3000.14.30821, 2026-12-05); both ids are Devin-exclusive, so a global row
+  // cannot widen another seat's meter. SWE-1.6 Slow is the seat DEFAULT, so
+  // its true 200K window corrects a meter that previously read the 262K
+  // Devin fallback and overstated capacity by about a third. The CLI reports
+  // only the Medium variant of SWE-2 Flash, so no sibling carries the figure.
+  'swe-1-6-slow': 200_000,
+  'swe-2-flash-medium': 262_144,
   // Wonder windows from the Muse Code provider catalogue, verified 2026-10-13.
   'muse-wonder-1.0': 1_007_997,
   'muse-wonder-full-1.0': 1_007_997,

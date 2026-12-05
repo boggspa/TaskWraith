@@ -125,6 +125,28 @@ describe('resolveContextWindow provider-specific Grok windows', () => {
     expect(resolveContextWindow('devin', 'devin-1')).toBe(262_144)
   })
 
+  it('carries the windows Devin itself publishes for SWE-1.6 Slow and SWE-2 Flash', () => {
+    // Devin CLI 3000.14.30821 reports `max_context_tokens` for exactly these
+    // two models. SWE-1.6 Slow is the seat default and sits BELOW the 262K
+    // Devin fallback, so a dropped row would silently overstate its meter.
+    expect(knownModelContextWindow('swe-1-6-slow')).toBe(200_000)
+    expect(resolveContextWindow('devin', 'swe-1-6-slow')).toBe(200_000)
+    // The fallback is also 262_144, so pin the table entry directly: `resolve`
+    // alone cannot tell a dropped row from a present one.
+    expect(knownModelContextWindow('swe-2-flash-medium')).toBe(262_144)
+    expect(resolveContextWindow('devin', 'swe-2-flash-medium')).toBe(262_144)
+    // Devin reports the window only for the Medium variant; siblings and the
+    // other new families keep the fallback rather than inheriting a claim.
+    expect(knownModelContextWindow('swe-2-flash-high')).toBeUndefined()
+    expect(resolveContextWindow('devin', 'swe-2-flash-high')).toBe(262_144)
+    expect(knownModelContextWindow('swe-2-1')).toBeUndefined()
+    expect(resolveContextWindow('devin', 'swe-2-1')).toBe(262_144)
+    expect(knownModelContextWindow('swe-2')).toBeUndefined()
+    expect(resolveContextWindow('devin', 'swe-2')).toBe(262_144)
+    // A run's own reported limit still wins over the published figure.
+    expect(resolveContextWindow('devin', 'swe-1-6-slow', 180_000)).toBe(180_000)
+  })
+
   it('uses Kimi K3 long-context window for the K3 (1M) model', () => {
     expect(resolveContextWindow('kimi', 'kimi-k3')).toBe(1_048_576)
     expect(resolveContextWindow('kimi', 'kimi-k3-256k')).toBe(262_144)

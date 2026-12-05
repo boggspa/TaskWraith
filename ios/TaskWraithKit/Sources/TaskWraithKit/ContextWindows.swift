@@ -173,6 +173,12 @@ public enum ContextWindows {
         "zai-glm-5-3": 1_000_000,
         "zai-glm-5-4": 1_000_000,
         "glm-5-3": 1_000_000,
+        // Devin's CLI publishes `max_context_tokens` for exactly two of its
+        // models (3000.14.30821, 2026-12-05); both ids are Devin-exclusive.
+        // SWE-1.6 Slow is the seat default: its true 200K window replaces the
+        // 262K fallback, which overstated capacity by about a third.
+        "swe-1-6-slow": 200_000,
+        "swe-2-flash-medium": 262_144,
         "codestral-2508": 131_072,
         "mistral-small-2603": 256_000,
         "devstral-2512": 262_144,

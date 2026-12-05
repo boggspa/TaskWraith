@@ -151,7 +151,7 @@ export function activeAppNotifications(args: {
 /** Stable id for the current "New Additions" card — bump the date suffix (and
  *  never reuse this exact id) when the lineup below changes, so a user who
  *  already dismissed the old lineup sees the refreshed one. */
-export const NEW_ADDITIONS_NOTIFICATION_ID = 'new-additions-2026-11-17-fable52-gpt62'
+export const NEW_ADDITIONS_NOTIFICATION_ID = 'new-additions-2026-12-05-devin-swe21-swe2flash'
 
 /** Always-on carousel notices. Currently just the "New Additions" model-launch
  *  card — replace/extend this list the next time a significant provider or
@@ -162,7 +162,7 @@ export const PINNED_APP_NOTIFICATIONS: readonly AppNotification[] = [
     kind: 'addition',
     title: 'New Additions',
     // Fallback / a11y only — renderers with `groups` show the structured list.
-    body: "Claude Fable 5.2, GPT-6.2 Sol and GPT-6.2 Astra in Codex, GPT-6.1 Terra in Codex, Kimi K3.1 Pro, Gemini 4 Argon on Gemini API and Antigravity, Muse Wonder 1.0 and Muse Wonder Full 1.0, Claude Haiku 5.5, Mistral Large 4 (Le Chonk) on your Mistral API key, Unbiased's Pareto 26.10 Preview, inclusionAI's Ling 3.1 Flash and the free Apodex 1.1 Mini on OpenRouter via Pi, the Clef, Tev1 and Nimble local decision models on Ollama, Claude Sonnet 5.5 and Opus 5.5, GPT-6.1 Sol in Codex, the free Space Bunny Alpha stealth preview, Unbiased's Pareto and TypeSafe's Jev 1.13 on OpenRouter via Pi, GLM-5.3 on the Mistral subscription and API, Devin SWE-2, Kimi K2.8 Preview with a 1M window and Low/High/Max thinking, DeepSeek V4.1 Flash on Ollama Cloud, Sakana's Fugu Max and Fugu Ultra v2 on OpenRouter via Pi, Inception Mercury 2.5 and the free Nex AGI Nex-N2.5 pair, GPT-6 Sol, GPT-6 Luna and GPT-6 Astra in Codex, Claude Fable 5.1, the Devin CLI seat, Cerebras Qwen 3.8 27B, GLM-5.2 on the Mistral subscription, OpenRouter Pi additions from Cohere, MiniMax, and Thinking Machines' Inkling family, plus AntiGravity Gemini 3.8 Flash, Grok 4.7 and 4.7 Fast in Grok, Grok 4.6 in Cursor, Muse Spark 1.3, the full Mistral lineup, Ollama Cloud GLM 5.2 and MiniMax M3, curated local Ollama models, and Pi BYOK models via DeepSeek, Z.ai, Qwen, Xiaomi's MiMo, Mistral, Poolside, and NVIDIA.",
+    body: "Devin SWE-2.1 and SWE-2 Flash, Claude Fable 5.2, GPT-6.2 Sol and GPT-6.2 Astra in Codex, GPT-6.1 Terra in Codex, Kimi K3.1 Pro, Gemini 4 Argon on Gemini API and Antigravity, Muse Wonder 1.0 and Muse Wonder Full 1.0, Claude Haiku 5.5, Mistral Large 4 (Le Chonk) on your Mistral API key, Unbiased's Pareto 26.10 Preview, inclusionAI's Ling 3.1 Flash and the free Apodex 1.1 Mini on OpenRouter via Pi, the Clef, Tev1 and Nimble local decision models on Ollama, Claude Sonnet 5.5 and Opus 5.5, GPT-6.1 Sol in Codex, the free Space Bunny Alpha stealth preview, Unbiased's Pareto and TypeSafe's Jev 1.13 on OpenRouter via Pi, GLM-5.3 on the Mistral subscription and API, Devin SWE-2, Kimi K2.8 Preview with a 1M window and Low/High/Max thinking, DeepSeek V4.1 Flash on Ollama Cloud, Sakana's Fugu Max and Fugu Ultra v2 on OpenRouter via Pi, Inception Mercury 2.5 and the free Nex AGI Nex-N2.5 pair, GPT-6 Sol, GPT-6 Luna and GPT-6 Astra in Codex, Claude Fable 5.1, the Devin CLI seat, Cerebras Qwen 3.8 27B, GLM-5.2 on the Mistral subscription, OpenRouter Pi additions from Cohere, MiniMax, and Thinking Machines' Inkling family, plus AntiGravity Gemini 3.8 Flash, Grok 4.7 and 4.7 Fast in Grok, Grok 4.6 in Cursor, Muse Spark 1.3, the full Mistral lineup, Ollama Cloud GLM 5.2 and MiniMax M3, curated local Ollama models, and Pi BYOK models via DeepSeek, Z.ai, Qwen, Xiaomi's MiMo, Mistral, Poolside, and NVIDIA.",
     dismissible: true,
     groups: [
       {
@@ -393,9 +393,19 @@ export const PINNED_APP_NOTIFICATIONS: readonly AppNotification[] = [
         label: 'Devin',
         models: [
           {
+            name: 'SWE-2.1',
+            blurb:
+              "Cognition's newest coding model — Low, Medium, High, XHigh or Max effort, $2/$10 per Mtok. Paid plans."
+          },
+          {
+            name: 'SWE-2 Flash',
+            blurb:
+              'The low-cost SWE-2 tier — Medium, High or Max effort, $0.10/$0.50 per Mtok, 262K context window. Paid plans.'
+          },
+          {
             name: 'SWE-2',
             blurb:
-              "Cognition's newest coding model - Medium, High, or Max effort. Paid plans; Devin marks it Pro."
+              'Medium, High or Max effort at $0.50/$2.50 per Mtok. Paid plans; Devin marks it Pro.'
           },
           {
             name: 'SWE-1.6 Slow',
@@ -408,7 +418,7 @@ export const PINNED_APP_NOTIFICATIONS: readonly AppNotification[] = [
           {
             name: 'SWE-1.7 · SWE-1.7 Lightning',
             blurb:
-              "Cognition's newest coding models — Medium or Max on the effort slider, $0.50/$2.50 and $2.50/$12.50 per Mtok."
+              'Medium or Max on the effort slider, $0.50/$2.50 and $2.50/$12.50 per Mtok.'
           }
         ]
       },

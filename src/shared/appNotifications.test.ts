@@ -150,10 +150,10 @@ describe('notification registry', () => {
       (n) => n.id === NEW_ADDITIONS_NOTIFICATION_ID
     )
     const groups = newAdditions?.groups ?? []
-    expect(newAdditions?.id).toBe('new-additions-2026-11-17-fable52-gpt62')
-    expect(
-      newAdditions?.body.startsWith('Claude Fable 5.2, GPT-6.2 Sol and GPT-6.2 Astra in Codex')
-    ).toBe(true)
+    expect(newAdditions?.id).toBe('new-additions-2026-12-05-devin-swe21-swe2flash')
+    expect(newAdditions?.body.startsWith('Devin SWE-2.1 and SWE-2 Flash, Claude Fable 5.2')).toBe(
+      true
+    )
     expect(groups.map((g) => g.provider)).toEqual([
       // Codex leads for GPT-6.1 Terra and Kimi follows for K3.1 Pro
       // (2026-10-27), then Muse for Wonder (2026-10-12); previous additions
@@ -248,19 +248,35 @@ describe('notification registry', () => {
     expect(codex?.models[6]?.blurb).toMatch(/most capable GPT-6.*organisation/i)
     const devin = groups.find((g) => g.provider === 'devin')
     expect(devin?.models.map((m) => m.name)).toEqual([
+      'SWE-2.1',
+      'SWE-2 Flash',
       'SWE-2',
       'SWE-1.6 Slow',
       'SWE-1.6 · SWE-1.6 Fast',
       'SWE-1.7 · SWE-1.7 Lightning'
     ])
-    // SWE-2 leads: it is Cognition's newest and the reason for this refresh.
-    // Its blurb says the plan requirement because Devin badges it Pro and the
-    // free-plan gate hides it, so a free seat would otherwise see it announced
+    // SWE-2.1 and SWE-2 Flash (Devin CLI 3000.14.30821, 2026-12-05) lead: they
+    // are Cognition's newest and the reason for this refresh.
+    expect(devin?.models[0]?.blurb).toMatch(/newest coding model.*Low, Medium, High, XHigh or Max/i)
+    expect(devin?.models[1]?.blurb).toMatch(
+      /low-cost SWE-2 tier.*Medium, High or Max.*\$0\.10\/\$0\.50/i
+    )
+    expect(devin?.models[1]?.blurb).toMatch(/262K context window/i)
+    // SWE-2 now carries the price the CLI publishes instead of "not published".
+    expect(devin?.models[2]?.blurb).toMatch(/Medium, High or Max.*\$0\.50\/\$2\.50/i)
+    expect(devin?.models[2]?.blurb).toMatch(/Pro/)
+    expect(devin?.models[3]?.blurb).toMatch(/seat default/i)
+    expect(devin?.models[5]?.blurb).toMatch(/effort slider/i)
+    // The free-plan gate hides every family but the default, so each new row
+    // says it needs a paid plan: a free seat would otherwise see it announced
     // and never find the row.
-    expect(devin?.models[0]?.blurb).toMatch(/Medium, High, or Max/i)
-    expect(devin?.models[0]?.blurb).toMatch(/Pro/)
-    expect(devin?.models[1]?.blurb).toMatch(/seat default/i)
-    expect(devin?.models[3]?.blurb).toMatch(/effort slider/i)
+    for (const model of devin?.models.slice(0, 3) ?? []) {
+      expect(model.blurb, model.name).toMatch(/Paid plans/)
+    }
+    // SWE-1.7 is no longer "newest" now that SWE-2.1 exists.
+    for (const model of devin?.models ?? []) {
+      expect(model.blurb, model.name).not.toMatch(/SWE-1\.7[^.]*newest|newest coding models/i)
+    }
     for (const model of devin?.models ?? []) {
       expect(model.name).not.toMatch(/cli default/i)
     }
