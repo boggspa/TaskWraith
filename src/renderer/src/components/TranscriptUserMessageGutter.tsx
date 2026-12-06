@@ -34,8 +34,39 @@ const EDGE_CONTROL_SLOT_PX = 24
 const EDGE_CONTROL_GAP_PX = 22
 const GUTTER_RAIL_WIDTH_PX = 34
 const GUTTER_COMPOSER_CLEARANCE_PX = 6
-const MAX_RENDERED_GUTTER_MARKERS = 420
-const GUTTER_RENDER_CONTEXT_MARKERS = 24
+export const MAX_RENDERED_GUTTER_MARKERS = 120
+export const GUTTER_RENDER_CONTEXT_MARKERS = 24
+
+/**
+ * Downsample very long threads to a legible rail cap while always preserving
+ * the first/last user messages and full local resolution around `activeIndex`.
+ */
+export function selectRenderedGutterMarkerIndexes(
+  markerCount: number,
+  activeIndex: number,
+  maxRendered: number = MAX_RENDERED_GUTTER_MARKERS,
+  contextRadius: number = GUTTER_RENDER_CONTEXT_MARKERS
+): number[] {
+  if (markerCount <= 0) return []
+  if (markerCount <= maxRendered) {
+    return Array.from({ length: markerCount }, (_, index) => index)
+  }
+  const clampedActive = Math.max(0, Math.min(markerCount - 1, activeIndex))
+  const keep = new Set<number>([0, markerCount - 1, clampedActive])
+  const contextStart = Math.max(0, clampedActive - contextRadius)
+  const contextEnd = Math.min(markerCount - 1, clampedActive + contextRadius)
+  for (let index = contextStart; index <= contextEnd; index += 1) keep.add(index)
+  const remaining = Math.max(0, maxRendered - keep.size)
+  if (remaining > 0) {
+    const step = (markerCount - 1) / Math.max(1, remaining - 1)
+    for (let i = 0; i < remaining; i += 1) {
+      keep.add(Math.round(i * step))
+    }
+  }
+  return Array.from(keep)
+    .filter((index) => index >= 0 && index < markerCount)
+    .sort((a, b) => a - b)
+}
 
 function visibleComposerChildren(composerArea: Element): HTMLElement[] {
   const children: HTMLElement[] = []
@@ -630,25 +661,10 @@ export function TranscriptUserMessageGutter({
     return 0
   })()
 
-  const renderedMarkerIndexes = useMemo(() => {
-    if (markers.length <= MAX_RENDERED_GUTTER_MARKERS) {
-      return markers.map((_, index) => index)
-    }
-    const keep = new Set<number>([0, markers.length - 1, activeIndex])
-    const contextStart = Math.max(0, activeIndex - GUTTER_RENDER_CONTEXT_MARKERS)
-    const contextEnd = Math.min(markers.length - 1, activeIndex + GUTTER_RENDER_CONTEXT_MARKERS)
-    for (let index = contextStart; index <= contextEnd; index += 1) keep.add(index)
-    const remaining = Math.max(0, MAX_RENDERED_GUTTER_MARKERS - keep.size)
-    if (remaining > 0) {
-      const step = (markers.length - 1) / Math.max(1, remaining - 1)
-      for (let i = 0; i < remaining; i += 1) {
-        keep.add(Math.round(i * step))
-      }
-    }
-    return Array.from(keep)
-      .filter((index) => index >= 0 && index < markers.length)
-      .sort((a, b) => a - b)
-  }, [activeIndex, markers])
+  const renderedMarkerIndexes = useMemo(
+    () => selectRenderedGutterMarkerIndexes(markers.length, activeIndex),
+    [activeIndex, markers.length]
+  )
 
   const renderedMarkers = useMemo(
     () =>

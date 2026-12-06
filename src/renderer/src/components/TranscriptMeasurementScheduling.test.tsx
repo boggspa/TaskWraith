@@ -186,4 +186,78 @@ describe('transcript measurement scheduling in React', () => {
     act(() => root.unmount())
     expect(frames.size).toBe(0)
   })
+
+  it('skips synchronous scroller.scrollHeight layout reads on empty and unanchored initial mounts', () => {
+    const root = installRoot()
+    const scrollHeightReads = vi.fn(() => 0)
+    const makeScroller = () => {
+      const target = Object.assign(new EventTarget(), {
+        scrollTop: 0,
+        clientHeight: 600,
+        clientWidth: 800
+      })
+      Object.defineProperty(target, 'scrollHeight', {
+        get: scrollHeightReads,
+        configurable: true
+      })
+      return target as unknown as HTMLDivElement
+    }
+
+    const emptyScrollRef = { current: makeScroller() }
+    const autoFollowRef = { current: true }
+    const emptyLive = new Set<string>()
+    function EmptyTranscript() {
+      useTranscriptVirtualization({
+        enabled: true,
+        rows: [],
+        scrollRef: emptyScrollRef,
+        autoFollowRef,
+        activeLiveRowKeys: emptyLive,
+        compactDensity: false,
+        chatId: 'welcome-empty'
+      })
+      return null
+    }
+    act(() => root.render(<EmptyTranscript />))
+    expect(scrollHeightReads).not.toHaveBeenCalled()
+
+    // Now render a populated 200-row unanchored thread (initial open): Phase 1
+    // has no anchor yet so it must not read scroller.scrollHeight synchronously.
+    const populatedScrollRef = { current: makeScroller() }
+    const populatedRows: VirtualRow[] = Array.from({ length: 200 }, (_, index) => ({
+      id: `m-${index}`,
+      rowKey: `m-${index}#0`,
+      index,
+      rowType: 'assistant',
+      contentVersion: 'v1',
+      estimatedHeight: 120,
+      hasRunBoundary: false
+    }))
+    function PopulatedTranscript() {
+      const latest = useTranscriptVirtualization({
+        enabled: true,
+        rows: populatedRows,
+        scrollRef: populatedScrollRef,
+        autoFollowRef,
+        activeLiveRowKeys: emptyLive,
+        compactDensity: false,
+        chatId: 'long-unanchored'
+      })
+      for (let i = latest.window.startIndex; i < latest.window.endIndex; i++) {
+        latest.blockRef({
+          isConnected: true,
+          dataset: { vrowId: populatedRows[i].rowKey },
+          offsetTop: i * 120,
+          offsetHeight: 120
+        } as unknown as HTMLDivElement)
+      }
+      latest.spacerBottomRef.current = {
+        isConnected: true,
+        offsetTop: latest.window.endIndex * 120
+      } as HTMLDivElement
+      return null
+    }
+    act(() => root.render(<PopulatedTranscript />))
+    expect(scrollHeightReads).not.toHaveBeenCalled()
+  })
 })

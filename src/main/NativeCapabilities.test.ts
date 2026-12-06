@@ -1,5 +1,22 @@
-import { describe, expect, it } from 'vitest'
-import { getNativeCapabilitySnapshot } from './NativeCapabilities'
+import { spawnSync } from 'child_process'
+import { mkdtempSync, rmSync, utimesSync, writeFileSync } from 'fs'
+import os from 'os'
+import path from 'path'
+import { afterEach, describe, expect, it } from 'vitest'
+import {
+  __resetNativeCapabilitiesCacheForTests,
+  getNativeCapabilitySnapshot
+} from './NativeCapabilities'
+
+const tempDirs: string[] = []
+
+afterEach(() => {
+  __resetNativeCapabilitiesCacheForTests()
+  while (tempDirs.length > 0) {
+    const dir = tempDirs.pop()
+    if (dir) rmSync(dir, { recursive: true, force: true })
+  }
+})
 
 describe('NativeCapabilities', () => {
   it('keeps the bridge available on Intel macOS 15.5 when the binary has x86_64', () => {
@@ -167,4 +184,65 @@ describe('NativeCapabilities', () => {
       concurrentWriteLanes: true
     })
   })
+
+  it('caches Mach-O arch probes by mtime/size and invalidates when the binary changes', () => {
+    const dir = mkdtempSync(path.join(os.tmpdir(), 'native-cap-macho-'))
+    tempDirs.push(dir)
+    const binPath = path.join(dir, 'TaskWraithBridgeDaemon')
+
+    const arm64Buf = Buffer.alloc(32)
+    arm64Buf.writeUInt32BE(0xcffaedfe, 0)
+    arm64Buf.writeUInt32LE(0x0100000c, 4)
+    writeFileSync(binPath, arm64Buf)
+
+    const first = getNativeCapabilitySnapshot({
+      platform: 'darwin',
+      arch: 'arm64',
+      osRelease: '25.0.0',
+      macosVersion: '26.0',
+      binaryPath: binPath,
+      binaryExists: true
+    })
+    expect(first.bridge.available).toBe(true)
+    expect(first.bridge.binaryArchs).toEqual(['arm64'])
+
+    // Rewrite with an x86_64-only header and bump mtime so the cache invalidates
+    const x64Buf = Buffer.alloc(64)
+    x64Buf.writeUInt32BE(0xcffaedfe, 0)
+    x64Buf.writeUInt32LE(0x01000007, 4)
+    writeFileSync(binPath, x64Buf)
+    const future = new Date(Date.now() + 5000)
+    utimesSync(binPath, future, future)
+
+    const second = getNativeCapabilitySnapshot({
+      platform: 'darwin',
+      arch: 'arm64',
+      osRelease: '25.0.0',
+      macosVersion: '26.0',
+      binaryPath: binPath,
+      binaryExists: true
+    })
+    expect(second.bridge.available).toBe(false)
+    expect(second.bridge.binaryArchs).toEqual(['x86_64'])
+  })
+
+  it.skipIf(process.platform !== 'darwin')(
+    'matches sw_vers and lipo parity on macOS without needing injected values',
+    () => {
+      const swVers = spawnSync('/usr/bin/sw_vers', ['-productVersion'], { encoding: 'utf8' })
+      const expectedMacos = swVers.stdout.trim()
+      const snapshot = getNativeCapabilitySnapshot({
+        platform: 'darwin',
+        arch: process.arch,
+        binaryPath: process.execPath,
+        binaryExists: true
+      })
+      expect(snapshot.macosVersion).toBe(expectedMacos)
+      const lipo = spawnSync('/usr/bin/lipo', ['-archs', process.execPath], { encoding: 'utf8' })
+      if (lipo.status === 0) {
+        const expectedArchs = lipo.stdout.trim().split(/\s+/).filter(Boolean)
+        expect(snapshot.bridge.binaryArchs).toEqual(expectedArchs)
+      }
+    }
+  )
 })

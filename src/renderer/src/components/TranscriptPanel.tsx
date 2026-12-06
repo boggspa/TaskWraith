@@ -2400,6 +2400,27 @@ export function useTranscriptVirtualization(params: {
     const scroller = scrollRef.current
     if (!scroller) return
 
+    const skipNext = skipNextAnchorCorrectionRef.current
+    skipNextAnchorCorrectionRef.current = false
+    if (skipNext) clearDeferredAnchorCorrection()
+
+    const anchor = anchorRef.current
+    // Fast-path empty transcript (welcome screen / brand-new thread): skip
+    // reading `scroller.scrollHeight` / `clientHeight`, which would otherwise
+    // force a synchronous full-document Chromium layout during initial mount
+    // when there are zero virtualized rows to anchor or measure.
+    if (
+      rowsRef.current.length === 0 &&
+      blockElsRef.current.size === 0 &&
+      !anchor &&
+      !deferredPendingRef.current
+    ) {
+      measureRewritePassesRef.current = 0
+      measureConvergedRef.current = true
+      measureScheduler.reset()
+      return
+    }
+
     // Phase 1 — keep the anchored row visually fixed when rows ABOVE it change
     // height (estimate→measured, late-mount growth). ABSOLUTE restore: target
     // scrollTop = Σ(heights before anchor) + offsetWithin, recomputed from the
@@ -2418,13 +2439,12 @@ export function useTranscriptVirtualization(params: {
     // the bottom can't flap the correction on/off — rather than the autoFollow
     // flag, so it runs whenever the user has scrolled up and is skipped at the
     // bottom where the App machinery owns scrollTop.
-    const distanceFromBottom = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight
-    const atBottom = distanceFromBottom <= 24
-    const skipNext = skipNextAnchorCorrectionRef.current
-    skipNextAnchorCorrectionRef.current = false
-    if (skipNext) clearDeferredAnchorCorrection()
-
-    const anchor = anchorRef.current
+    //
+    // Only sample scroller scrollHeight/scrollTop/clientHeight when an anchor
+    // exists: when `anchor` is null (initial thread open / bottom-follow),
+    // `hasAnchor` is false so Phase 1 always skips and reading `scrollHeight`
+    // would only trigger an unnecessary synchronous layout before Phase 2.
+    let atBottom = true
     let hasAnchor = false
     let absDeltaPx = 0
     let restoreTarget = 0
@@ -2432,6 +2452,8 @@ export function useTranscriptVirtualization(params: {
     if (anchor) {
       const idx = rowsRef.current.findIndex((r) => r.rowKey === anchor.rowKey)
       if (idx >= 0) {
+        const distanceFromBottom = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight
+        atBottom = distanceFromBottom <= 24
         hasAnchor = true
         restoreAboveHeight = sumHeightOffsets(heightOffsetsRef.current, 0, idx)
         restoreTarget = Math.max(0, restoreAboveHeight + anchor.offsetWithin)

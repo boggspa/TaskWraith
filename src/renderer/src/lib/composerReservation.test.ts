@@ -56,19 +56,20 @@ function observerHarness() {
     }
   } as ComposerResizeObserverConstructor
 
-  const mutationCallbacks: Array<() => void> = []
+  const mutationCallbacks: Array<(records?: MutationRecord[]) => void> = []
+  const mutationOptions: MutationObserverInit[] = []
   const mutationDisconnects: ReturnType<typeof vi.fn>[] = []
   const MutationObserverCtor = class {
     private readonly disconnectSpy = vi.fn()
 
-    constructor(callback: () => void) {
+    constructor(callback: (records?: MutationRecord[]) => void) {
       mutationCallbacks.push(callback)
       mutationDisconnects.push(this.disconnectSpy)
     }
 
     observe(target: Element, options: MutationObserverInit) {
       void target
-      void options
+      mutationOptions.push(options)
     }
 
     disconnect() {
@@ -80,6 +81,7 @@ function observerHarness() {
     MutationObserverCtor,
     ResizeObserverCtor,
     mutationCallbacks,
+    mutationOptions,
     mutationDisconnects,
     resizeCallbacks,
     resizeDisconnects,
@@ -226,5 +228,131 @@ describe('bindComposerReservation', () => {
     expect(transcript.values.get('--composer-reserved-height')).toBe('220px')
     cleanup()
     expect(windowTarget.removeEventListener).toHaveBeenCalledOnce()
+  })
+
+  it('coalesces rapid resize and mutation bursts into one getBoundingClientRect per frame and cancels on cleanup', () => {
+    let height = 200
+    const getBoundingClientRect = vi.fn(() => ({ height }) as DOMRect)
+    const composer = {
+      getBoundingClientRect,
+      querySelector: () => fakeStack(0),
+      classList: { contains: () => false }
+    } as unknown as HTMLElement
+    const transcript = fakeTranscript()
+    const observers = observerHarness()
+    let nextId = 0
+    const queued = new Map<number, () => void>()
+    const scheduleFrame = vi.fn((cb: () => void) => {
+      const id = ++nextId
+      queued.set(id, cb)
+      return id
+    })
+    const cancelFrame = vi.fn((id: number) => {
+      queued.delete(id)
+    })
+
+    const cleanup = bindComposerReservation({
+      transcript: transcript.element,
+      composerArea: composer,
+      resizeObserverCtor: observers.ResizeObserverCtor,
+      mutationObserverCtor: observers.MutationObserverCtor,
+      windowTarget: null,
+      scheduleFrame,
+      cancelFrame
+    })
+
+    // Initial synchronous bind measurement
+    expect(getBoundingClientRect).toHaveBeenCalledTimes(1)
+
+    // 50 rapid resize + mutation triggers within the same animation frame
+    height = 310
+    for (let i = 0; i < 25; i += 1) {
+      observers.resizeCallbacks[0]?.()
+      observers.mutationCallbacks[0]?.()
+    }
+    expect(scheduleFrame).toHaveBeenCalledTimes(1)
+    expect(getBoundingClientRect).toHaveBeenCalledTimes(1)
+
+    // Flush the single animation frame -> exactly one layout read
+    const [frameCallback] = [...queued.values()]
+    queued.clear()
+    frameCallback?.()
+    expect(getBoundingClientRect).toHaveBeenCalledTimes(2)
+    expect(transcript.values.get('--composer-reserved-height')).toBe('310px')
+
+    // Cleanup cancels any pending scheduled frame
+    height = 360
+    observers.resizeCallbacks[0]?.()
+    expect(queued.size).toBe(1)
+    cleanup()
+    expect(cancelFrame).toHaveBeenCalledTimes(1)
+    expect(queued.size).toBe(0)
+  })
+
+  it('ignores unrelated descendant class/attribute mutations and omits style from attributeFilter', () => {
+    const getBoundingClientRect = vi.fn(() => ({ height: 220 }) as DOMRect)
+    const aboveStack = {
+      querySelectorAll: () => ({ length: 1 }),
+      contains: () => false
+    } as unknown as Element
+    const unrelatedDescendant = {} as unknown as Node
+    const composer = {
+      getBoundingClientRect,
+      querySelector: () => aboveStack,
+      classList: { contains: () => false }
+    } as unknown as HTMLElement
+    const transcript = fakeTranscript()
+    const observers = observerHarness()
+
+    const cleanup = bindComposerReservation({
+      transcript: transcript.element,
+      composerArea: composer,
+      resizeObserverCtor: observers.ResizeObserverCtor,
+      mutationObserverCtor: observers.MutationObserverCtor,
+      windowTarget: null,
+      scheduleFrame: null,
+      cancelFrame: null
+    })
+
+    expect(getBoundingClientRect).toHaveBeenCalledTimes(1)
+    expect(observers.mutationOptions[0]?.attributeFilter).not.toContain('style')
+
+    // Unrelated descendant mutation (e.g. token tally, ghost animation, send button class) -> no layout read
+    observers.mutationCallbacks[0]?.([
+      {
+        type: 'attributes',
+        target: unrelatedDescendant,
+        attributeName: 'class',
+        addedNodes: [] as unknown as NodeList,
+        removedNodes: [] as unknown as NodeList
+      } as unknown as MutationRecord
+    ])
+    expect(getBoundingClientRect).toHaveBeenCalledTimes(1)
+
+    // Composer own class toggle (above-rows-minimized) -> triggers measurement
+    observers.mutationCallbacks[0]?.([
+      {
+        type: 'attributes',
+        target: composer,
+        attributeName: 'class',
+        addedNodes: [] as unknown as NodeList,
+        removedNodes: [] as unknown as NodeList
+      } as unknown as MutationRecord
+    ])
+    expect(getBoundingClientRect).toHaveBeenCalledTimes(2)
+
+    // Above-row stack child change -> triggers measurement
+    observers.mutationCallbacks[0]?.([
+      {
+        type: 'childList',
+        target: aboveStack,
+        attributeName: null,
+        addedNodes: [] as unknown as NodeList,
+        removedNodes: [] as unknown as NodeList
+      } as unknown as MutationRecord
+    ])
+    expect(getBoundingClientRect).toHaveBeenCalledTimes(3)
+
+    cleanup()
   })
 })

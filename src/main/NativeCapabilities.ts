@@ -1,10 +1,11 @@
-import { existsSync } from 'fs'
+import { existsSync, readFileSync, statSync } from 'fs'
 import os from 'os'
 import { join } from 'path'
 import { spawnSync } from 'child_process'
 import { buildRuntimeFeatureGateSnapshot, type RuntimeFeatureGateSnapshot } from '../shared/runtimeFeatureGates'
 import { resolvePackagedBridgeDaemonPath } from './BridgeDaemonBinaryPath'
 import { getHostToolSnapshot, type HostToolSnapshot } from './HostToolResolver'
+import { parseMacosProductVersionPlist, readMachOArchsFromFile } from './MachOHeader'
 
 export interface NativeFeatureCapability {
   available: boolean
@@ -221,22 +222,79 @@ function requiredMachOArch(arch: string): string | undefined {
   return undefined
 }
 
+const SYSTEM_VERSION_PLIST_SEGMENTS = [
+  'System',
+  'Library',
+  'CoreServices',
+  'SystemVersion.plist'
+] as const
+
+let cachedMacosVersion: { resolved: boolean; value: string | undefined } = {
+  resolved: false,
+  value: undefined
+}
+
+const cachedMachOArchs = new Map<
+  string,
+  { mtimeMs: number; size: number; archs: string[] | undefined }
+>()
+
+/** Test-only: clear memoized macOS version and Mach-O architecture caches. */
+export function __resetNativeCapabilitiesCacheForTests(): void {
+  cachedMacosVersion = { resolved: false, value: undefined }
+  cachedMachOArchs.clear()
+}
+
 function readMacosVersion(): string | undefined {
-  const result = spawnSync('/usr/bin/sw_vers', ['-productVersion'], {
-    encoding: 'utf8',
-    stdio: 'pipe'
-  })
-  const version = result.status === 0 ? result.stdout.trim() : ''
-  return version || undefined
+  if (cachedMacosVersion.resolved) return cachedMacosVersion.value
+  let version: string | undefined
+  try {
+    const plistPath = join('/', ...SYSTEM_VERSION_PLIST_SEGMENTS)
+    version = parseMacosProductVersionPlist(readFileSync(plistPath, 'utf8'))
+  } catch {
+    version = undefined
+  }
+  if (!version) {
+    const result = spawnSync('/usr/bin/sw_vers', ['-productVersion'], {
+      encoding: 'utf8',
+      stdio: 'pipe'
+    })
+    const stdout = result.status === 0 ? result.stdout.trim() : ''
+    version = stdout || undefined
+  }
+  cachedMacosVersion = { resolved: true, value: version }
+  return version
 }
 
 function readMachOArchs(filePath: string): string[] | undefined {
-  const result = spawnSync('/usr/bin/lipo', ['-archs', filePath], {
-    encoding: 'utf8',
-    stdio: 'pipe'
-  })
-  if (result.status !== 0) return undefined
-  return result.stdout.trim().split(/\s+/).filter(Boolean)
+  let mtimeMs = -1
+  let size = -1
+  try {
+    const st = statSync(filePath)
+    mtimeMs = st.mtimeMs
+    size = st.size
+    const hit = cachedMachOArchs.get(filePath)
+    if (hit && hit.mtimeMs === mtimeMs && hit.size === size) {
+      return hit.archs ? [...hit.archs] : undefined
+    }
+  } catch {
+    cachedMachOArchs.delete(filePath)
+    return undefined
+  }
+
+  let archs = readMachOArchsFromFile(filePath)
+  if (!archs) {
+    const result = spawnSync('/usr/bin/lipo', ['-archs', filePath], {
+      encoding: 'utf8',
+      stdio: 'pipe'
+    })
+    if (result.status === 0) {
+      const parsed = result.stdout.trim().split(/\s+/).filter(Boolean)
+      archs = parsed.length > 0 ? parsed : undefined
+    }
+  }
+  cachedMachOArchs.set(filePath, { mtimeMs, size, archs: archs ? [...archs] : undefined })
+  return archs ? [...archs] : undefined
 }
 
 function compareVersions(a: string, b: string): number {
