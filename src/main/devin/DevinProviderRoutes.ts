@@ -1,4 +1,6 @@
 import { createHash } from 'node:crypto'
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { discoverAcpModels } from '../../host-shared/AcpModelDiscovery'
 import { providerModelRouteId, type ProviderModelRoute } from '../../shared/providerModelRoute'
@@ -15,10 +17,54 @@ interface DevinConnection extends Omit<ProviderModelRoute, 'modelId'> {
   apiKey?: string
 }
 
+/**
+ * Discovery-only Devin config disabling all external/cloud configuration
+ * imports (`~/.cursor/mcp.json`, `~/.claude.json`, Windsurf, Devin Cloud, etc.)
+ * so model discovery never spawns user or imported MCP servers.
+ */
+export const DEVIN_DISCOVERY_CONFIG = Object.freeze({
+  read_config_from: Object.freeze({
+    agents_standard: false,
+    cursor: false,
+    windsurf: false,
+    claude: false,
+    copilot: false,
+    codex: false,
+    kiro: false,
+    opencode: false,
+    zed: false,
+    cloud: false
+  })
+})
+
+export function buildDevinDiscoveryAcpArgs(configPath: string): string[] {
+  return ['--config', configPath, ...buildDevinAcpCliArgs(), '--process-model', 'in-process']
+}
+
+async function withIsolatedDevinDiscoveryConfig<T>(
+  run: (configHome: string, configPath: string) => Promise<T>
+): Promise<T> {
+  const configHome = await mkdtemp(join(tmpdir(), 'taskwraith-devin-discovery-'))
+  try {
+    const configDir = join(configHome, 'devin')
+    const configPath = join(configDir, 'config.json')
+    await mkdir(configDir, { recursive: true, mode: 0o700 })
+    await writeFile(configPath, `${JSON.stringify(DEVIN_DISCOVERY_CONFIG, null, 2)}\n`, {
+      encoding: 'utf8',
+      mode: 0o600
+    })
+    return await run(configHome, configPath)
+  } finally {
+    await rm(configHome, { recursive: true, force: true }).catch(() => {})
+  }
+}
+
 export function createDevinProviderRoutes(deps: {
   getSettings: () => AppSettings
   getUserDataPath: () => string
   keyAccounts: Pick<ProviderKeyAccounts, 'list' | 'getKey'>
+  discoverAcpModels?: typeof discoverAcpModels
+  platform?: NodeJS.Platform
 }) {
   function connection(
     source: DevinConnection['source'],
@@ -104,6 +150,8 @@ export function createDevinProviderRoutes(deps: {
     },
     launch,
     async discover(binary: string, clientVersion: string, env: Record<string, string>) {
+      const runDiscovery = deps.discoverAcpModels ?? discoverAcpModels
+      const platform = deps.platform ?? process.platform
       const api = await Promise.resolve()
         .then(() => apiConnections())
         .catch(() => [])
@@ -111,12 +159,18 @@ export function createDevinProviderRoutes(deps: {
         [...cliConnections(), ...api].map(async (connection) => {
           const credentials = launch(connection, env)
           if (credentials.missingApiKey || credentials.settingsApiServerUrlRejected) return []
-          const rows = await discoverAcpModels({
-            binary,
-            args: buildDevinAcpCliArgs(),
-            env: credentials.childEnv,
-            clientVersion
-          })
+          const rows = await withIsolatedDevinDiscoveryConfig((configHome, configPath) =>
+            runDiscovery({
+              binary,
+              args: buildDevinDiscoveryAcpArgs(configPath),
+              env: {
+                ...credentials.childEnv,
+                XDG_CONFIG_HOME: configHome,
+                ...(platform === 'win32' ? { APPDATA: configHome } : {})
+              },
+              clientVersion
+            })
+          )
           return rows.map((row) => ({
             ...row,
             isDefault: false,

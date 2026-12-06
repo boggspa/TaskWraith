@@ -1,4 +1,4 @@
-import { spawn } from 'node:child_process'
+import { spawn, type ChildProcess } from 'node:child_process'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -6,6 +6,22 @@ import { createInterface } from 'node:readline'
 import type { ModelDiscoveryRequest } from './CodexModelDiscovery'
 
 const OUTPUT_LIMIT = 2 * 1024 * 1024
+
+function terminateDiscoveryProcess(child: ChildProcess): void {
+  if (process.platform !== 'win32' && typeof child.pid === 'number' && child.pid > 0) {
+    try {
+      process.kill(-child.pid, 'SIGKILL')
+      return
+    } catch {
+      // Fall back to direct child termination if the group already exited or was not detached.
+    }
+  }
+  try {
+    child.kill('SIGKILL')
+  } catch {
+    // Process already exited.
+  }
+}
 
 /** Run only metadata RPCs in a scratch directory, outside the user's workspace. */
 export async function withModelDiscoveryProcess<T>(
@@ -26,7 +42,8 @@ export async function withModelDiscoveryProcess<T>(
         cwd,
         env: input.env,
         stdio: 'pipe',
-        shell: false
+        shell: false,
+        detached: process.platform !== 'win32'
       })
       const lines = createInterface({ input: child.stdout, crlfDelay: Infinity })
       let counter = 0
@@ -44,7 +61,7 @@ export async function withModelDiscoveryProcess<T>(
         child.stdin.destroy()
         child.stdout.destroy()
         child.stderr.destroy()
-        child.kill('SIGKILL')
+        terminateDiscoveryProcess(child)
         for (const entry of pending.values())
           entry.reject(error ?? new Error('Model discovery closed.'))
         pending.clear()

@@ -2016,6 +2016,7 @@ import {
 } from './cursor/CursorMcpBridge'
 import { createVerifiedCursorWorkspaceConfigTransaction } from './cursor/CursorWorkspaceConfig'
 import { createCursorGlobalBrokerRegistrationTransaction } from './cursor/CursorGlobalBrokerRegistrationTransaction'
+import { repairStaleCursorGlobalBrokerOnStartup } from './cursor/CursorGlobalBrokerStartupRepair'
 import { runCursorMcpEnable, runCursorMcpReadyProbe } from './cursor/CursorMcpEnable'
 import {
   attachCursorBrokerParentRouteIfNeeded,
@@ -57590,6 +57591,23 @@ if (isGeminiMcpBridgeProcess) {
     void getGeminiMcpBridgeStatus({
       autoRepairIfEnabled: AppStore.getSettings().geminiMcpBridgeEnabled
     }).catch(() => {})
+    void repairStaleCursorGlobalBrokerOnStartup({
+      isPackaged: app.isPackaged,
+      isIsolatedInstance: instanceLaunchPosture.kind !== 'production',
+      getBridgeCommandStatus: () => taskwraithMcpBridgeCommandStatus(),
+      getStaticRegistrationArgs: () => taskwraithMcpBridgeStaticRegistrationArgs(),
+      registryPath: globalCursorMcpPath(),
+      registryDirectory: globalCursorMcpDir(),
+      canonicalRegistryResourcePath:
+        canonicalExternalGrantPath(globalCursorMcpPath()) || canonicalPath(globalCursorMcpPath()),
+      fs: fsSync,
+      leases: cursorGlobalBrokerRegistryLeases
+    }).catch((error) => {
+      console.warn(
+        '[cursor-mcp] startup broker repair skipped:',
+        error instanceof Error ? error.message : String(error)
+      )
+    })
 
     app.on('browser-window-created', (_, window) => {
       optimizer.watchWindowShortcuts(window)
