@@ -37,6 +37,7 @@ describe('ExternalPathGrants metadata helpers', () => {
       'grok',
       'kimi',
       'ollama',
+      'antigravity',
       'pi',
       'mistral'
     ])

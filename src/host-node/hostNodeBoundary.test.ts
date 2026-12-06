@@ -90,7 +90,12 @@ const PINNED_MAIN_PROVIDER_CLOSURES = new Map<string, ReadonlySet<string>>([
 ])
 
 const PINNED_EXTERNAL_IMPORTS = new Map<string, ReadonlySet<string>>([
-  [HOST_NODE_AGY_PTY_CAPTURE, new Set(['node-pty'])]
+  [HOST_NODE_AGY_PTY_CAPTURE, new Set(['node-pty'])],
+  // Shared Claude model discovery uses the SDK from the standalone Node Host too.
+  [
+    resolve(HOST_SHARED_ROOT, 'ClaudeModelDiscovery.ts'),
+    new Set(['@anthropic-ai/claude-agent-sdk'])
+  ]
 ])
 
 function isWithin(path: string, root: string): boolean {

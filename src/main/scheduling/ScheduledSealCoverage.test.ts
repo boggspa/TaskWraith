@@ -31,7 +31,7 @@ describe('ScheduledSealCoverage', () => {
       productionSealWiring: 'unwired'
     })
     expect(matrix.antigravity).toMatchObject({
-      offerState: 'conditionally-offered',
+      offerState: 'live-selectable',
       scheduledEvidenceProducer: 'implemented',
       productionSealWiring: 'unwired'
     })

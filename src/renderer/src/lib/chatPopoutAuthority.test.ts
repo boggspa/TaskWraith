@@ -53,8 +53,8 @@ describe('chat popout authority projection', () => {
   })
 
   it('does not query or subscribe to main-renderer-only startup state from a chat popout', () => {
-    expect(appSource).toContain(
-      'isChatPopoutWindow\n        ? Promise.resolve(null)\n        : window.api.getManagedPolicyStatus()'
+    expect(appSource).toMatch(
+      /if \(!isChatPopoutWindow\) \{\s*void window\.api\.getManagedPolicyStatus\(\)/
     )
     expect(appSource).toContain(
       "if (!isChatPopoutWindow && typeof window.api.getGeminiMcpBridgeStatus === 'function')"

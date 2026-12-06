@@ -560,6 +560,8 @@ describe('BridgeActionRouter', () => {
   })
 
   describe('allowlist integration (Phase C4)', () => {
+    // Keep this synthetic ID outside live/retired sets so runtime admission is exercised.
+    const conditionalProvider = 'conditional-provider'
     const seedAllowlist = (clock = 1000) => {
       const allowlist = new RemoteWorkspaceAllowlist({ now: () => clock })
       allowlist.upsert({
@@ -569,11 +571,11 @@ describe('BridgeActionRouter', () => {
       })
       return allowlist
     }
-    const seedAntigravityAllowlist = () => {
+    const seedConditionalAllowlist = () => {
       const allowlist = new RemoteWorkspaceAllowlist()
       allowlist.upsert({
-        workspaceId: 'ws-antigravity',
-        path: '/Users/test/projects/antigravity',
+        workspaceId: 'ws-conditional',
+        path: '/Users/test/projects/conditional',
         mode: 'read-write'
       })
       return allowlist
@@ -878,7 +880,7 @@ describe('BridgeActionRouter', () => {
       expect(calls[0]).toMatchObject({ method: 'executeSetTrustedSession' })
     })
 
-    it('actionAck accepts when payload targets an allowlisted workspace', async () => {
+    it.each(['gemini', 'antigravity'])('actionAck admits %s', async (provider) => {
       const allowlist = seedAllowlist()
       const router = new BridgeActionRouter({ allowlist })
       const wire = Buffer.from(
@@ -887,7 +889,7 @@ describe('BridgeActionRouter', () => {
           workspaceId: 'ws-allowed',
           threadId: 't-1',
           text: 'hello',
-          provider: 'gemini',
+          provider,
           approvalMode: 'default'
         })),
         'utf-8'
@@ -926,7 +928,7 @@ describe('BridgeActionRouter', () => {
             workspaceId: 'ws-allowed',
             threadId: 't-1',
             text: 'hello',
-            provider: 'antigravity',
+            provider: conditionalProvider,
             approvalMode: 'default'
           })
         ),
@@ -943,19 +945,19 @@ describe('BridgeActionRouter', () => {
     })
 
     it('admits a conditional provider only when both runtime and workspace gates allow it', async () => {
-      const allowlist = seedAntigravityAllowlist()
+      const allowlist = seedConditionalAllowlist()
       const router = new BridgeActionRouter({
         allowlist,
-        isConditionallyDispatchableProvider: (provider) => provider === 'antigravity'
+        isConditionallyDispatchableProvider: (provider) => provider === conditionalProvider
       })
       const wire = Buffer.from(
         JSON.stringify(
           withReplayMeta({
             kind: 'composerPrompt',
-            workspaceId: 'ws-antigravity',
-            threadId: 't-antigravity',
+            workspaceId: 'ws-conditional',
+            threadId: 't-conditional',
             text: 'hello',
-            provider: 'antigravity',
+            provider: conditionalProvider,
             approvalMode: 'default'
           })
         ),
@@ -973,16 +975,16 @@ describe('BridgeActionRouter', () => {
     it('lets conditional admission apply across every granted workspace', async () => {
       const router = new BridgeActionRouter({
         allowlist: seedAllowlist(),
-        isConditionallyDispatchableProvider: (provider) => provider === 'antigravity'
+        isConditionallyDispatchableProvider: (provider) => provider === conditionalProvider
       })
       const wire = Buffer.from(
         JSON.stringify(
           withReplayMeta({
             kind: 'composerPrompt',
             workspaceId: 'ws-allowed',
-            threadId: 't-antigravity',
+            threadId: 't-conditional',
             text: 'hello',
-            provider: 'antigravity',
+            provider: conditionalProvider,
             approvalMode: 'default'
           })
         ),
@@ -1000,13 +1002,14 @@ describe('BridgeActionRouter', () => {
     it('reevaluates conditional provider admission on every prepareStartTurn', async () => {
       let configured = false
       const router = new BridgeActionRouter({
-        allowlist: seedAntigravityAllowlist(),
-        isConditionallyDispatchableProvider: (provider) => provider === 'antigravity' && configured
+        allowlist: seedConditionalAllowlist(),
+        isConditionallyDispatchableProvider: (provider) =>
+          provider === conditionalProvider && configured
       })
       const request = {
         pairID: 'pair-1',
-        workspaceID: 'ws-antigravity',
-        provider: 'antigravity',
+        workspaceID: 'ws-conditional',
+        provider: conditionalProvider,
         approvalMode: 'default'
       }
 
@@ -1031,7 +1034,7 @@ describe('BridgeActionRouter', () => {
       const result = (await router.route('bridge.requestPrepareStartTurnAck', {
         pairID: 'pair-1',
         workspaceID: 'ws-allowed',
-        provider: 'antigravity'
+        provider: conditionalProvider
       })) as { accepted: boolean; reasonCode?: string; message?: string }
       expect(result.accepted).toBe(false)
       expect(result.reasonCode).toBe('providerNotDispatchable')

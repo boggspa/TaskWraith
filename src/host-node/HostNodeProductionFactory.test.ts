@@ -42,6 +42,13 @@ import {
 import { createHostNodeProductionServer } from './HostNodeProductionFactory'
 import { resolveHostNodeProviderBinary } from './HostNodeProviderResources'
 
+// The failing CLI stubs below do not implement the Claude SDK's stdio
+// protocol. Keep model discovery on its static fallback so the SDK cannot
+// write its handshake into an already exited fixture process.
+vi.mock('../host-shared/ClaudeModelDiscovery', () => ({
+  discoverClaudeRuntimeModels: async () => undefined
+}))
+
 /**
  * Every server below composes the real provider factories, which resolve
  * provider CLIs through this process's PATH (then common directories under

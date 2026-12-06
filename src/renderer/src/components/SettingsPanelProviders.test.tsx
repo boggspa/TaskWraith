@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from 'react-dom/server'
 import type { ComponentProps } from 'react'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import type { RuntimeProfile, UserMcpServerConfig } from '../../../main/store/types'
 import {
   SettingsPanel,
@@ -22,6 +22,7 @@ import {
   uncategorizedMcpToolsForSettings
 } from './SettingsPanel'
 import { SETTINGS_PROVIDER_RAIL_ORDER } from './SettingsProviderRail'
+import { ProviderKeyAccountsSection } from './ProviderKeyAccountsSection'
 import { DEFAULT_AGENTIC_SERVICES } from '../lib/agenticServicesDefaults'
 import {
   TRANSCRIPT_TEXT_SIZE_OPTIONS,
@@ -172,6 +173,28 @@ function pane(html: string): string {
 }
 
 describe('SettingsPanel provider accounts', () => {
+  it.each(['claude', 'codex', 'mistral', 'antigravity', 'devin'] as const)(
+    'offers additional API keys for %s when the preload bridge is available',
+    (provider) => {
+      const api = {
+        listProviderKeyAccounts: vi.fn(),
+        addProviderKeyAccount: vi.fn(),
+        removeProviderKeyAccount: vi.fn()
+      }
+      vi.stubGlobal('window', { api })
+      try {
+        const html = renderToStaticMarkup(<ProviderKeyAccountsSection provider={provider} />)
+        expect(html).toContain('aria-label="Additional API keys"')
+        expect(html).toContain('Add API key')
+        expect(api.listProviderKeyAccounts).not.toHaveBeenCalled()
+        expect(api.addProviderKeyAccount).not.toHaveBeenCalled()
+        expect(api.removeProviderKeyAccount).not.toHaveBeenCalled()
+      } finally {
+        vi.unstubAllGlobals()
+      }
+    }
+  )
+
   it('offers an Accounts block on the Claude and Codex panes only', () => {
     const claude = pane(
       renderToStaticMarkup(
@@ -517,12 +540,14 @@ describe('SettingsPanel provider cards', () => {
     expect(claudePane).toContain('● Authenticated')
     expect(claudePane).toContain('2.1.0')
     expect(claudePane).toContain('Anthropic API key')
-    // The run lane is an explicit control: with no key stored the subscription
+    // The default connection is explicit: with no key stored the subscription
     // is selected and the API-key option is disabled and says why.
     expect(claudePane).toContain('data-testid="claude-auth-mode"')
+    expect(claudePane).toContain('Default Claude connection')
     expect(claudePane).toMatch(/<option value="subscription" selected=""/)
     expect(claudePane).toMatch(/<option value="api-key" disabled=""[^>]*>Anthropic API key — save a key below first/)
-    expect(claudePane).toContain('run on the active Claude Code account’s subscription')
+    expect(claudePane).toContain('Default rows use the active Claude Code login.')
+    expect(claudePane).toContain('Each named model row uses the connection shown in the picker.')
 
     const keyed = (claudeAuthMode?: 'subscription' | 'api-key') =>
       pane(
@@ -543,13 +568,17 @@ describe('SettingsPanel provider cards', () => {
       )
     // No recorded choice + a stored key = the pre-setting behaviour (key wins)…
     expect(keyed()).toMatch(/<option value="api-key" selected=""/)
-    expect(keyed()).toContain('bill the Console organisation')
-    // …but an explicit Subscription choice keeps the stored key inert.
+    expect(keyed()).toContain('Default rows use the primary API key.')
+    expect(keyed()).toContain('Each named model row uses the connection shown in the picker.')
+    // …but an explicit Subscription choice keeps the key out of default rows.
     expect(keyed('subscription')).toMatch(/<option value="subscription" selected=""/)
-    expect(keyed('subscription')).toContain('A stored API key stays saved but is not used for runs')
+    expect(keyed('subscription')).toContain('Default rows use the active Claude Code login.')
+    expect(keyed('subscription')).not.toContain('Default rows use the primary API key.')
     expect(keyed('subscription')).not.toMatch(/<option value="api-key" disabled=""/)
     expect(claudePane).toContain('placeholder="sk-ant-..."')
-    expect(claudePane).toContain('Used for runs only while “Run Claude seats with” is set to the API key')
+    expect(claudePane).toContain(
+      'Stored encrypted on this Mac. API key rows bill the Console organisation.'
+    )
     expect(claudePane).toContain('Claude CLI binary')
     expect(claudePane).toContain('Optional path override.')
     // No stand-alone "Claude" group remains below the sign-in area.

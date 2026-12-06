@@ -139,7 +139,10 @@ export function WorkspaceActivityHeatmap({
           window.clearTimeout(scanTimer)
           const commit = () => setActivity({ workspacePath, dayCount, snapshot: latest })
           // On a cache miss, the IPC returns a placeholder while the worker scans.
-          if (latest.source === 'none' && typeof window.api.onWorkspaceActivityUpdated === 'function') {
+          if (
+            latest.source === 'none' &&
+            typeof window.api.onWorkspaceActivityUpdated === 'function'
+          ) {
             scanTimer = window.setTimeout(commit, WORKSPACE_ACTIVITY_INITIAL_SCAN_DEADLINE_MS)
           } else {
             commit()

@@ -703,19 +703,19 @@ describe('EnsembleFanoutResultCard — the lane wears the seat element', () => {
   it('shows the permission tier the lane ACTUALLY ran under', () => {
     // The flat metadata cannot carry this; without the snapshot the chip would
     // fall back to the default tier and misreport a read-only lane.
-    expect(render({ ensembleSeatSnapshot: SNAPSHOT })).toContain('Ask')
+    expect(render({ ensembleSeatSnapshot: SNAPSHOT })).toContain('Read Only')
   })
 
   it('shows the SEALED tier when the roster config and the run DISAGREE', () => {
     // The reported defect. The roster had this lane at workspace_write and the
     // round sealed it read_only; the card wore "Full WS Access" while the
-    // close-out table on the same screen correctly said "Ask" for the same
+    // close-out table on the same screen correctly said "Read Only" for the same
     // lane. The seal is what executed, so the seal is what the badge claims.
     const configured = { ...SNAPSHOT, configuredPermissionPresetId: 'workspace_write' }
     expect(render({ ensembleSeatSnapshot: configured })).toContain('Full WS Access')
 
     const withSeal = render({ ensembleSeatSnapshot: configured }, chatSealing('read_only'))
-    expect(withSeal).toContain('Ask')
+    expect(withSeal).toContain('Read Only')
     expect(withSeal).toContain('data-permission-value="read_only"')
     expect(withSeal).not.toContain('Full WS Access')
     expect(withSeal).not.toContain('data-permission-value="workspace_write"')
@@ -724,7 +724,7 @@ describe('EnsembleFanoutResultCard — the lane wears the seat element', () => {
   it('falls back to the captured config when the run records no posture', () => {
     // Rows written before postures were recorded keep the tier they captured,
     // and a row with neither still renders NO chip rather than a default.
-    expect(render({ ensembleSeatSnapshot: SNAPSHOT }, chatWithoutPosture())).toContain('Ask')
+    expect(render({ ensembleSeatSnapshot: SNAPSHOT }, chatWithoutPosture())).toContain('Read Only')
     expect(render({ ensembleSeatSnapshot: undefined }, chatWithoutPosture())).not.toContain(
       'data-permission-value'
     )

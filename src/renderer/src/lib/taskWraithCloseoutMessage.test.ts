@@ -1814,7 +1814,7 @@ Next action:
     expect(table?.rows?.[0]?.seatText).toContain(
       '@Builder · Codex · GPT-5.6-Sol · Ultra · Full WS Access'
     )
-    expect(table?.rows?.[1]?.seatText).toContain('@Reviewer · Claude · Fable 5 · Max · Ask')
+    expect(table?.rows?.[1]?.seatText).toContain('@Reviewer · Claude · Fable 5 · Max · Read Only')
     expect(table?.rows?.[2]?.seatText).toContain(
       '@Cursor · Cursor · Composer 2.5 Fast · Accept Edits'
     )
@@ -2044,7 +2044,7 @@ Next action:
     // for the animated element. Mid-round Full WS Access must not be an end state.
     const table = closeout.metadata?.closeoutParticipantTable
     expect(table?.rows?.[0]?.seatText).toContain(
-      '@Lead · Claude → Codex · Fable 5 → GPT-5.6-Sol · Ultracode → High · Accept Edits → Full WS Access → Ask'
+      '@Lead · Claude → Codex · Fable 5 → GPT-5.6-Sol · Ultracode → High · Accept Edits → Full WS Access → Read Only'
     )
     expect(table?.rows?.[0]?.seatLink?.after).toMatchObject({
       provider: 'codex',

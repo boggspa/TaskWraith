@@ -681,6 +681,11 @@ export const MAIN_RENDERER_ONLY_IPC_CHANNELS = new Set<string>([
   'provider-accounts:open-login-terminal',
   'provider-accounts:pick-config-dir',
   'provider-accounts:auth-state',
+  // Connection model routes and API key accounts are main-window operations.
+  'provider-model-routes:list',
+  'provider-key-accounts:list',
+  'provider-key-accounts:add',
+  'provider-key-accounts:remove',
   'host-tool:open-install-terminal',
   'host-tool:status',
   'install-command:open-terminal',

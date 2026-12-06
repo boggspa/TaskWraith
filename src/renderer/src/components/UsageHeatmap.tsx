@@ -221,7 +221,11 @@ export function UsageHeatmap({
     .filter(Boolean)
     .join(' ')
 
-  if (!providedRecords && rawDisplayRecords.length === 0 && (loading || fetched.source !== usageSource)) {
+  if (
+    !providedRecords &&
+    rawDisplayRecords.length === 0 &&
+    (loading || fetched.source !== usageSource)
+  ) {
     return (
       <div className={rootClassName}>
         <LoadingSkeleton label={`Loading ${title}`} variant="heatmap" />
