@@ -124,12 +124,11 @@ describe('EnsembleSeatNavigatorRail', () => {
     )
   })
 
-  it('is mounted by BOTH composer pickers and drives the shared chip selection', () => {
+  it('mounts in the model picker and drives the shared chip selection', () => {
     const composerSource = readFileSync(new URL('./Composer.tsx', import.meta.url), 'utf8')
-
-    expect(
-      composerSource.match(/bottomContent=\{renderEnsembleSeatNavigatorRail\(\)\}/g)
-    ).toHaveLength(2)
+    const modelPicker = composerSource.match(/<CombinedModelPicker\b[\s\S]*?\/>/)?.[0]
+    expect(modelPicker).toBeDefined()
+    expect(modelPicker).toContain('bottomContent={renderEnsembleSeatNavigatorRail()}')
     // Scoped to the helper body: the two strings below also exist elsewhere in
     // Composer.tsx (the above-row chips), so a whole-file match proves nothing.
     const railHelper = composerSource.match(
@@ -139,5 +138,24 @@ describe('EnsembleSeatNavigatorRail', () => {
     expect(railHelper).toContain('<EnsembleSeatNavigatorRail')
     expect(railHelper).toContain('onSelectParticipant={handleSelectParticipant}')
     expect(railHelper).toContain('seatParticipants.length < 2')
+  })
+
+  it('keeps the permissions picker scoped to the thread instead of a selected seat', () => {
+    const composerSource = readFileSync(new URL('./Composer.tsx', import.meta.url), 'utf8')
+    const permissionsPicker = composerSource.match(/<CombinedPermissionsPicker\b[\s\S]*?\/>/)?.[0]
+    expect(permissionsPicker).toBeDefined()
+    expect(permissionsPicker).not.toContain('renderEnsembleSeatNavigatorRail')
+    expect(permissionsPicker).toContain('Applies to this thread’s enabled members.')
+    expect(permissionsPicker).toContain(
+      'This thread has member-specific permissions. Choose a tier to apply it to everyone.'
+    )
+    const threadSelection = composerSource.match(
+      /const handlePermissionSelection =[\s\S]*?const nextApprovalMode =/
+    )?.[0]
+    expect(threadSelection).toBeDefined()
+    expect(threadSelection).toContain('if (currentChat?.ensemble)')
+    expect(threadSelection).toContain(
+      'rememberCurrentChatComposerSelection({ threadPermissionPresetId: nextPermissionPreset })'
+    )
   })
 })

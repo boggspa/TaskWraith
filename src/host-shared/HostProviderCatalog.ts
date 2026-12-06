@@ -639,9 +639,10 @@ export function hostProviderAuthFlows(
   return entry ? entry.authFlows.map((f) => ({ ...f })) : []
 }
 
-/** All live provider ids in canonical order. */
+/** Live providers with static catalog entries, in canonical order. */
 export function hostProviderCatalogIds(): readonly string[] {
-  return [...LIVE_SELECTABLE_PROVIDER_IDS]
+  // AntiGravity's runtime-discovered offers are supplied by its standalone factory.
+  return LIVE_SELECTABLE_PROVIDER_IDS.filter(hasHostProviderCatalogEntry)
 }
 
 /** True when the catalog has a static entry for this provider. */

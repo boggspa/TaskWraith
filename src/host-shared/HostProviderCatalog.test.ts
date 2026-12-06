@@ -12,8 +12,10 @@ import {
   projectDevinOffersForPlan,
   projectHostProviderOfferCapabilities
 } from './HostProviderCatalog'
+import { hostStandaloneAntigravityOffers } from './antigravity/HostStandaloneAntigravityAdmission'
 import { PI_STATIC_MODELS } from './pi/PiModels'
 import { isPiModelRetired } from '../shared/piModelLifecycle'
+import { isLiveSelectableProvider } from '../shared/retiredProviders'
 
 describe('derived reasoning offers', () => {
   const efforts = (providerId: string, modelId: string): string[] =>
@@ -93,7 +95,7 @@ describe('derived reasoning offers', () => {
 })
 
 describe('HostProviderCatalog', () => {
-  it('exposes entries for the live providers', () => {
+  it('exposes entries for providers with a static catalog', () => {
     const ids = hostProviderCatalogIds()
     expect(ids).toEqual([
       'codex',
@@ -130,13 +132,20 @@ describe('HostProviderCatalog', () => {
     expect(hostProviderAuthFlows('gemini')).toEqual([])
   })
 
-  it('does not catalog AntiGravity; standalone Host never fabricates that row', () => {
+  it('keeps live, runtime-discovered AntiGravity separate from the static catalog', () => {
+    expect(isLiveSelectableProvider('antigravity')).toBe(true)
     expect(hasHostProviderCatalogEntry('antigravity')).toBe(false)
     expect(hostProviderCatalogEntry('antigravity')).toBeNull()
     expect(hostProviderOffers('antigravity', true)).toBeNull()
     expect(hostProviderStatus('antigravity', true, true)).toBeNull()
     expect(hostProviderAuthFlows('antigravity')).toEqual([])
     expect(hostProviderCatalogIds()).not.toContain('antigravity')
+    expect(
+      hostStandaloneAntigravityOffers([{ id: 'discovered-agy-model', label: 'Discovered model' }])
+    ).toMatchObject({
+      providerId: 'antigravity',
+      models: [{ modelId: 'discovered-agy-model', available: true }]
+    })
   })
 
   it('derives offers with deterministic revision and availability gating', () => {

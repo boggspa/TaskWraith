@@ -153,7 +153,7 @@ describe('resolveModelRate', () => {
     const rates = normalizeProviderRates({ baseline: BAKED_IN_RATES })
     expect(
       estimateRunCostUsd(rates, 'antigravity', 'gemini-api:gemini-4-argon', 1_000_000, 1_000_000)
-    ).toBe(12)
+    ).toBe(24)
     for (const effort of ['low', 'medium', 'high']) {
       for (const prefix of ['', 'antigravity-acp:']) {
         expect(
@@ -443,8 +443,8 @@ describe('estimateUsageRecordCostUsd', () => {
       outputTokens: 20_000,
       totalTokens: 120_000
     })
-    // $0.06 fresh input + $0.007 cached input + $0.20 output (including thoughts).
-    expect(estimateUsageRecordCostUsd(rates, record)).toBeCloseTo(0.267, 6)
+    // $0.12 fresh input + $0.014 cached input + $0.40 output (including thoughts).
+    expect(estimateUsageRecordCostUsd(rates, record)).toBeCloseTo(0.534, 6)
   })
 
   it('prices cache reads at the cached input rate', () => {

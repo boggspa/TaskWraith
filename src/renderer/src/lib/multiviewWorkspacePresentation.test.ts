@@ -154,11 +154,14 @@ describe('Multiview focused workspace presentation', () => {
 
     const paneComposer = slice('const buildPaneComposerCtx =', 'const paneComposerCtxByKey =')
     expect(paneComposer).toContain('sessionTrust: false')
-    expect(paneComposer).toContain('setSessionTrust: () => focusPaneForGoalControl()')
+    expect(paneComposer).toContain('setSessionTrust: focusPaneForTrustControl')
     expect(paneComposer).toContain('trustResult: null')
-    expect(paneComposer).toContain('handleTrustWorkspaceClick: focusPaneForGoalControl')
-    expect(paneComposer).toContain('handleBridgeCommand: async () => focusPaneForGoalControl()')
-    expect(paneComposer).toContain('markPersistentSessionRestartNeeded: focusPaneForGoalControl')
+    expect(paneComposer).toContain('handleTrustWorkspaceClick: focusPaneForTrustControl')
+    expect(paneComposer).toContain('handleBridgeCommand: async () => focusPaneForTrustControl()')
+    expect(paneComposer).toContain('markPersistentSessionRestartNeeded: focusPaneForTrustControl')
+    expect(paneComposer).toMatch(
+      /const focusPaneForTrustControl = \(\): void =>\s*projectMultiviewPaneToHost\(viewerPaneIndex, viewerChatId\)/
+    )
     expect(paneComposer).not.toContain('sessionTrust: viewerOwnsFocusedTrust')
   })
 
@@ -172,7 +175,7 @@ describe('Multiview focused workspace presentation', () => {
       'paneCtxHelpers.handleReviewDiffForChat(viewerChat, viewerProvider, viewerWorkspace)'
     )
     expect(paneComposer).toContain(
-      'paneCtxHelpers.handleToggleEnsembleForChat(viewerChat, enabled, viewerIsRunning)'
+      'paneCtxHelpers.handleToggleEnsembleForChat(viewerChat, enabled, viewerIsRunning, mode)'
     )
     expect(paneComposer).toContain(
       'handleAttachWindow: () => paneCtxHelpers.handleAttachWindow(viewerChatId)'

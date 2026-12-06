@@ -34,7 +34,7 @@ describe('P1 F6 ensemble Use-next enablement', () => {
     expect(dockCall).not.toContain("chatKind !== 'ensemble'")
     // Fallback copy may remain for other callers that pass false.
     expect(dockSource).toContain(
-      'Reference context for Ensemble turns is not available in this version.'
+      'Reference context for Panel turns is not available in this version.'
     )
   })
 

@@ -221,7 +221,7 @@ describe('RosterSettingsPanel', () => {
     expect(html).toContain('This provider is retired')
   })
 
-  it('keeps an admitted conditional AntiGravity seat editable', () => {
+  it('keeps a live AntiGravity seat editable', () => {
     const preset = createEmptyEnsembleRosterPreset('AntiGravity panel')
     const participants = materializeParticipantsFromPresetWithBossman(
       preset.participants
@@ -264,10 +264,10 @@ describe('RosterSettingsPanel', () => {
     expect(html).not.toContain('security unavailable')
   })
 
-  it('labels a conditional provider as setup-required without calling it unsafe', () => {
+  it('keeps live AntiGravity available independently of the discovery snapshot', () => {
     expect(
       rosterProviderAvailability('antigravity', { ready: true, providerIds: [] })
-    ).toBe('setup-required')
+    ).toBe('available')
     expect(
       rosterProviderAvailability('antigravity', { ready: false, providerIds: [] })
     ).toBe('available')

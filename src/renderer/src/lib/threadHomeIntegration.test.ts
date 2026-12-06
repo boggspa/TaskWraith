@@ -55,7 +55,7 @@ describe('Thread Home integration', () => {
       '<WelcomeHeatmaps slots={composerCtx.welcomeHeatmapSlots} layout="single" />'
     )
     expect(layoutSource).toContain(
-      '{shouldShowWelcomeUsageDashboard && welcomeDashboardCardEnabled && ('
+      '{welcomeDashboardCardEnabled && welcomeUsageData?.lifetimeHasActivity && ('
     )
     expect(layoutSource).toContain('overviewSections={threadHomeOverviewSections}')
   })
