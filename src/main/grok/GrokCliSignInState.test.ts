@@ -170,15 +170,22 @@ describe.skipIf(process.platform === 'win32')('readGrokCliSignInState', () => {
       timeoutMs: 300
     })
     const startupDeadline = Date.now() + 5000
-    while (!existsSync(pidFile) && Date.now() < startupDeadline) {
+    let pid = 0
+    // Redirection creates the file before echo writes it. Wait for the whole
+    // positive PID line before SIGKILL, so an empty file cannot look ready.
+    while (Date.now() < startupDeadline) {
+      const contents = existsSync(pidFile) ? readFileSync(pidFile, 'utf8') : ''
+      const candidate = /^[1-9]\d*\n$/.test(contents) ? Number(contents.trim()) : 0
+      if (Number.isSafeInteger(candidate) && candidate > 0) {
+        pid = candidate
+        break
+      }
       await new Promise((resolve) => setImmediate(resolve))
     }
-    expect(existsSync(pidFile)).toBe(true)
+    expect(pid).toBeGreaterThan(0)
     await vi.advanceTimersByTimeAsync(300)
     await expect(result).resolves.toBe('unknown')
     vi.useRealTimers()
-    const pid = Number(readFileSync(pidFile, 'utf8').trim())
-    expect(pid).toBeGreaterThan(0)
     // A killed child answers kill(pid, 0) until it is reaped; allow for that,
     // well inside the 30s the stand-in would otherwise live.
     const isAlive = (): boolean => {
