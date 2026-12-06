@@ -443,6 +443,12 @@ export const IPC_ARGUMENT_SCHEMAS: Record<string, ArgSpec[]> = {
   'provider-accounts:open-login-terminal': ['nonEmptyString'],
   'provider-accounts:pick-config-dir': [],
   'provider-accounts:auth-state': ['nonEmptyString'],
+  // Per-connection picker rows and API keys. Provider admission, account labels,
+  // and key contents are re-validated by the domain handlers and account store.
+  'provider-model-routes:list': ['provider'],
+  'provider-key-accounts:list': ['provider'],
+  'provider-key-accounts:add': ['provider', 'string', 'string'],
+  'provider-key-accounts:remove': ['provider', 'nonEmptyString'],
   // Optional host CLIs (gh) — a separate lane from the provider terminal
   // channels because a host tool is not a ProviderId.
   'host-tool:open-install-terminal': ['hostCliToolId'],

@@ -14,10 +14,10 @@ export function ProviderKeyAccountsSection({
   const [key, setKey] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
-  const api = window.api
+  const api = typeof window === 'undefined' ? undefined : window.api
 
   useEffect(() => {
-    if (typeof api.listProviderKeyAccounts !== 'function') return
+    if (typeof api?.listProviderKeyAccounts !== 'function') return
     let active = true
     void api
       .listProviderKeyAccounts(provider)
@@ -32,7 +32,7 @@ export function ProviderKeyAccountsSection({
     }
   }, [api, provider])
 
-  if (typeof api.addProviderKeyAccount !== 'function') return null
+  if (typeof api?.addProviderKeyAccount !== 'function') return null
 
   const save = async (): Promise<void> => {
     setBusy(true)

@@ -50,6 +50,26 @@ describe('IpcValidation', () => {
     expect(listener).not.toHaveBeenCalled()
   })
 
+  it('shape-gates provider connection requests and leaves key validation to the account store', () => {
+    for (const provider of ['claude', 'codex', 'mistral', 'antigravity', 'devin']) {
+      expect(() => validateIpcArgs('provider-model-routes:list', [provider])).not.toThrow()
+      expect(() => validateIpcArgs('provider-key-accounts:list', [provider])).not.toThrow()
+      expect(() =>
+        validateIpcArgs('provider-key-accounts:add', [provider, 'Work', 'test-key'])
+      ).not.toThrow()
+      expect(() =>
+        validateIpcArgs('provider-key-accounts:remove', [provider, 'account-1'])
+      ).not.toThrow()
+    }
+    expect(() => validateIpcArgs('provider-model-routes:list', ['unknown-provider'])).toThrow()
+    expect(() => validateIpcArgs('provider-key-accounts:list', [])).toThrow()
+    expect(() => validateIpcArgs('provider-key-accounts:add', ['claude', {}, 'test-key'])).toThrow()
+    expect(() => validateIpcArgs('provider-key-accounts:add', ['claude', 'Work'])).toThrow()
+    expect(() => validateIpcArgs('provider-key-accounts:remove', ['claude', ''])).toThrow()
+    // Empty form fields reach the store's actionable { ok: false, error } response.
+    expect(() => validateIpcArgs('provider-key-accounts:add', ['claude', '', ''])).not.toThrow()
+  })
+
   // `installIpcValidation` wraps EVERY `ipcMain.handle(channel, …)` and
   // calls `validateIpcArgs`, which THROWS "No IPC schema registered for
   // <channel>" when the channel is missing from IPC_ARGUMENT_SCHEMAS — so

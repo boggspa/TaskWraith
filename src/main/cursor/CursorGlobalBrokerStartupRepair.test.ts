@@ -167,7 +167,8 @@ describe('repairStaleCursorGlobalBrokerOnStartup', () => {
       repairStaleCursorGlobalBrokerOnStartup({
         isPackaged: true,
         getBridgeCommandStatus: () => ({
-          command: join(fx.root, 'AppTranslocation', 'UUID', 'd', 'TaskWraith'),
+          // This models a macOS path even when the test host is Windows.
+          command: '/private/var/folders/x/y/T/AppTranslocation/UUID/d/TaskWraith',
           available: true
         }),
         getStaticRegistrationArgs: () => [...STATIC_ARGS],

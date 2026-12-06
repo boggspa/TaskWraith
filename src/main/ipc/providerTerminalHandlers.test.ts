@@ -109,6 +109,8 @@ describe('registerProviderTerminalHandlers', () => {
   it('opens only the official user-installed agy CLI for AntiGravity sign-in', async () => {
     const { deps, loginDir } = createDeps()
     const commandFile = join(loginDir, 'antigravity-login.command')
+    const binary = '/Users/test/.local/bin/agy'
+    deps.resolveCliProviderBinary.mockResolvedValueOnce(createResolved(binary))
     registerProviderTerminalHandlers(deps)
 
     await expect(handlerFor('provider:open-login-terminal')({}, 'antigravity')).resolves.toEqual({
@@ -118,10 +120,12 @@ describe('registerProviderTerminalHandlers', () => {
       notice: expect.stringMatching(/official user-installed agy CLI/i)
     })
 
-    expect(deps.resolveCliProviderBinary).not.toHaveBeenCalled()
-    expect(deps.writeFileSync).toHaveBeenCalledWith(commandFile, expect.stringContaining("'agy'"), {
-      mode: 0o755
-    })
+    expect(deps.resolveCliProviderBinary).toHaveBeenCalledExactlyOnceWith('antigravity')
+    expect(deps.writeFileSync).toHaveBeenCalledWith(
+      commandFile,
+      expect.stringContaining(`'${binary}'`),
+      { mode: 0o755 }
+    )
     const script = String(deps.writeFileSync.mock.calls[0]?.[1] || '')
     expect(script).toContain('does not read, copy, or store Google or AntiGravity OAuth')
     expect(script).toContain('unset GEMINI_API_KEY GOOGLE_API_KEY GOOGLE_APPLICATION_CREDENTIALS')

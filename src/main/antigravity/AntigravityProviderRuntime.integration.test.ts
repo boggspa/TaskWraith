@@ -26,7 +26,12 @@ describe('AntiGravity S3 runtime integration', () => {
 
     const combined = probe.callsTo(dispatch, 'dispatchAntigravityCombinedMode')[0]
     expect(probe.propText(combined, 2, 'runGeminiApiAgentTurn')).not.toBeNull()
-    expect(probe.propText(combined, 2, 'runAgyProvider')).toBe('runAntigravityAgyProvider')
+    expect(probe.propText(combined, 2, 'runAgyProvider')).toBe(
+      '(runEvent, runPayload) => runAntigravityAgyProvider(runEvent, runPayload, accountEnv)'
+    )
+    const accountEnvironment = probe.callsTo(dispatch, 'antigravityAccountEnvironment')
+    expect(accountEnvironment).toHaveLength(1)
+    expect(probe.argText(accountEnvironment[0], 0)).toBe('connection.home')
     expect(probe.callsTo(dispatch, 'tryRunGeminiApi')).toHaveLength(1)
     expect(probe.callsTo(dispatch, 'antigravityGeminiApiAgentDeps')).toHaveLength(1)
     // Launch preparation belongs to the agy lane alone. (The name is proven
@@ -42,6 +47,7 @@ describe('AntiGravity S3 runtime integration', () => {
     expect(prepare).toHaveLength(1)
     expect(probe.propText(prepare[0], 0, 'settings')).toBe('AppStore.getSettings()')
     expect(probe.propText(prepare[0], 0, 'workflowMode')).toBe('payload.workflowMode')
+    expect(probe.propText(prepare[0], 0, 'inheritedEnv')).toBe('accountEnv')
     // Resumption: the prior conversation goes in, and the id agy actually used
     // is re-learned from its own receipt after the turn. Both halves are
     // required — passing an id agy does not recognise silently starts a fresh
@@ -56,7 +62,16 @@ describe('AntiGravity S3 runtime integration', () => {
     expect(probe.argText(run[0], 1)).toBe("'antigravity'")
     expect(probe.propText(run[0], 5, 'resolvedEnv')).toBe('launch.env')
     const exitSessionResolver = probe.propText(run[0], 5, 'resolveExitSessionId')
-    expect(exitSessionResolver).toContain('readAgyConversationReceipt(payload.workspace)')
+    expect(exitSessionResolver).toContain(
+      'readAgyConversationReceipt(payload.workspace, { env: accountEnv })'
+    )
+    // The fresh-project baseline and final receipt must read the same account home.
+    const receipts = probe.callsTo(agy, 'readAgyConversationReceipt')
+    expect(receipts).toHaveLength(2)
+    for (const receipt of receipts) {
+      expect(probe.argText(receipt, 0)).toBe('payload.workspace')
+      expect(probe.propText(receipt, 1, 'env')).toBe('accountEnv')
+    }
     expect(exitSessionResolver).toContain('learned === receiptBeforeFreshProject')
     expect(exitSessionResolver).toContain('formatAgyProjectBoundSessionId(learned)')
     const terminalDrain = probe.propText(run[0], 5, 'beforeTerminalProjection')
