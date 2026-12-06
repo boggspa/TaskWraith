@@ -71,6 +71,18 @@ import {
   resolveLadderPointerStop,
   stepLadderDrag
 } from '../lib/reasoningLadderPointer'
+import {
+  isFavouriteModel,
+  readFavouriteModelKeys,
+  subscribeFavouriteModelKeys,
+  toggleFavouriteModelKey
+} from '../lib/modelPickerFavourites'
+import {
+  groupModelOptionsByWireId,
+  matchesModelSearch,
+  type GroupedModelPickerRow
+} from '../lib/modelPickerRouteGrouping'
+import { HorizontalReasoningSlider } from './HorizontalReasoningSlider'
 
 export type {
   CombinedModelPickerModelOption,
@@ -1486,7 +1498,7 @@ export function CombinedModelPicker({
   const popoverRef = useRef<HTMLDivElement | null>(null)
   const onOpenChangeRef = useRef(onOpenChange)
   const onCloseWithHighlightRef = useRef(onCloseWithHighlight)
-  const unifiedModelRowRefs = useRef<Map<number, HTMLButtonElement>>(new Map())
+  const unifiedModelRowRefs = useRef<Map<number, HTMLElement>>(new Map())
   const [open, setOpen] = useState(false)
   const [position, setPosition] = useState<{ left: number; top: number } | null>(null)
   const [focusedColumn, setFocusedColumn] = useState<CombinedModelPickerColumn>('model')
@@ -1502,6 +1514,16 @@ export function CombinedModelPicker({
   const [browsedProviderTab, setBrowsedProviderTab] = useState<ProviderId | null>(null)
   // Which way the list should arrive from on a tab switch (the rail is ordered).
   const [tabEnterDirection, setTabEnterDirection] = useState<'up' | 'down' | null>(null)
+  const [favouritesTabActive, setFavouritesTabActive] = useState(false)
+  const [searchQuery, setSearchQuery] = useState('')
+  const [favouriteKeys, setFavouriteKeys] = useState<string[]>(() => readFavouriteModelKeys())
+  const favouriteKeySet = useMemo(() => new Set(favouriteKeys), [favouriteKeys])
+
+  useEffect(() => {
+    return subscribeFavouriteModelKeys(() => {
+      setFavouriteKeys(readFavouriteModelKeys())
+    })
+  }, [])
   // Per-tab scroll positions for the current open cycle.
   const providerTabScrollRef = useRef<Map<ProviderId, number>>(new Map())
   const providerTabsRef = useRef<HTMLDivElement | null>(null)
@@ -1519,12 +1541,89 @@ export function CombinedModelPicker({
     () => (activeProviderGroup ? buildProviderTabSections(activeProviderGroup) : []),
     [activeProviderGroup]
   )
+  const isSearchingModels = isUnifiedProviderPicker && searchQuery.trim().length > 0
+  const groupedCardSections = useMemo<
+    Array<{
+      id: string
+      label: string | null
+      hueClass: string | null
+      isCloud: boolean
+      rows: GroupedModelPickerRow[]
+    }>
+  >(() => {
+    if (!isUnifiedProviderPicker) return []
+    if (isSearchingModels) {
+      const rows: GroupedModelPickerRow[] = []
+      for (const group of unifiedProviderGroups) {
+        const providerName = group.label || getProviderName(group.provider)
+        const grouped = groupModelOptionsByWireId({
+          provider: group.provider,
+          options: group.modelOptions,
+          selectedProvider: provider,
+          selectedModelId,
+          fastModeCapableModelIds: group.fastModeCapableModelIds
+        })
+        for (const row of grouped) {
+          if (matchesModelSearch({ row, providerName, query: searchQuery })) {
+            rows.push(row)
+          }
+        }
+      }
+      return [{ id: 'search', label: null, hueClass: null, isCloud: false, rows }]
+    }
+    if (favouritesTabActive) {
+      const rows: GroupedModelPickerRow[] = []
+      for (const group of unifiedProviderGroups) {
+        const grouped = groupModelOptionsByWireId({
+          provider: group.provider,
+          options: group.modelOptions,
+          selectedProvider: provider,
+          selectedModelId,
+          fastModeCapableModelIds: group.fastModeCapableModelIds
+        })
+        for (const row of grouped) {
+          if (isFavouriteModel(favouriteKeySet, row.provider, row.wireModelId)) {
+            rows.push(row)
+          }
+        }
+      }
+      return [{ id: 'favourites', label: null, hueClass: null, isCloud: false, rows }]
+    }
+    if (!activeProviderGroup) return []
+    return activeTabSections.map((section) => ({
+      id: section.id,
+      label: section.label,
+      hueClass: section.hueClass,
+      isCloud: section.isCloud,
+      rows: groupModelOptionsByWireId({
+        provider: activeProviderGroup.provider,
+        options: section.options,
+        selectedProvider: provider,
+        selectedModelId,
+        fastModeCapableModelIds: activeProviderGroup.fastModeCapableModelIds
+      })
+    }))
+  }, [
+    isUnifiedProviderPicker,
+    isSearchingModels,
+    favouritesTabActive,
+    unifiedProviderGroups,
+    provider,
+    selectedModelId,
+    searchQuery,
+    favouriteKeySet,
+    activeProviderGroup,
+    activeTabSections
+  ])
   const unifiedModelEntries = useMemo<UnifiedModelEntry[]>(
     () =>
-      activeProviderGroup
-        ? flattenProviderTabEntries(activeProviderGroup.provider, activeTabSections)
-        : [],
-    [activeProviderGroup, activeTabSections]
+      groupedCardSections.flatMap((section) =>
+        section.rows.map((row) => ({
+          provider: row.provider,
+          option: row.primaryOption
+        }))
+      ),
+    [groupedCardSections]
   )
   const activeProviderTabIndex = activeProviderTab
     ? unifiedProviderGroups.findIndex((group) => group.provider === activeProviderTab)
@@ -1534,7 +1633,9 @@ export function CombinedModelPicker({
   // provider's models, and the reasoning column keeps describing the model in
   // use until a row is actually picked.
   const selectProviderTab = (next: ProviderId | null): void => {
-    if (!next || next === activeProviderTab) return
+    if (!next) return
+    if (next === activeProviderTab && !favouritesTabActive) return
+    setFavouritesTabActive(false)
     const order = unifiedProviderGroups.map((group) => group.provider)
     setTabEnterDirection(
       order.indexOf(next) > order.indexOf(activeProviderTab as ProviderId) ? 'down' : 'up'
@@ -1596,6 +1697,8 @@ export function CombinedModelPicker({
       // Browsing is per open cycle: the next open starts on the model in use.
       setBrowsedProviderTab(null)
       setTabEnterDirection(null)
+      setFavouritesTabActive(false)
+      setSearchQuery('')
       providerTabScrollRef.current.clear()
     }
   }, [open])
@@ -1855,10 +1958,10 @@ export function CombinedModelPicker({
       const trigger = triggerRef.current
       if (!trigger) return
       const rect = trigger.getBoundingClientRect()
-      const popoverWidth = hasTopContent
-        ? 520
-        : isUnifiedProviderPicker
-          ? 468
+      const popoverWidth = isUnifiedProviderPicker
+        ? 416
+        : hasTopContent
+          ? 520
           : isOllamaProviderPicker
             ? 500
             : showReasoningSidecar
@@ -1868,7 +1971,10 @@ export function CombinedModelPicker({
       const effectiveWidth = measuredPopover?.width || popoverWidth
       const effectiveHeight =
         measuredPopover?.height ||
-        Math.min(hasTopContent ? 570 : 334, Math.max(1, window.innerHeight - 16))
+        Math.min(
+          hasTopContent ? 600 : isUnifiedProviderPicker ? 480 : 334,
+          Math.max(1, window.innerHeight - 16)
+        )
       setPosition(
         resolveCombinedPickerPosition({
           triggerRect: rect,
@@ -2184,13 +2290,18 @@ export function CombinedModelPicker({
       ref={popoverRef}
       className={`composer-combined-picker-popover provider-${provider} shell-${composerStyle} ${
         isOllamaProviderPicker ? 'is-ollama-model-picker' : ''
-      } ${isUnifiedProviderPicker ? 'is-unified-provider-picker' : ''} ${
+      } ${isUnifiedProviderPicker ? 'is-unified-provider-picker is-unified-card-picker' : ''} ${
         hasTopContent ? 'has-top-content' : ''
       } ${hasBottomContent ? 'has-bottom-content' : ''} ${popoverClassName || ''}`}
       style={{
         position: 'fixed',
         left: `${position.left}px`,
-        top: `${position.top}px`
+        top: `${position.top}px`,
+        ...(isUnifiedProviderPicker
+          ? ({
+              '--picker-provider-accent': `var(--provider-${providerHueClass}-color, var(--accent))`
+            } as React.CSSProperties)
+          : {})
       }}
       role="dialog"
       aria-label={dialogAriaLabel || 'Choose provider, model, reasoning level, and speed'}
@@ -2198,6 +2309,11 @@ export function CombinedModelPicker({
       {hasTopContent && (
         <div className="composer-combined-picker-top-content">{topContent}</div>
       )}
+      {isUnifiedProviderPicker &&
+        hasBottomContent &&
+        !(popoverClassName || '').includes('is-ensemble-add-participant') && (
+          <div className="tw-picker-seat-strip-host">{bottomContent}</div>
+        )}
       {isOllamaProviderPicker && (
         <div
           className={`composer-combined-picker-column composer-combined-picker-providers ${focusedColumn === 'provider' ? 'is-focused' : ''}`}
@@ -2252,11 +2368,11 @@ export function CombinedModelPicker({
       {isUnifiedProviderPicker && (
         <div
           ref={providerTabsRef}
-          className={`composer-combined-picker-provider-tabs ${
+          className={`tw-picker-provider-bar composer-combined-picker-provider-tabs ${
             focusedColumn === 'provider' ? 'is-focused' : ''
           }`}
           role="tablist"
-          aria-orientation="vertical"
+          aria-orientation="horizontal"
           aria-label="Providers"
           style={
             {
@@ -2264,35 +2380,107 @@ export function CombinedModelPicker({
             } as React.CSSProperties
           }
         >
-          {/* One pill that glides between tabs and re-tints to each provider, so a
-              switch reads as movement rather than a repaint. */}
-          <span
-            className="composer-combined-picker-provider-tab-indicator"
-            style={
-              {
-                '--provider-tab-indicator-accent': `var(--provider-${activeProviderTab}-color, var(--accent))`
-              } as React.CSSProperties
-            }
+          <button
+            type="button"
+            role="tab"
+            aria-selected={favouritesTabActive && !isSearchingModels}
+            className={`tw-picker-provider-bar-tab is-favourites-tab${
+              favouritesTabActive && !isSearchingModels ? ' is-active' : ''
+            }`}
+            title="Favourites"
+            aria-label="Favourites"
+            disabled={disabled}
+            onClick={() => {
+              setFocusedColumn('provider')
+              setFavouritesTabActive(true)
+              setSearchQuery('')
+            }}
+          >
+            <span className="tw-picker-favourites-star-glyph" aria-hidden>
+              ★
+            </span>
+          </button>
+          <span className="tw-picker-provider-bar-divider" aria-hidden />
+          {unifiedProviderGroups.map((group) => {
+            const tabActive =
+              !favouritesTabActive && !isSearchingModels && group.provider === activeProviderTab
+            const tabCurrent = group.provider === provider
+            const label = group.label || getProviderName(group.provider)
+            const titleLines = [label, group.pauseLabel, group.rerouteLabel].filter(Boolean)
+            return (
+              <button
+                key={group.provider}
+                id={`${providerTabDomId}-tab-${group.provider}`}
+                type="button"
+                role="tab"
+                aria-selected={tabActive}
+                aria-controls={`${providerTabDomId}-panel`}
+                className={`tw-picker-provider-bar-tab composer-combined-picker-provider-tab${
+                  tabActive ? ' is-active' : ''
+                }${tabCurrent ? ' is-current' : ''}${group.pauseLabel ? ' is-paused' : ''}`}
+                data-provider-tab={group.provider}
+                style={
+                  {
+                    '--tab-accent': `var(--provider-${group.provider}-color, var(--accent))`
+                  } as React.CSSProperties
+                }
+                disabled={disabled}
+                title={titleLines.join('\n')}
+                aria-label={group.pauseLabel ? `${label} · paused` : label}
+                onClick={() => {
+                  setFocusedColumn('provider')
+                  setSearchQuery('')
+                  selectProviderTab(group.provider)
+                }}
+              >
+                <ProviderBrandLogoIcon
+                  provider={group.provider}
+                  wrapperClassName="composer-combined-picker-provider-tab-icon"
+                />
+              </button>
+            )
+          })}
+        </div>
+      )}
+      {isUnifiedProviderPicker && (
+        <div className="tw-picker-search-row">
+          <svg
+            className="tw-picker-search-icon"
+            width="14"
+            height="14"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2"
+            strokeLinecap="round"
             aria-hidden
+            focusable="false"
+          >
+            <circle cx="11" cy="11" r="7" />
+            <path d="m20 20-3.5-3.5" />
+          </svg>
+          <input
+            type="text"
+            className="tw-picker-search-input"
+            value={searchQuery}
+            onChange={(event) => {
+              setSearchQuery(event.target.value)
+              setModelHighlight(0)
+            }}
+            placeholder="Search models..."
+            aria-label="Search models"
+            disabled={disabled}
           />
-          {unifiedProviderGroups.map((group) => (
-            <CombinedModelPickerProviderTab
-              key={group.provider}
-              provider={group.provider}
-              label={group.label || getProviderName(group.provider)}
-              active={group.provider === activeProviderTab}
-              current={group.provider === provider}
-              pauseLabel={group.pauseLabel}
-              rerouteLabel={group.rerouteLabel}
-              disabled={disabled}
-              tabId={`${providerTabDomId}-tab-${group.provider}`}
-              panelId={`${providerTabDomId}-panel`}
-              onSelect={() => {
-                setFocusedColumn('provider')
-                selectProviderTab(group.provider)
-              }}
-            />
-          ))}
+          {searchQuery && (
+            <button
+              type="button"
+              className="tw-picker-search-clear"
+              aria-label="Clear model search"
+              onClick={() => setSearchQuery('')}
+            >
+              ×
+            </button>
+          )}
         </div>
       )}
       <div
@@ -2314,20 +2502,39 @@ export function CombinedModelPicker({
           <div className="composer-combined-picker-column-header">Model</div>
         )}
         {isUnifiedProviderPicker ? (
-          activeProviderGroup ? (
+          activeProviderGroup || favouritesTabActive || isSearchingModels ? (
             <>
-              {/* The icon-only tab can't carry the name, the runtime line or a
-                  pause, so the panel says them once at the top. */}
-              <div className="composer-combined-picker-tab-panel-header">
-                <span className="composer-combined-picker-tab-panel-title">
-                  {activeProviderGroup.label || getProviderName(activeProviderGroup.provider)}
+              <div
+                className="tw-picker-section-header"
+                style={
+                  {
+                    '--section-accent': isSearchingModels
+                      ? `var(--provider-${providerHueClass}-color, var(--accent))`
+                      : favouritesTabActive
+                        ? '#f5b942'
+                        : activeProviderGroup
+                          ? `var(--provider-${activeProviderGroup.provider}-color, var(--accent))`
+                          : 'var(--accent)'
+                  } as React.CSSProperties
+                }
+              >
+                <span className="tw-picker-section-title">
+                  {isSearchingModels
+                    ? 'Search results'
+                    : favouritesTabActive
+                      ? 'Favourites'
+                      : activeProviderGroup?.label ||
+                        (activeProviderGroup ? getProviderName(activeProviderGroup.provider) : '')}
                 </span>
-                {getProviderDescription(activeProviderGroup.provider) && (
-                  <span className="composer-combined-picker-tab-panel-subtitle">
+                {!isSearchingModels &&
+                  !favouritesTabActive &&
+                  activeProviderGroup &&
+                  getProviderDescription(activeProviderGroup.provider) && (
+                    <span className="tw-picker-section-subtitle">
                     {getProviderDescription(activeProviderGroup.provider)}
-                  </span>
-                )}
-                {activeProviderGroup.pauseLabel && (
+                    </span>
+                  )}
+                {!isSearchingModels && !favouritesTabActive && activeProviderGroup?.pauseLabel && (
                   <span
                     className="composer-provider-paused-pill"
                     title={[activeProviderGroup.pauseLabel, activeProviderGroup.rerouteLabel]
@@ -2339,27 +2546,38 @@ export function CombinedModelPicker({
                 )}
               </div>
               <div
-                key={activeProviderGroup.provider}
+                key={
+                  isSearchingModels
+                    ? 'search'
+                    : favouritesTabActive
+                      ? 'favourites'
+                      : activeProviderGroup?.provider || 'empty'
+                }
                 ref={tabPanelRowsRef}
                 className="composer-combined-picker-tab-panel-rows"
                 data-enter={tabEnterDirection ?? undefined}
                 onScroll={(event) => {
-                  providerTabScrollRef.current.set(
-                    activeProviderGroup.provider,
-                    event.currentTarget.scrollTop
-                  )
+                  if (!isSearchingModels && !favouritesTabActive && activeProviderGroup) {
+                    providerTabScrollRef.current.set(
+                      activeProviderGroup.provider,
+                      event.currentTarget.scrollTop
+                    )
+                  }
                 }}
               >
                 {unifiedModelEntries.length === 0 && (
                   <div className="composer-combined-picker-tab-panel-empty">
-                    {emptyProviderModelsLabel(activeProviderGroup.provider)}
+                    {isSearchingModels
+                      ? `No models matching “${searchQuery.trim()}”`
+                      : favouritesTabActive
+                        ? 'Star models to pin them to Favourites'
+                        : emptyProviderModelsLabel(activeProviderGroup?.provider)}
                   </div>
                 )}
-                {activeTabSections.map((section, sectionIndex) => {
-                  const sectionOffset = activeTabSections
+                {groupedCardSections.map((section, sectionIndex) => {
+                  const sectionOffset = groupedCardSections
                     .slice(0, sectionIndex)
-                    .reduce((count, item) => count + item.options.length, 0)
-                  const group = activeProviderGroup
+                    .reduce((count, item) => count + item.rows.length, 0)
                   return (
                     <Fragment key={section.id}>
                       {section.label && (
@@ -2368,8 +2586,8 @@ export function CombinedModelPicker({
                           style={
                             {
                               '--composer-ollama-brand-color': `var(--provider-${
-                                section.hueClass || group.provider
-                              }-color, var(--provider-${group.provider}-color, var(--accent)))`
+                                section.hueClass || activeProviderGroup?.provider || provider
+                              }-color, var(--provider-${activeProviderGroup?.provider || provider}-color, var(--accent)))`
                             } as React.CSSProperties
                           }
                         >
@@ -2386,48 +2604,50 @@ export function CombinedModelPicker({
                           )}
                           <span>{section.label}</span>
                           <span className="composer-combined-picker-provider-count">
-                            {section.options.length}
+                            {section.rows.length}
                           </span>
                         </div>
                       )}
-                      {section.options.map((option, optionIndex) => {
+                      {section.rows.map((row, optionIndex) => {
                         const rowIndex = sectionOffset + optionIndex
-                        const selected =
-                          group.provider === provider && option.id === selectedModelId
-                        const supportsFast = Boolean(group.fastModeCapableModelIds?.has(option.id))
+                        const option = row.primaryOption
+                        const selected = row.isSelected
+                        const starred = isFavouriteModel(
+                          favouriteKeySet,
+                          row.provider,
+                          row.wireModelId
+                        )
                         const rowHueClass = modelPickerHueClass(
-                          group.provider,
+                          row.provider,
                           option.id,
                           option.label
                         )
-                        // Rows belong to the tab's provider — not necessarily the
-                        // picker's selected one — so the lane is decided per row.
-                        const route = parseProviderModelRoute(option.id)
-                        const requiresApiKey = route ? route.source === 'api-key' : modelRequiresApiKey(group.provider, option.id)
+                        const rowDisabled = Boolean(disabled || option.disabled)
                         return (
-                          <button
+                          <div
                             ref={(node) => {
                               if (node) unifiedModelRowRefs.current.set(rowIndex, node)
                               else unifiedModelRowRefs.current.delete(rowIndex)
                             }}
-                            key={`${group.provider}:${option.id}`}
-                            type="button"
-                            className={`composer-combined-picker-row ${
+                            key={row.key}
+                            role="button"
+                            tabIndex={rowDisabled ? -1 : 0}
+                            className={`tw-picker-model-card composer-combined-picker-row ${
                               selected ? 'is-selected' : ''
                             } ${option.disabled ? 'is-disabled' : ''} ${
                               rowIndex === modelHighlight && focusedColumn === 'model'
                                 ? 'is-highlighted'
                                 : ''
                             }`}
-                            data-provider-model={`${group.provider}:${option.id}`}
+                            data-provider-model={`${row.provider}:${option.id}`}
                             data-ollama-cloud-model={
-                              group.provider === 'ollama' && isOllamaCloudModelId(option.id)
+                              row.provider === 'ollama' && isOllamaCloudModelId(option.id)
                                 ? 'true'
                                 : undefined
                             }
                             data-provider-hue={rowHueClass}
-                            style={modelPickerAccentStyle(group.provider, option.id, option.label)}
-                            disabled={Boolean(disabled || option.disabled)}
+                            style={modelPickerAccentStyle(row.provider, option.id, option.label)}
+                            aria-disabled={rowDisabled || undefined}
                             aria-pressed={selected}
                             title={
                               option.disabled ? option.disabledReason || 'Unavailable' : undefined
@@ -2437,51 +2657,118 @@ export function CombinedModelPicker({
                               setFocusedColumn('model')
                               setModelHighlight(rowIndex)
                             }}
+                            onKeyDown={(event) => {
+                              if (rowDisabled) return
+                              if (event.key === 'Enter' || event.key === ' ') {
+                                event.preventDefault()
+                                onSelectProviderModel?.(row.provider, option.id)
+                              }
+                            }}
                             onClick={() => {
-                              if (disabled || option.disabled) return
-                              onSelectProviderModel?.(group.provider, option.id)
+                              if (rowDisabled) return
+                              onSelectProviderModel?.(row.provider, option.id)
                             }}
                           >
-                            <span className="composer-combined-picker-row-label">
-                              {option.label}
-                              {option.connectionLabel && <small style={{ display: 'block', opacity: 0.75 }}>{option.connectionLabel}</small>}
-                            </span>
-                            <OllamaCloudModelIndicator
-                              provider={group.provider}
-                              modelId={option.id}
-                            />
-                            {option.retiresAt && (
-                              <span
-                                className="composer-combined-picker-retirement-pill"
-                                title={`Retiring ${formatRetirementLabel(option.retiresAt)}`}
-                                aria-label={`Retiring ${formatRetirementLabel(option.retiresAt)}`}
-                              >
-                                <RetirementClockIcon />
-                                <span className="composer-combined-picker-retirement-date">
-                                  {formatRetirementLabel(option.retiresAt)}
-                                </span>
-                              </span>
-                            )}
-                            {supportsFast && (
-                              <span
-                                className="composer-combined-picker-fast-indicator"
-                                title="Supports Fast mode"
-                                aria-label="Supports Fast mode"
-                              >
-                                {useCodexMonolineFastBolt ? (
-                                  <CodexFastBoltIcon className="codex-fast-bolt-icon" />
-                                ) : (
-                                  <FastBoltIcon />
+                            <div className="tw-picker-model-card-top">
+                              <ProviderBrandLogoIcon
+                                provider={row.provider}
+                                accentProvider={rowHueClass}
+                                wrapperClassName="tw-picker-model-card-brand"
+                              />
+                              <span className="tw-picker-model-card-label">{option.label}</span>
+                              <span className="tw-picker-model-card-meta">
+                                {row.contextWindowLabel && (
+                                  <span className="tw-picker-ctx-badge">
+                                    {row.contextWindowLabel}
+                                  </span>
                                 )}
+                                <OllamaCloudModelIndicator
+                                  provider={row.provider}
+                                  modelId={option.id}
+                                />
+                                {option.retiresAt && (
+                                  <span
+                                    className="composer-combined-picker-retirement-pill"
+                                    title={`Retiring ${formatRetirementLabel(option.retiresAt)}`}
+                                    aria-label={`Retiring ${formatRetirementLabel(option.retiresAt)}`}
+                                  >
+                                    <RetirementClockIcon />
+                                    <span className="composer-combined-picker-retirement-date">
+                                      {formatRetirementLabel(option.retiresAt)}
+                                    </span>
+                                  </span>
+                                )}
+                                {row.supportsFast && (
+                                  <span
+                                    className="composer-combined-picker-fast-indicator"
+                                    title="Supports Fast mode"
+                                    aria-label="Supports Fast mode"
+                                  >
+                                    {useCodexMonolineFastBolt ? (
+                                      <CodexFastBoltIcon className="codex-fast-bolt-icon" />
+                                    ) : (
+                                      <FastBoltIcon />
+                                    )}
+                                  </span>
+                                )}
+                                {row.requiresApiKey && <ModelApiKeyIndicator />}
+                                {selected && (
+                                  <span className="tw-picker-model-card-check" aria-hidden>
+                                    ✓
+                                  </span>
+                                )}
+                                <button
+                                  type="button"
+                                  className={`tw-picker-star-btn${starred ? ' is-starred' : ''}`}
+                                  aria-label={
+                                    starred
+                                      ? `Remove ${option.label} from Favourites`
+                                      : `Add ${option.label} to Favourites`
+                                  }
+                                  aria-pressed={starred}
+                                  title={starred ? 'Remove from Favourites' : 'Add to Favourites'}
+                                  onClick={(event) => {
+                                    event.stopPropagation()
+                                    setFavouriteKeys((prev) =>
+                                      toggleFavouriteModelKey(prev, row.provider, row.wireModelId)
+                                    )
+                                  }}
+                                >
+                                  {starred ? '★' : '☆'}
+                                </button>
                               </span>
+                            </div>
+                            {row.connections.length > 0 && (
+                              <div className="tw-picker-account-pills">
+                                {row.connections.map((conn, connIdx) => {
+                                  const activeConn = selected ? conn.isSelected : connIdx === 0
+                                  return (
+                                    <button
+                                      key={conn.option.id}
+                                      type="button"
+                                      className={`tw-picker-account-pill${
+                                        activeConn ? ' is-active' : ''
+                                      }`}
+                                      disabled={Boolean(disabled || conn.disabled)}
+                                      title={
+                                        conn.disabled
+                                          ? conn.option.disabledReason || 'Unavailable'
+                                          : `Use ${conn.label}`
+                                      }
+                                      onClick={(event) => {
+                                        event.stopPropagation()
+                                        if (disabled || conn.disabled) return
+                                        onSelectProviderModel?.(row.provider, conn.option.id)
+                                      }}
+                                    >
+                                      <span className="tw-picker-account-dot" aria-hidden />
+                                      <span>{conn.label}</span>
+                                    </button>
+                                  )
+                                })}
+                              </div>
                             )}
-                            {requiresApiKey && <ModelApiKeyIndicator />}
-                            {selected && (
-                              <span className="composer-combined-picker-check" aria-hidden>
-                                ✓
-                              </span>
-                            )}
-                          </button>
+                          </div>
                         )
                       })}
                     </Fragment>
@@ -2591,7 +2878,51 @@ export function CombinedModelPicker({
           </>
         )}
       </div>
-      {showReasoningSidecar && (
+      {showReasoningSidecar && isUnifiedProviderPicker && (
+        <>
+          <HorizontalReasoningSlider
+            provider={provider}
+            modelId={selectedModelOption.id}
+            modelLabel={selectedModelOption.label}
+            ladder={ladder}
+            selectedIndex={clampedLadderIndex(provider, selectedReasoning, ladder, selectedModelId)}
+            selectedReasoning={selectedReasoning}
+            defaultReasoningValue={selectedModelOption.defaultReasoningEffort}
+            onSelectReasoning={onSelectReasoning}
+            disabled={Boolean(disabled || !reasoningAvailability.mutable)}
+            unavailablePresentation={reasoningAvailability.unavailablePresentation}
+            fastModeRowVisible={fastModeRowVisible}
+            fastModeCapable={fastModeCapable}
+            fastModeEnabled={fastModeEnabled}
+            useCodexMonolineFastBolt={useCodexMonolineFastBolt}
+            onToggleFastMode={onToggleFastMode}
+            onInteract={() => setFocusedColumn('reasoning')}
+          />
+          {(stackedConfirmActions || confirmAction) && (
+            <div className="tw-picker-card-footer">
+              <div className="tw-picker-card-footer-actions">
+                {stackedConfirmActions ? (
+                  stackedConfirmActions.map((action, index) => (
+                    <CombinedModelPickerConfirmButton
+                      key={`${action.label}:${index}`}
+                      action={action}
+                      disabled={disabled}
+                      onConfirmed={() => setOpen(false)}
+                    />
+                  ))
+                ) : confirmAction ? (
+                  <CombinedModelPickerConfirmButton
+                    action={confirmAction}
+                    disabled={disabled}
+                    onConfirmed={() => setOpen(false)}
+                  />
+                ) : null}
+              </div>
+            </div>
+          )}
+        </>
+      )}
+      {showReasoningSidecar && !isUnifiedProviderPicker && (
         <div
           className={`composer-combined-picker-column composer-combined-picker-reasoning ${focusedColumn === 'reasoning' ? 'is-focused' : ''}`}
         >
@@ -2674,7 +3005,9 @@ export function CombinedModelPicker({
           ) : null}
         </div>
       )}
-      {hasBottomContent && (
+      {hasBottomContent &&
+        (!isUnifiedProviderPicker ||
+          (popoverClassName || '').includes('is-ensemble-add-participant')) && (
         <div className="composer-combined-picker-bottom-content">{bottomContent}</div>
       )}
     </div>

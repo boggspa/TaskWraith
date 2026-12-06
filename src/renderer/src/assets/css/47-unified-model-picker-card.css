@@ -1,0 +1,819 @@
+/* ──────────────────────────────────────────────────────────────────────────
+ * Unified single-column model picker card (.is-unified-card-picker)
+ *
+ * Loaded after 08-theme-picker-overrides.css and 09-ensemble-work-session.css
+ * so all non-model popovers (Permissions, Context Meter, Branch, etc.) and
+ * the composer trigger chip remain completely untouched.
+ * ────────────────────────────────────────────────────────────────────────── */
+
+.composer-combined-picker-popover.is-unified-provider-picker.is-unified-card-picker {
+  display: flex;
+  flex-direction: column;
+  flex-wrap: nowrap;
+  width: min(416px, calc(100vw - 16px));
+  min-width: min(360px, calc(100vw - 16px));
+  max-width: min(416px, calc(100vw - 16px));
+  height: auto;
+  max-height: min(580px, calc(100vh - 24px));
+  padding: 0;
+  border-radius: 18px;
+  overflow: hidden;
+  gap: 0;
+}
+
+/* Keep Ensemble Add-Participant popover in the same sleek vertical card flow. */
+.composer-combined-picker-popover.is-unified-provider-picker.is-unified-card-picker.has-top-content.is-ensemble-add-participant,
+.composer-combined-picker-popover.is-unified-provider-picker.is-unified-card-picker.has-bottom-content:not(
+    .is-ensemble-add-participant
+  ) {
+  display: flex;
+  flex-direction: column;
+  flex-wrap: nowrap;
+  width: min(416px, calc(100vw - 16px));
+  min-width: min(360px, calc(100vw - 16px));
+  max-width: min(416px, calc(100vw - 16px));
+  height: auto;
+  max-height: min(620px, calc(100vh - 24px));
+}
+
+/* Top content (Ensemble Add-Participant role/name fields). */
+.is-unified-card-picker > .composer-combined-picker-top-content {
+  padding: 10px 12px 9px;
+  border-bottom: 1px solid color-mix(in srgb, var(--panel-border) 72%, transparent);
+  margin: 0;
+}
+
+/* Ensemble seat navigator rail promoted to the top of the card as a sleek
+ * horizontal seat pill strip (only when not in Add-Participant mode). */
+.is-unified-card-picker > .tw-picker-seat-strip-host {
+  padding: 10px 12px 9px;
+  border-bottom: 1px solid color-mix(in srgb, var(--panel-border) 72%, transparent);
+}
+
+.is-unified-card-picker .tw-picker-seat-strip-host .ensemble-seat-navigator-rail {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0;
+  margin: 0;
+  border: 0;
+  background: transparent;
+}
+
+.is-unified-card-picker .tw-picker-seat-strip-host .ensemble-seat-navigator-label {
+  display: none;
+}
+
+.is-unified-card-picker .tw-picker-seat-strip-host .ensemble-seat-navigator-list {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 1;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+  padding: 1px 0;
+}
+
+.is-unified-card-picker
+  .tw-picker-seat-strip-host
+  .ensemble-seat-navigator-list::-webkit-scrollbar {
+  display: none;
+}
+
+.is-unified-card-picker .tw-picker-seat-strip-host .ensemble-seat-navigator-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  border-radius: 10px;
+  border: 1px solid color-mix(in srgb, var(--panel-border) 85%, transparent);
+  background: color-mix(in srgb, var(--text-primary) 5%, transparent);
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 550;
+  white-space: nowrap;
+  flex-shrink: 0;
+  transition:
+    background 140ms ease,
+    border-color 140ms ease,
+    color 140ms ease,
+    box-shadow 140ms ease;
+}
+
+.is-unified-card-picker .tw-picker-seat-strip-host .ensemble-seat-navigator-chip:hover {
+  background: color-mix(in srgb, var(--text-primary) 9%, transparent);
+  color: var(--text-primary);
+}
+
+.is-unified-card-picker .tw-picker-seat-strip-host .ensemble-seat-navigator-chip.is-selected {
+  background: color-mix(
+    in srgb,
+    var(--seat-navigator-accent, var(--accent)) 22%,
+    color-mix(in srgb, var(--text-primary) 4%, transparent)
+  );
+  border-color: color-mix(in srgb, var(--seat-navigator-accent, var(--accent)) 62%, transparent);
+  color: var(--text-primary);
+  box-shadow: 0 0 14px
+    color-mix(in srgb, var(--seat-navigator-accent, var(--accent)) 18%, transparent);
+}
+
+.is-unified-card-picker .tw-picker-seat-strip-host .ensemble-seat-navigator-model {
+  opacity: 0.72;
+  font-weight: 450;
+  font-size: 11px;
+}
+
+/* ── Horizontal Provider Icon Bar ────────────────────────────────────────── */
+.composer-combined-picker-popover.is-unified-card-picker
+  > .tw-picker-provider-bar.composer-combined-picker-provider-tabs {
+  display: flex;
+  flex-direction: row;
+  flex-wrap: nowrap;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 3px;
+  width: 100%;
+  min-height: 0;
+  margin: 0;
+  padding: 8px 10px 0;
+  border: 0;
+  border-right: 0;
+  border-bottom: 1px solid color-mix(in srgb, var(--panel-border) 72%, transparent);
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+  flex-shrink: 0;
+  box-sizing: border-box;
+}
+
+.is-unified-card-picker > .tw-picker-provider-bar::-webkit-scrollbar {
+  display: none;
+}
+
+.tw-picker-provider-bar-divider {
+  width: 1px;
+  height: 18px;
+  background: color-mix(in srgb, var(--panel-border) 90%, transparent);
+  margin: 0 4px 5px;
+  flex-shrink: 0;
+}
+
+.is-unified-card-picker .tw-picker-provider-bar-tab {
+  position: relative;
+  flex: 0 0 32px;
+  width: 32px;
+  height: 34px;
+  padding: 0 0 5px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text-secondary);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition:
+    background 130ms ease,
+    color 130ms ease,
+    opacity 130ms ease;
+}
+
+.is-unified-card-picker .tw-picker-provider-bar-tab .sidebar-provider-icon,
+.is-unified-card-picker .tw-picker-provider-bar-tab .provider-brand-logo {
+  width: 16px;
+  height: 16px;
+}
+
+.is-unified-card-picker .tw-picker-provider-bar .tw-picker-provider-bar-tab:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--text-primary) 7%, transparent);
+  color: var(--text-primary);
+}
+
+.is-unified-card-picker .tw-picker-provider-bar-tab.is-active {
+  color: var(--text-primary);
+}
+
+.is-unified-card-picker .tw-picker-provider-bar.is-focused .tw-picker-provider-bar-tab.is-active {
+  outline: none;
+  box-shadow: none;
+}
+
+.is-unified-card-picker .tw-picker-provider-bar-tab:focus-visible {
+  outline: 1.5px solid color-mix(in srgb, var(--tab-accent, var(--accent)) 72%, transparent);
+  outline-offset: -2px;
+  box-shadow: none;
+}
+
+.is-unified-card-picker
+  .tw-picker-provider-bar-tab.composer-combined-picker-provider-tab.is-current:not(
+    .is-active
+  )::after {
+  content: none;
+  display: none;
+}
+
+.is-unified-card-picker .tw-picker-provider-bar-tab.is-active::after {
+  content: '';
+  position: absolute;
+  top: auto;
+  margin-top: 0;
+  left: 5px;
+  right: 5px;
+  bottom: 0;
+  width: auto;
+  height: 2.5px;
+  border-radius: 2px 2px 0 0;
+  background: var(--tab-accent, var(--accent));
+  box-shadow: 0 0 8px color-mix(in srgb, var(--tab-accent, var(--accent)) 60%, transparent);
+}
+
+.is-unified-card-picker .tw-picker-provider-bar-tab.is-current:not(.is-active)::before {
+  content: '';
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  width: 5px;
+  height: 5px;
+  border-radius: 999px;
+  background: var(--tab-accent, var(--accent));
+}
+
+.tw-picker-provider-bar-tab.is-favourites-tab {
+  --tab-accent: #f5b942;
+}
+
+.tw-picker-favourites-star-glyph {
+  color: #f5b942;
+  font-size: 15px;
+  line-height: 1;
+}
+
+/* ── Search Row ──────────────────────────────────────────────────────────── */
+.tw-picker-search-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 13px;
+  border-bottom: 1px solid color-mix(in srgb, var(--panel-border) 72%, transparent);
+  flex-shrink: 0;
+}
+
+.tw-picker-search-icon {
+  color: var(--text-tertiary);
+  flex-shrink: 0;
+}
+
+.tw-picker-search-input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text-primary);
+  font-family: inherit;
+  font-size: 12.5px;
+  outline: none;
+}
+
+.tw-picker-search-input::placeholder {
+  color: var(--text-tertiary);
+}
+
+.tw-picker-search-clear {
+  border: 0;
+  width: 18px;
+  height: 18px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--text-primary) 10%, transparent);
+  color: var(--text-secondary);
+  font-size: 11px;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.tw-picker-search-clear:hover {
+  background: color-mix(in srgb, var(--text-primary) 16%, transparent);
+  color: var(--text-primary);
+}
+
+/* ── Model List Panel ────────────────────────────────────────────────────── */
+.composer-combined-picker-popover.is-unified-provider-picker.is-unified-card-picker
+  > .composer-combined-picker-models.is-unified-model-list {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  height: auto;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  overflow: hidden;
+}
+
+.is-unified-card-picker .tw-picker-section-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 9px 14px 5px;
+  flex-shrink: 0;
+}
+
+.is-unified-card-picker .tw-picker-section-title {
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--section-accent, var(--model-provider-accent, var(--accent)));
+}
+
+.is-unified-card-picker .tw-picker-section-subtitle {
+  font-size: 11px;
+  color: var(--text-tertiary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.is-unified-card-picker .composer-combined-picker-tab-panel-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 2px 8px 8px;
+  max-height: 276px;
+  overflow-y: auto;
+  overflow-x: hidden;
+}
+
+/* Model Card Row */
+.is-unified-card-picker .tw-picker-model-card {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: flex-start;
+  width: 100%;
+  box-sizing: border-box;
+  flex: 0 0 auto;
+  gap: 4px;
+  padding: 8px 10px;
+  border-radius: 11px;
+  border: 1px solid transparent;
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+  transition:
+    background 130ms ease,
+    border-color 130ms ease,
+    box-shadow 130ms ease;
+}
+
+.is-unified-card-picker .tw-picker-model-card:hover:not(.is-disabled),
+.is-unified-card-picker .tw-picker-model-card.is-highlighted:not(.is-disabled) {
+  background: color-mix(in srgb, var(--text-primary) 5.5%, transparent);
+}
+
+.is-unified-card-picker .tw-picker-model-card.is-selected {
+  background: color-mix(
+    in srgb,
+    var(--model-row-accent, var(--accent)) 18%,
+    color-mix(in srgb, var(--text-primary) 3%, transparent)
+  );
+  border-color: color-mix(in srgb, var(--model-row-accent, var(--accent)) 58%, transparent);
+  box-shadow: 0 2px 12px color-mix(in srgb, var(--model-row-accent, var(--accent)) 12%, transparent);
+}
+
+.is-unified-card-picker .tw-picker-model-card.is-disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.tw-picker-model-card-top {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+}
+
+.tw-picker-model-card-brand {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  flex-shrink: 0;
+}
+
+.tw-picker-model-card-label {
+  flex: 1;
+  min-width: 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tw-picker-model-card-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.tw-picker-ctx-badge {
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--text-tertiary);
+  font-variant-numeric: tabular-nums;
+}
+
+.tw-picker-model-card-check {
+  color: var(--model-row-accent, var(--accent));
+  font-size: 12.5px;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.tw-picker-star-btn {
+  border: 0;
+  background: transparent;
+  color: color-mix(in srgb, var(--text-tertiary) 60%, transparent);
+  font-size: 13.5px;
+  line-height: 1;
+  padding: 2px;
+  cursor: pointer;
+  transition:
+    transform 120ms ease,
+    color 120ms ease;
+}
+
+.tw-picker-star-btn:hover {
+  transform: scale(1.14);
+  color: #f5b942;
+}
+
+.tw-picker-star-btn.is-starred {
+  color: #f5b942;
+}
+
+/* Inline account/connection radio pills */
+.tw-picker-account-pills {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding-left: 26px;
+}
+
+.tw-picker-account-pill {
+  border: 0;
+  background: transparent;
+  color: var(--text-tertiary);
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 500;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 0 2px;
+  border-bottom: 1.5px solid transparent;
+  cursor: pointer;
+  transition:
+    color 120ms ease,
+    border-color 120ms ease;
+}
+
+.tw-picker-account-pill:hover:not(:disabled) {
+  color: var(--text-primary);
+}
+
+.tw-picker-account-pill:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.tw-picker-account-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  border: 1.25px solid currentColor;
+  display: inline-block;
+}
+
+.tw-picker-account-pill.is-active {
+  color: var(--text-primary);
+}
+
+.tw-picker-account-pill.is-active .tw-picker-account-dot {
+  background: currentColor;
+}
+
+.tw-picker-model-card.is-selected .tw-picker-account-pill.is-active {
+  border-bottom-color: var(--model-row-accent, var(--accent));
+}
+
+.tw-picker-model-card.is-selected .tw-picker-account-pill.is-active .tw-picker-account-dot {
+  background: var(--model-row-accent, var(--accent));
+  border-color: var(--model-row-accent, var(--accent));
+}
+
+/* ── Horizontal Reasoning Dock ───────────────────────────────────────────── */
+.tw-picker-reasoning-dock {
+  padding: 10px 14px 11px;
+  border-top: 1px solid color-mix(in srgb, var(--panel-border) 72%, transparent);
+  background: color-mix(in srgb, var(--text-primary) 2.5%, transparent);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.tw-picker-reasoning-header {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  gap: 6px;
+}
+
+.tw-picker-reasoning-header-left {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+}
+
+.tw-picker-reasoning-header-right {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+}
+
+.tw-picker-reasoning-caption {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-tertiary);
+}
+
+.tw-picker-fast-pill {
+  border: 0;
+  background: transparent;
+  color: var(--text-tertiary);
+  font-family: inherit;
+  font-size: 11.5px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 6px;
+  margin-left: -6px;
+  border-radius: 7px;
+  cursor: pointer;
+  transition:
+    background 130ms ease,
+    color 130ms ease;
+}
+
+.tw-picker-fast-pill:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--text-primary) 7%, transparent);
+  color: var(--text-primary);
+}
+
+.tw-picker-fast-pill.is-on {
+  color: #f5b942;
+}
+
+.tw-picker-fast-pill:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+
+.tw-picker-reasoning-readout {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12.5px;
+  font-weight: 650;
+  color: var(--text-primary);
+}
+
+.tw-picker-reasoning-readout-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: var(--ladder-accent, var(--accent));
+  box-shadow: 0 0 8px color-mix(in srgb, var(--ladder-accent, var(--accent)) 70%, transparent);
+}
+
+.tw-picker-reasoning-reset {
+  border: 0;
+  background: transparent;
+  color: var(--text-secondary);
+  font-family: inherit;
+  font-size: 11.5px;
+  font-weight: 500;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px 6px;
+  margin-right: -6px;
+  border-radius: 7px;
+  cursor: pointer;
+  transition:
+    background 130ms ease,
+    color 130ms ease,
+    opacity 130ms ease;
+}
+
+.tw-picker-reasoning-reset:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--text-primary) 7%, transparent);
+  color: var(--text-primary);
+}
+
+.tw-picker-reasoning-reset:disabled {
+  opacity: 0.32;
+  cursor: default;
+}
+
+.tw-picker-hladder-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  user-select: none;
+}
+
+.tw-picker-hladder-track {
+  position: relative;
+  height: 28px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--text-primary) 7%, transparent);
+  border: 1px solid color-mix(in srgb, var(--panel-border) 85%, transparent);
+  cursor: pointer;
+  overflow: hidden;
+  outline: none;
+}
+
+.tw-picker-reasoning-dock[data-disabled='true'] .tw-picker-hladder-track {
+  cursor: default;
+  opacity: 0.65;
+}
+
+.tw-picker-hladder-track:focus-visible {
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--ladder-accent, var(--accent)) 65%, transparent);
+}
+
+.tw-picker-hladder-fill {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  border-radius: 999px;
+  background: linear-gradient(
+    90deg,
+    color-mix(in srgb, var(--ladder-accent, var(--accent)) 36%, transparent),
+    color-mix(in srgb, var(--ladder-accent, var(--accent)) 88%, #ffffff 12%)
+  );
+  transition: width 150ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.tw-picker-hladder-track[data-dragging='true'] .tw-picker-hladder-fill,
+.tw-picker-hladder-track[data-dragging='true'] .tw-picker-hladder-thumb {
+  transition: none;
+}
+
+.tw-picker-hladder-stops {
+  position: relative;
+  z-index: 2;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 11px;
+}
+
+.tw-picker-hladder-stop {
+  width: 14px;
+  height: 14px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.tw-picker-hladder-stop.is-unsupported {
+  opacity: 0.22;
+  cursor: default;
+}
+
+.tw-picker-hladder-dot {
+  width: 4px;
+  height: 4px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--text-primary) 58%, transparent);
+}
+
+.tw-picker-hladder-sparkle {
+  font-size: 12px;
+  line-height: 1;
+  color: #a78bfa;
+  text-shadow: 0 0 8px rgba(167, 139, 250, 0.65);
+}
+
+.tw-picker-hladder-thumb {
+  position: absolute;
+  top: 2px;
+  width: 22px;
+  height: 22px;
+  border-radius: 999px;
+  background: #ffffff;
+  box-shadow:
+    0 2px 7px rgba(0, 0, 0, 0.38),
+    0 0 0 1px rgba(0, 0, 0, 0.08);
+  transform: translateX(-50%);
+  z-index: 3;
+  pointer-events: none;
+  transition: left 150ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.tw-picker-hladder-labels {
+  display: grid;
+  grid-template-columns: repeat(8, minmax(0, 1fr));
+  font-size: 10px;
+  color: var(--text-tertiary);
+  padding: 0 2px;
+}
+
+.tw-picker-hladder-label {
+  text-align: center;
+  white-space: nowrap;
+}
+
+.tw-picker-hladder-label:first-child {
+  text-align: left;
+}
+
+.tw-picker-hladder-label:last-child {
+  text-align: right;
+}
+
+.tw-picker-hladder-label.is-active {
+  color: var(--ladder-accent, var(--accent));
+  font-weight: 650;
+}
+
+.tw-picker-hladder-label.is-ultra {
+  color: #a78bfa;
+}
+
+/* ── Footer (Confirm Actions / Ensemble Add bottom row) ──────────────────── */
+.is-unified-card-picker > .tw-picker-card-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 9px 12px 11px;
+  border-top: 1px solid color-mix(in srgb, var(--panel-border) 72%, transparent);
+  flex-shrink: 0;
+}
+
+.is-unified-card-picker .tw-picker-card-footer-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+}
+
+.is-unified-card-picker .tw-picker-card-footer .composer-combined-picker-confirm:last-child {
+  background: var(--picker-provider-accent, var(--accent));
+  border-color: color-mix(in srgb, var(--picker-provider-accent, var(--accent)) 80%, #ffffff 20%);
+  color: #ffffff;
+  font-weight: 600;
+  box-shadow: 0 3px 12px
+    color-mix(in srgb, var(--picker-provider-accent, var(--accent)) 36%, transparent);
+}
+
+.is-unified-card-picker > .composer-combined-picker-bottom-content {
+  padding: 8px 12px 10px;
+  border-top: 1px solid color-mix(in srgb, var(--panel-border) 72%, transparent);
+  margin: 0;
+}
+
+/* ── Light Theme Refinements ─────────────────────────────────────────────── */
+:is([data-theme='light'], [data-theme='mist'], [data-theme='sage'], [data-theme='citrus'])
+  .is-unified-card-picker
+  .tw-picker-hladder-track {
+  background: rgba(0, 0, 0, 0.06);
+}
+
+:is([data-theme='light'], [data-theme='mist'], [data-theme='sage'], [data-theme='citrus'])
+  .is-unified-card-picker
+  .tw-picker-model-card.is-selected {
+  background: color-mix(
+    in srgb,
+    var(--model-row-accent, var(--accent)) 13%,
+    rgba(255, 255, 255, 0.7)
+  );
+}
