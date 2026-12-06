@@ -1,4 +1,4 @@
-import type { ChatRecord } from '../../../main/store/types'
+import type { ChatMessage, ChatRecord, ChatRun } from '../../../main/store/types'
 import { plainDataEqual } from '../../../shared/chatUpdateTransport'
 import { chatPersistenceRevision } from '../../../shared/rendererChatTranscriptMutation'
 import { isTranscriptPagedShell } from '../../../shared/transcriptPage'
@@ -14,6 +14,61 @@ const differs = (a: ChatRecord, b: ChatRecord): boolean =>
 const partial = (record: ChatRecord): boolean =>
   (record as ChatRecord & { summaryOnly?: boolean }).summaryOnly === true ||
   isTranscriptPagedShell(record)
+
+function isPlainRecord(candidate: unknown): candidate is Record<string, unknown> {
+  return Boolean(candidate) && typeof candidate === 'object' && !Array.isArray(candidate)
+}
+
+function getNestedValue(source: unknown, segments: readonly string[]): unknown {
+  let cursor: unknown = source
+  for (const segment of segments) {
+    if (!isPlainRecord(cursor)) return undefined
+    cursor = cursor[segment]
+  }
+  return cursor
+}
+
+function setNestedValue(
+  target: Record<string, unknown>,
+  segments: readonly string[],
+  nextValue: unknown
+): void {
+  if (segments.length === 0) return
+  if (segments.length === 1) {
+    const [key] = segments
+    if (nextValue === undefined) delete target[key]
+    else target[key] = nextValue
+    return
+  }
+  const [head, ...rest] = segments
+  const currentChild = target[head]
+  const nextChild: Record<string, unknown> = isPlainRecord(currentChild) ? { ...currentChild } : {}
+  setNestedValue(nextChild, rest, nextValue)
+  if (
+    Object.keys(nextChild).length === 0 &&
+    nextValue === undefined &&
+    !isPlainRecord(currentChild)
+  ) {
+    delete target[head]
+  } else {
+    target[head] = nextChild
+  }
+}
+
+function mergeConflictingMessagesPreservingLocal(
+  baseMessages: readonly ChatMessage[],
+  canonicalMessages: readonly ChatMessage[],
+  localMessages: readonly ChatMessage[]
+): ChatMessage[] {
+  const baseIds = new Set(baseMessages.map((message) => message.id))
+  const localIds = new Set(localMessages.map((message) => message.id))
+  const canonicalAdditions = canonicalMessages.filter(
+    (message) => !baseIds.has(message.id) && !localIds.has(message.id)
+  )
+  return canonicalAdditions.length > 0
+    ? [...localMessages, ...canonicalAdditions]
+    : [...localMessages]
+}
 
 interface PendingDraft {
   canonical: ChatRecord
@@ -41,17 +96,13 @@ export class RendererChatPendingDrafts {
     for (const listener of this.listeners) listener()
   }
 
-  /** Converge local non-conflicting edits onto the latest canonical record. */
-  resolveLocal(canonical: ChatRecord, current?: ChatRecord): ChatRecord {
-    const pending = this.drafts.get(canonical.appChatId)
-    if (!pending) return canonical
-    const advanced = advanceRendererRecord(pending.canonical, canonical, current ?? pending.record)
-    return this.convergeRecord(canonical, advanced)
-  }
-
   /** Call for a local update before giving its target to the transcript queue. */
   trackTarget(target: ChatRecord): void {
     this.targets.set(target, this.epoch(target.appChatId))
+  }
+
+  hasTrackedTarget(target: ChatRecord): boolean {
+    return this.targets.has(target)
   }
 
   isCurrentTarget(target: ChatRecord): boolean {
@@ -70,7 +121,7 @@ export class RendererChatPendingDrafts {
     this.targets.set(next, token)
     if (token !== this.epoch(before.appChatId)) return null
     if (partial(canonical)) throw new Error('A pending draft requires a complete canonical record')
-    return this.remember(canonical, advanceRendererRecord(before, next, current))
+    return this.remember(before, canonical, advanceRendererRecord(before, next, current))
   }
 
   /** Apply after the existing render/hydration merge, retaining its special rows. */
@@ -86,6 +137,7 @@ export class RendererChatPendingDrafts {
     if (chatPersistenceRevision(canonical) < chatPersistenceRevision(pending.canonical))
       return local
     const advanced = this.remember(
+      pending.canonical,
       canonical,
       advanceRendererRecord(pending.canonical, canonical, local)
     )
@@ -118,31 +170,88 @@ export class RendererChatPendingDrafts {
     return `${this.globalEpoch}:${this.epochs.get(chatId) ?? 0}`
   }
 
-  private convergeRecord(canonical: ChatRecord, advanced: RendererRecordAdvance): ChatRecord {
-    const converged = { ...advanced.record } as ChatRecord & Record<string, unknown>
-    for (const path of advanced.conflicts) {
-      if (path === 'persistenceRevision') continue
-      const root = path.split('.')[0]
-      const canonicalValue = value(canonical, root)
-      if (canonicalValue === undefined) delete converged[root]
-      else converged[root] = canonicalValue
+  private convergeRunConflict(
+    converged: ChatRecord & Record<string, unknown>,
+    canonical: ChatRecord,
+    runId: string,
+    subpath: readonly string[]
+  ): void {
+    const canonicalRun = (canonical.runs ?? []).find((run) => run.runId === runId)
+    const currentRuns: ChatRun[] = [...(converged.runs ?? [])]
+    const existingIndex = currentRuns.findIndex((run) => run.runId === runId)
+    if (!canonicalRun) {
+      if (existingIndex >= 0) currentRuns.splice(existingIndex, 1)
+      converged.runs = currentRuns
+      return
     }
-    converged.persistenceRevision = canonical.persistenceRevision
-    return converged
+    if (subpath.length === 0 || existingIndex < 0) {
+      if (existingIndex >= 0) currentRuns[existingIndex] = canonicalRun
+      else currentRuns.push(canonicalRun)
+      converged.runs = currentRuns
+      return
+    }
+    const mergedRun: Record<string, unknown> = {
+      ...(currentRuns[existingIndex] as unknown as Record<string, unknown>)
+    }
+    setNestedValue(mergedRun, subpath, getNestedValue(canonicalRun, subpath))
+    currentRuns[existingIndex] = mergedRun as unknown as ChatRun
+    converged.runs = currentRuns
   }
 
-  private remember(canonical: ChatRecord, advanced: RendererRecordAdvance): RendererRecordAdvance {
-    const converged =
+  private convergeRecord(
+    before: ChatRecord,
+    canonical: ChatRecord,
+    advanced: RendererRecordAdvance
+  ): { record: ChatRecord; conflicts: string[] } {
+    const converged = { ...advanced.record } as ChatRecord & Record<string, unknown>
+    let retainMessagesConflict = false
+
+    for (const path of advanced.conflicts) {
+      if (path === 'persistenceRevision') continue
+      if (path === 'messages') {
+        converged.messages = mergeConflictingMessagesPreservingLocal(
+          before.messages,
+          canonical.messages,
+          advanced.record.messages
+        )
+        if (!plainDataEqual(canonical.messages, converged.messages)) {
+          retainMessagesConflict = true
+        }
+        continue
+      }
+      const segments = path.split('.')
+      if (segments[0] === 'runs' && segments.length >= 2) {
+        this.convergeRunConflict(converged, canonical, segments[1], segments.slice(2))
+        continue
+      }
+      setNestedValue(converged, segments, getNestedValue(canonical, segments))
+    }
+
+    const conflicts = retainMessagesConflict ? ['messages'] : []
+    converged.persistenceRevision =
+      conflicts.length === 0 ? canonical.persistenceRevision : advanced.record.persistenceRevision
+    return { record: converged, conflicts }
+  }
+
+  private remember(
+    before: ChatRecord,
+    canonical: ChatRecord,
+    advanced: RendererRecordAdvance
+  ): RendererRecordAdvance {
+    const { record, conflicts } =
       advanced.conflicts.length > 0
-        ? this.convergeRecord(canonical, advanced)
-        : { ...advanced.record, persistenceRevision: canonical.persistenceRevision }
-    if (!differs(canonical, converged)) {
+        ? this.convergeRecord(before, canonical, advanced)
+        : {
+            record: { ...advanced.record, persistenceRevision: canonical.persistenceRevision },
+            conflicts: [] as string[]
+          }
+    if (conflicts.length === 0 && !differs(canonical, record)) {
       if (this.drafts.delete(canonical.appChatId)) this.changed()
       return { record: canonical, pending: false, conflicts: [] }
     }
-    this.drafts.set(canonical.appChatId, { canonical, record: converged, conflicts: [] })
+    this.drafts.set(canonical.appChatId, { canonical, record, conflicts })
     this.changed()
-    return { record: converged, pending: true, conflicts: [] }
+    return { record, pending: true, conflicts }
   }
 
   private overlay(base: ChatRecord, draft: ChatRecord, rendered: ChatRecord): ChatRecord {

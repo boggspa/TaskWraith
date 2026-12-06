@@ -1152,6 +1152,7 @@ import {
   saveChatPreservingEnsembleIntent
 } from './lib/ensembleRosterCommit'
 import { planConflictGatedChatSave } from './lib/conflictGatedChatSave'
+import { saveWholeChatRecord } from './lib/wholeRecordChatSave'
 import {
   readPendingWorkspaceRebind,
   type PendingWorkspaceRebind
@@ -5778,23 +5779,20 @@ function App(): React.JSX.Element {
             // (lib/conflictGatedChatSave.ts), so an ensemble-slice edit made
             // mid-stream is still sent instead of silently reverted.
             if (savePlan === 'whole-record') {
-              pendingChatDraftsRef.current.trackTarget(latest)
-              return window.api.saveChat(latest).then((saved) => {
-                if (!saved) return saved
-                const advanced = pendingChatDraftsRef.current.advance(
-                  latest,
-                  saved,
-                  chatByIdRef.current.get(chatId),
-                  saved
-                )
-                const nextRecord = advanced?.record ?? saved
-                markRendererChatReference(nextRecord)
-                chatByIdRef.current.set(chatId, nextRecord)
-                if (activeRunChatIdRef.current === chatId) {
-                  activeRunChatSnapshotRef.current = nextRecord
+              return saveWholeChatRecord({
+                chatId,
+                fallbackTarget: updated,
+                drafts: pendingChatDraftsRef.current,
+                getCurrent: (id) => chatByIdRef.current.get(id),
+                saveChat: (record) => window.api.saveChat(record),
+                publish: (nextRecord) => {
+                  markRendererChatReference(nextRecord)
+                  chatByIdRef.current.set(chatId, nextRecord)
+                  if (activeRunChatIdRef.current === chatId) {
+                    activeRunChatSnapshotRef.current = nextRecord
+                  }
+                  scheduleCoalescedChatFlush(chatId)
                 }
-                scheduleCoalescedChatFlush(chatId)
-                return saved
               })
             }
             return saveChatPreservingEnsembleIntent(latest, {

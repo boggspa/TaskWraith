@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 import type { ChatRecord } from '../../../main/store/types'
 import { RendererChatPendingDrafts } from './RendererChatPendingDrafts'
 import { RendererChatTranscriptPersistence } from './RendererChatTranscriptPersistence'
-import { RendererChatConflictNotice } from '../components/RendererChatConflictNotice'
+import { planConflictGatedChatSave } from './conflictGatedChatSave'
 import {
   applyChatTranscriptOps,
   computeChatSubRevisions
@@ -31,7 +31,7 @@ function baseChat(): ChatRecord {
     updatedAt: 1,
     createdAt: 1,
     archived: false,
-    providerMetadata: { selectedModelType: 'old-model' },
+    providerMetadata: { selectedModelType: 'old-model', sharedKey: 'old' },
     messages: [
       { id: 'm1', role: 'user', content: 'Original', timestamp: '2026-09-08T10:00:00.000Z' }
     ],
@@ -72,97 +72,114 @@ function persist(chat: ChatRecord): ChatRecord {
   }
 }
 
-describe('renderer canonical convergence lifecycle', () => {
-  it('never renders a saved-state conflict popup', () => {
-    const base = baseChat()
-    const canonical = canonicalChat(base)
-    const drafts = new RendererChatPendingDrafts()
-    drafts.trackTarget(base)
-    drafts.advance(base, canonical, { ...base, title: 'Local title' }, canonical)
-    expect(
-      RendererChatConflictNotice({
-        chatId: 'chat-1',
-        drafts,
-        beforeResolve: async () => {},
-        getCurrent: () => canonical,
-        onResolved: () => {}
-      })
-    ).toBeNull()
-  })
-
-  it('converges overlapping transcript edits onto canonical without losing non-conflicting local metadata', () => {
+describe('renderer conflict resolution lifecycle', () => {
+  it('retains unsaved local transcript edits on overlap, keeps canonical additions, and gates whole-record saves', () => {
     const base = baseChat()
     const canonical: ChatRecord = {
       ...canonicalChat(base),
-      messages: [{ ...base.messages[0], content: 'Canonical edit' }]
+      messages: [
+        { ...base.messages[0], content: 'Canonical edit' },
+        {
+          id: 'remote-new',
+          role: 'assistant',
+          content: 'New canonical row',
+          timestamp: '2026-09-08T11:30:00.000Z'
+        }
+      ]
     }
-    const drafts = new RendererChatPendingDrafts()
-    drafts.trackTarget(base)
-    const initial = drafts.advance(
-      base,
-      canonical,
-      {
-        ...base,
-        pinned: true,
-        providerMetadata: { selectedModelType: 'new-model' },
-        messages: [{ ...base.messages[0], content: 'Diverged local edit' }]
-      },
-      canonical
-    )
-    expect(initial?.conflicts).toEqual([])
-    expect(initial?.record).toMatchObject({
-      title: 'Canonical title',
+    const local: ChatRecord = {
+      ...base,
+      title: 'Conflicting local title',
       pinned: true,
-      persistenceRevision: 4,
-      providerMetadata: { selectedModelType: 'new-model' }
-    })
-    expect(initial?.record.messages).toEqual(canonical.messages)
+      messages: [
+        { ...base.messages[0], content: 'Local edit' },
+        {
+          id: 'local-unsaved',
+          role: 'user',
+          content: 'Unsaved local follow-up',
+          timestamp: '2026-09-08T11:45:00.000Z'
+        }
+      ]
+    }
 
-    const remote: ChatRecord = {
+    const drafts = new RendererChatPendingDrafts()
+    drafts.trackTarget(local)
+    const advanced = drafts.advance(base, canonical, local, canonical)
+    if (!advanced) throw new Error('Unexpected cancelled draft')
+
+    // Small field (`title`) takes canonical, non-conflicting `pinned` stays local,
+    // and unsaved local transcript edits are retained rather than thrown away.
+    expect(advanced.record.title).toBe('Canonical title')
+    expect(advanced.record.pinned).toBe(true)
+    expect(advanced.record.messages.map(({ id, content }) => [id, content])).toEqual([
+      ['m1', 'Local edit'],
+      ['local-unsaved', 'Unsaved local follow-up'],
+      ['remote-new', 'New canonical row']
+    ])
+    expect(advanced.conflicts).toEqual(['messages'])
+    expect(drafts.conflicts('chat-1')).toEqual(['messages'])
+    expect(advanced.record.persistenceRevision).toBe(3)
+    expect(
+      planConflictGatedChatSave({
+        draftConflicts: drafts.conflicts('chat-1'),
+        ensembleSliceEdit: false
+      })
+    ).toBe('skip')
+
+    // Subsequent canonical deliveries keep local transcript edits while appending new canonical rows.
+    const nextRemote: ChatRecord = {
       ...canonical,
       persistenceRevision: 5,
       messages: [
-        { ...canonical.messages[0], content: 'Remote edit' },
+        ...canonical.messages,
         {
-          id: 'remote-new',
-          role: 'user',
-          content: 'New canonical row',
+          id: 'remote-new-2',
+          role: 'assistant',
+          content: 'Second canonical row',
           timestamp: '2026-09-08T12:00:00.000Z'
         }
       ]
     }
-    const merged = drafts.apply(remote, remote, initial?.record)
-    expect(drafts.conflicts('chat-1')).toEqual([])
-    expect(merged.messages.map(({ id, content }) => [id, content])).toEqual([
-      ['m1', 'Remote edit'],
-      ['remote-new', 'New canonical row']
+    const applied = drafts.apply(nextRemote, nextRemote, advanced.record)
+    expect(applied.messages.map(({ id, content }) => [id, content])).toEqual([
+      ['m1', 'Local edit'],
+      ['local-unsaved', 'Unsaved local follow-up'],
+      ['remote-new', 'New canonical row'],
+      ['remote-new-2', 'Second canonical row']
     ])
-    expect(merged.pinned).toBe(true)
-    expect(merged.providerMetadata?.selectedModelType).toBe('new-model')
-    expect(merged.persistenceRevision).toBe(5)
+    expect(drafts.conflicts('chat-1')).toEqual(['messages'])
   })
 
-  it('drops pending draft state completely once canonical matches converged state', () => {
+  it('resolves run and nested metadata conflicts at the exact path without dropping non-conflicting runs or sibling keys', () => {
     const base = baseChat()
     const canonical: ChatRecord = {
       ...canonicalChat(base),
-      messages: [{ ...base.messages[0], content: 'Canonical edit' }]
+      providerMetadata: { selectedModelType: 'old-model', sharedKey: 'canonical-val' }
     }
+    const local: ChatRecord = {
+      ...base,
+      providerMetadata: { selectedModelType: 'new-local-model', sharedKey: 'local-val' },
+      // Removing r1 locally triggers `runs.r1.status` against canonical's adopted seal,
+      // while r2 is a brand-new non-conflicting local run that must survive.
+      runs: [{ runId: 'r2', status: 'running', startedAt: '2026-09-08T12:00:00.000Z' }]
+    }
+
     const drafts = new RendererChatPendingDrafts()
-    drafts.trackTarget(base)
-    const advanced = drafts.advance(
-      base,
-      canonical,
-      {
-        ...base,
-        messages: [{ ...base.messages[0], content: 'Stale optimistic row' }]
-      },
-      canonical
-    )
-    expect(advanced?.pending).toBe(false)
-    expect(advanced?.conflicts).toEqual([])
-    expect(advanced?.record).toEqual(canonical)
-    expect(drafts.has('chat-1')).toBe(false)
+    drafts.trackTarget(local)
+    const advanced = drafts.advance(base, canonical, local, canonical)
+    if (!advanced) throw new Error('Unexpected cancelled draft')
+
+    expect(advanced.conflicts).toEqual([])
+    expect(drafts.conflicts('chat-1')).toEqual([])
+    expect(advanced.record.persistenceRevision).toBe(4)
+    expect(advanced.record.runs.map((r) => [r.runId, r.status])).toEqual([
+      ['r1', 'failed'],
+      ['r2', 'running']
+    ])
+    expect(advanced.record.providerMetadata).toEqual({
+      selectedModelType: 'new-local-model',
+      sharedKey: 'canonical-val'
+    })
   })
 
   it('cancel stops recovery retries after a delayed conflict reply, so clear stays empty', async () => {
