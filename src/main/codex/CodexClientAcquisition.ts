@@ -22,6 +22,7 @@ import {
   type ProviderConfigWaitSink
 } from '../perf/providerConfigWaitSpan'
 import type { RuntimeProfile, TaskWraithMcpProfileId } from '../store/types'
+import { isTaskWraithMcpBrokerEnabled } from '../settings/TaskWraithMcpBrokerSetting'
 import type { CodexClientLifecycleQueue } from './CodexClientLifecycleQueue'
 import { CodexClientWaiterQueue } from './CodexClientWaiterQueue'
 import type {
@@ -117,6 +118,7 @@ export interface CodexClientAcquisitionDependencies<
   readonly AppStore: {
     getSettings(): {
       userMcpServers?: Parameters<typeof buildUserMcpLaunchServers>[0]
+      taskWraithMcpBrokerEnabled?: boolean
       geminiMcpBridgeEnabled?: boolean
       codexReuseExistingLogin?: boolean
     }
@@ -307,7 +309,7 @@ export function createCodexClientAcquisition<TClient extends CodexAcquisitionCli
       validatePluginProvenance: deps.validateUserMcpPluginProvenance
     })
     const taskWraithBridgeEnabled = Boolean(
-      settings.geminiMcpBridgeEnabled && bridgeCommandStatus.available
+      isTaskWraithMcpBrokerEnabled(settings) && bridgeCommandStatus.available
     )
     const mcpProfileId = taskWraithMcpProfileId ?? deps.TASKWRAITH_FRESH_GATEWAY_MCP_PROFILE_ID
     const mcpConfig: CodexMcpTaskWraithConfig | null =

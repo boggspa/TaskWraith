@@ -692,6 +692,7 @@ export const MAIN_RENDERER_ONLY_IPC_CHANNELS = new Set<string>([
   'get-gemini-mcp-bridge-status',
   'install-gemini-mcp-bridge',
   'set-gemini-mcp-bridge-enabled',
+  'set-taskwraith-mcp-broker-enabled',
   'import-codex-usage-credential',
   'clear-codex-usage-credential',
 

@@ -1,8 +1,10 @@
 import {
   useCallback,
+  useEffect,
   useLayoutEffect,
   useMemo,
   useRef,
+  useState,
   type CSSProperties,
   type ReactNode
 } from 'react'
@@ -108,6 +110,7 @@ import { ThreadHomeWorkspace, type ThreadHomeWorkspaceHandle } from '../../compo
 import { resolvePrimaryPaneIndex } from '../../lib/multiviewPrimaryPane'
 import { AuditRunCard } from '../../components/AuditRunCard'
 import { AuditRunNotice } from '../../components/AuditRunNotice'
+import { TaskWraithMcpBrokerNotice } from '../../components/TaskWraithMcpBrokerNotice'
 import { MultiviewPaneGrid } from '../../components/MultiviewPaneGrid'
 import { MultiviewThreadDropRegion } from '../../components/MultiviewThreadDropRegion'
 import { MediaPane } from '../../components/MediaPane'
@@ -609,6 +612,66 @@ export function MainAppLayout(props: MainAppLayoutProps): ReactNode {
     workspaces
   } = props
   const isCompactChatCompanion = isChatPopoutWindow && chatPopoutPresentation === 'compact'
+  const [brokerEnabledOverride, setBrokerEnabledOverride] = useState<boolean | null>(null)
+  const [brokerStatusMessage, setBrokerStatusMessage] = useState<string | null>(null)
+  const [brokerNoticeDismissed, setBrokerNoticeDismissed] = useState(false)
+  useEffect(() => {
+    setBrokerEnabledOverride(null)
+  }, [settings?.taskWraithMcpBrokerEnabled])
+  const effectiveTaskWraithMcpBrokerEnabled =
+    brokerEnabledOverride ??
+    (typeof settings?.taskWraithMcpBrokerEnabled === 'boolean'
+      ? settings.taskWraithMcpBrokerEnabled
+      : geminiMcpBridgeEnabled)
+  const showTaskWraithMcpBrokerNotice =
+    !isChatPopoutWindow &&
+    !showSettings &&
+    !brokerNoticeDismissed &&
+    settings?.taskWraithMcpBrokerAutoEnabledNoticePending === true &&
+    effectiveTaskWraithMcpBrokerEnabled === true
+  const handleDismissTaskWraithMcpBrokerNotice = useCallback(() => {
+    setBrokerNoticeDismissed(true)
+    void window.api
+      ?.updateSettings?.({ taskWraithMcpBrokerAutoEnabledNoticePending: false })
+      ?.catch(() => {})
+  }, [])
+  const handleOpenTaskWraithMcpBrokerSetting = useCallback(() => {
+    setBrokerNoticeDismissed(true)
+    void window.api
+      ?.updateSettings?.({ taskWraithMcpBrokerAutoEnabledNoticePending: false })
+      ?.catch(() => {})
+    setSettingsActiveTab('mcp')
+    setShowSettings(true)
+  }, [setSettingsActiveTab, setShowSettings])
+  const handleToggleTaskWraithMcpBroker = useCallback(
+    (enabled: boolean) => {
+      setBrokerEnabledOverride(enabled)
+      setBrokerNoticeDismissed(true)
+      setBrokerStatusMessage(null)
+      if (typeof window.api?.setTaskWraithMcpBrokerEnabled === 'function') {
+        void window.api
+          .setTaskWraithMcpBrokerEnabled(enabled)
+          .then((status) => {
+            setBrokerEnabledOverride(Boolean(status.enabled))
+            setBrokerStatusMessage(status.error ? (status.message ?? status.error) : null)
+            void refreshProviderMetadata('claude')
+            void refreshProviderMetadata('codex')
+            void refreshProviderMetadata('grok')
+          })
+          .catch((error) => {
+            setBrokerStatusMessage(`Failed to update TaskWraith MCP broker: ${String(error)}`)
+          })
+      } else {
+        void window.api
+          ?.updateSettings?.({
+            taskWraithMcpBrokerEnabled: enabled,
+            taskWraithMcpBrokerAutoEnabledNoticePending: false
+          })
+          ?.catch(() => {})
+      }
+    },
+    [refreshProviderMetadata]
+  )
   const currentChatAppChatId = currentChat?.appChatId || null
   const selectThreadFromHome = useCallback(
     (chatId: string) => {
@@ -1340,6 +1403,7 @@ export function MainAppLayout(props: MainAppLayoutProps): ReactNode {
     previewChatMediaRef ||
     (currentProvider === 'gemini' && isOldVersion) ||
     visibleAuditRunNotice ||
+    showTaskWraithMcpBrokerNotice ||
     visibleAuditRun ||
     threadSearchVisible
   )
@@ -1663,6 +1727,9 @@ export function MainAppLayout(props: MainAppLayoutProps): ReactNode {
               mistral: agentMcpStatusByProvider.mistral
             }}
             userMcpServers={settings?.userMcpServers}
+            taskWraithMcpBrokerEnabled={effectiveTaskWraithMcpBrokerEnabled}
+            taskWraithMcpBrokerStatusMessage={brokerStatusMessage}
+            onToggleTaskWraithMcpBroker={handleToggleTaskWraithMcpBroker}
             geminiMcpBridgeEnabled={geminiMcpBridgeEnabled}
             codexSandboxFallback={codexSandboxFallback}
             funFxEnabled={appearance.funFxEnabled}
@@ -2265,6 +2332,13 @@ export function MainAppLayout(props: MainAppLayoutProps): ReactNode {
                       hardening. Please upgrade Gemini CLI before using this app on real
                       repositories.
                     </div>
+                  )}
+
+                  {showTaskWraithMcpBrokerNotice && (
+                    <TaskWraithMcpBrokerNotice
+                      onOpenSetting={handleOpenTaskWraithMcpBrokerSetting}
+                      onDismiss={handleDismissTaskWraithMcpBrokerNotice}
+                    />
                   )}
 
                   {visibleAuditRunNotice && (

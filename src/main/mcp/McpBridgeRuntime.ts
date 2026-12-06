@@ -1,7 +1,7 @@
 import type { ChildProcess } from 'child_process'
 import { mcpBrokerRequestTimeoutMsFor } from './McpBrokerTimeouts'
 import { spawn } from 'child_process'
-import { randomBytes, timingSafeEqual } from 'crypto'
+import { createHash, randomBytes, timingSafeEqual } from 'crypto'
 import { promises as fs } from 'fs'
 import * as fsSync from 'fs'
 import { createConnection, createServer, type Server as NetServer, type Socket } from 'net'
@@ -26,6 +26,7 @@ import {
   isPlanAdvertisedTool,
   isReadOnlyAdvertisedTool
 } from './McpAutoAllowedTools'
+import { isTaskWraithMcpBrokerEnabled } from '../settings/TaskWraithMcpBrokerSetting'
 import { isExactReviewerVerdictInvocation } from '../ReviewerVerdictInvocation'
 import {
   gatewayToolDefinitions,
@@ -350,8 +351,12 @@ export interface CaptureProcessOutputResult {
 }
 
 export interface McpBridgeRuntimeDeps {
-  getSettings: () => Pick<AppSettings, 'geminiMcpBridgeEnabled' | 'geminiMcpBridgeLastStatus'>
+  getSettings: () => Pick<
+    AppSettings,
+    'taskWraithMcpBrokerEnabled' | 'geminiMcpBridgeEnabled' | 'geminiMcpBridgeLastStatus'
+  >
   updateSettings: (patch: Partial<AppSettings>) => void
+  isBrokerEnablementManagedLocked?: () => boolean
   getGeminiMcpSocketPath: () => string
   getGeminiMcpBrokerToken: () => string
   /** Per-boot opaque nonce; generic bridge calls must echo it to the broker. */
@@ -1130,9 +1135,41 @@ function isMcpToolContentBlock(value: unknown): value is McpToolContentBlock {
   return false
 }
 
+const POSIX_UNIX_SOCKET_PATH_SAFE_MAX_BYTES = 100
+
+/**
+ * macOS limits `sockaddr_un.sun_path` to 104 bytes (`EINVAL` on `bind(2)`).
+ * Isolated profiles (`TaskWraith Instances/<id>` or dev/perf isolated homes)
+ * routinely exceed 104 bytes when placing `taskwraith-gemini-mcp.sock` inside
+ * `userDataPath`. Keep the logical `socketPath` unchanged for route/log
+ * identity, and map overlong POSIX paths deterministically to a short,
+ * owner-only (`0o700`) temp socket path that both broker and bridge compute
+ * identically — matching `taskWraithHostSocketPath`.
+ */
+export function resolvePosixUnixSocketBindPath(
+  socketPath: string,
+  platform: NodeJS.Platform = process.platform
+): string {
+  if (platform === 'win32') return socketPath
+  if (Buffer.byteLength(socketPath, 'utf8') < POSIX_UNIX_SOCKET_PATH_SAFE_MAX_BYTES) {
+    return socketPath
+  }
+  const digest = createHash('sha256')
+    .update('taskwraith-mcp-broker-sock-v1\u0000')
+    .update(socketPath)
+    .digest('hex')
+    .slice(0, 16)
+  const uid = typeof process.getuid === 'function' ? process.getuid() : 'user'
+  const tmpCandidate = join(os.tmpdir(), `twmb-${uid}-${digest}`, 'b.sock')
+  if (Buffer.byteLength(tmpCandidate, 'utf8') < POSIX_UNIX_SOCKET_PATH_SAFE_MAX_BYTES) {
+    return tmpCandidate
+  }
+  return join('/tmp', `twmb-${uid}-${digest}`, 'b.sock')
+}
+
 export function brokerRequest(socketPath: string, request: unknown): Promise<unknown> {
   return new Promise((resolveRequest) => {
-    const socket = createConnection(socketPath)
+    const socket = createConnection(resolvePosixUnixSocketBindPath(socketPath))
     let buffer = ''
     let settled = false
     const finish = (result: unknown) => {
@@ -3022,7 +3059,7 @@ export class McpBridgeRuntime {
 
     if (this.geminiMcpBroker) {
       const broker = this.geminiMcpBroker
-      const socketPath = this.deps.getGeminiMcpSocketPath()
+      const socketPath = resolvePosixUnixSocketBindPath(this.deps.getGeminiMcpSocketPath())
       // Windows AF_UNIX socket identity is unreliable across runners (listen may
       // use path forms that isSocket() does not report). Treat a live broker as
       // present on win32; on POSIX, EACCES on the path means the socket is not
@@ -3055,8 +3092,12 @@ export class McpBridgeRuntime {
     if (this.geminiMcpBroker) return
 
     this.geminiMcpBrokerStartPromise = (async () => {
-      const socketPath = this.deps.getGeminiMcpSocketPath()
-      await fs.mkdir(dirname(socketPath), { recursive: true }).catch(() => {})
+      const socketPath = resolvePosixUnixSocketBindPath(this.deps.getGeminiMcpSocketPath())
+      const socketDir = dirname(socketPath)
+      await fs.mkdir(socketDir, { recursive: true, mode: 0o700 }).catch(() => {})
+      if (process.platform !== 'win32') {
+        await fs.chmod(socketDir, 0o700).catch(() => {})
+      }
       await fs.unlink(socketPath).catch(() => {})
 
       const server = createServer((socket: Socket) => {
@@ -3730,6 +3771,125 @@ export class McpBridgeRuntime {
     const socketPath = this.deps.getGeminiMcpSocketPath()
     await this.repairProjectGeminiMcpBridgeIfNeeded(resolved.binaryPath, cwd, socketPath)
     return this.getGeminiMcpBridgeStatus({ cwd })
+  }
+
+  private async verifyBundledMcpBrokerListening(
+    socketPath: string
+  ): Promise<{ ok: boolean; error?: string }> {
+    if (!this.geminiMcpBroker?.listening) {
+      return { ok: false, error: 'TaskWraith MCP broker is not listening.' }
+    }
+    return new Promise((resolveCheck) => {
+      let settled = false
+      const socket = createConnection(resolvePosixUnixSocketBindPath(socketPath))
+      const finish = (result: { ok: boolean; error?: string }) => {
+        if (settled) return
+        settled = true
+        clearTimeout(timer)
+        socket.destroy()
+        resolveCheck(result)
+      }
+      const timer = setTimeout(() => {
+        finish({ ok: false, error: 'Timed out verifying TaskWraith MCP broker socket.' })
+      }, 2_000)
+      socket.once('connect', () => finish({ ok: true }))
+      socket.once('error', (error) => finish({ ok: false, error: error.message }))
+    })
+  }
+
+  /**
+   * Enable or disable TaskWraith's bundled MCP broker (`taskWraithMcpBrokerEnabled`)
+   * without touching any retired Gemini CLI registration or binary path.
+   */
+  async setTaskWraithMcpBrokerEnabled(enabled: boolean): Promise<GeminiMcpBridgeStatus> {
+    const nextEnabled = Boolean(enabled)
+    const socketPath = this.deps.getGeminiMcpSocketPath()
+    const bridgeCommandStatus = this.taskwraithMcpBridgeCommandStatus()
+    if (this.deps.isBrokerEnablementManagedLocked?.()) {
+      const effectiveEnabled = isTaskWraithMcpBrokerEnabled(this.deps.getSettings())
+      return {
+        checkedAt: new Date().toISOString(),
+        enabled: effectiveEnabled,
+        installed: bridgeCommandStatus.available,
+        available:
+          effectiveEnabled &&
+          bridgeCommandStatus.available &&
+          Boolean(this.geminiMcpBroker?.listening),
+        serverName: GEMINI_MCP_SERVER_NAME,
+        socketPath,
+        message: 'TaskWraith MCP broker enablement is managed by organization policy.'
+      }
+    }
+
+    this.deps.updateSettings({
+      taskWraithMcpBrokerEnabled: nextEnabled,
+      taskWraithMcpBrokerAutoEnabledNoticePending: false
+    })
+
+    if (!nextEnabled) {
+      return {
+        checkedAt: new Date().toISOString(),
+        enabled: false,
+        installed: bridgeCommandStatus.available,
+        available: false,
+        serverName: GEMINI_MCP_SERVER_NAME,
+        socketPath,
+        message: 'TaskWraith MCP broker is disabled.'
+      }
+    }
+
+    if (!bridgeCommandStatus.available) {
+      const error = this.taskwraithMcpBridgeCommandUnavailableMessage(bridgeCommandStatus)
+      return {
+        checkedAt: new Date().toISOString(),
+        enabled: true,
+        installed: false,
+        available: false,
+        serverName: GEMINI_MCP_SERVER_NAME,
+        socketPath,
+        error,
+        message: `TaskWraith MCP broker could not be verified: ${error}`
+      }
+    }
+
+    try {
+      await this.startGeminiMcpBroker()
+      const verified = await this.verifyBundledMcpBrokerListening(socketPath)
+      if (!verified.ok) {
+        const error = verified.error || 'TaskWraith MCP broker socket did not accept connections.'
+        return {
+          checkedAt: new Date().toISOString(),
+          enabled: true,
+          installed: true,
+          available: false,
+          serverName: GEMINI_MCP_SERVER_NAME,
+          socketPath,
+          error,
+          message: `TaskWraith MCP broker could not be verified: ${error}`
+        }
+      }
+      return {
+        checkedAt: new Date().toISOString(),
+        enabled: true,
+        installed: true,
+        available: true,
+        serverName: GEMINI_MCP_SERVER_NAME,
+        socketPath,
+        message: 'TaskWraith MCP broker is enabled and listening.'
+      }
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error)
+      return {
+        checkedAt: new Date().toISOString(),
+        enabled: true,
+        installed: true,
+        available: false,
+        serverName: GEMINI_MCP_SERVER_NAME,
+        socketPath,
+        error: message,
+        message: `TaskWraith MCP broker failed to start: ${message}`
+      }
+    }
   }
 
   async setGeminiMcpBridgeEnabled(enabled: boolean): Promise<GeminiMcpBridgeStatus> {

@@ -281,6 +281,8 @@ const SETTINGS_PATCH_KEYS = new Set<keyof AppSettings>([
   'trustWorkspaceHooks',
   'askBeforeHookCommands',
   'userMcpServers',
+  'taskWraithMcpBrokerEnabled',
+  'taskWraithMcpBrokerAutoEnabledNoticePending',
   'geminiMcpBridgeEnabled',
   'geminiMcpBridgeLastStatus',
   'bridgeDaemonEnabled',
@@ -1793,6 +1795,16 @@ export function createMainSanitizers(deps: MainSanitizerDeps) {
     if ('simulatorControlEnabled' in sanitized) {
       if (typeof sanitized.simulatorControlEnabled !== 'boolean') {
         delete sanitized.simulatorControlEnabled
+      }
+    }
+    if ('taskWraithMcpBrokerEnabled' in sanitized) {
+      if (typeof sanitized.taskWraithMcpBrokerEnabled !== 'boolean') {
+        delete sanitized.taskWraithMcpBrokerEnabled
+      }
+    }
+    if ('taskWraithMcpBrokerAutoEnabledNoticePending' in sanitized) {
+      if (typeof sanitized.taskWraithMcpBrokerAutoEnabledNoticePending !== 'boolean') {
+        delete sanitized.taskWraithMcpBrokerAutoEnabledNoticePending
       }
     }
     if ('piCerebrasMaxCompletionTokens' in sanitized) {

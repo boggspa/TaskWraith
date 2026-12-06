@@ -90,6 +90,7 @@ export type SettingsPanelUpdate = {
   agenticServices?: AgenticServicesSettings
   nativeSubAgentRequests?: NativeSubAgentRequestPolicy
   userMcpServers?: AppSettings['userMcpServers']
+  taskWraithMcpBrokerEnabled?: boolean
   geminiMcpBridgeEnabled?: boolean
   codexSandboxFallback?: CodexSandboxFallbackMode
   autoUpdateEnabled?: boolean

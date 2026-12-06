@@ -21,6 +21,7 @@ import { devinAmbientApiKeyEnabled } from '../devin/devinGate'
 import { approvalModeRank, coerceApprovalMode } from '../RunPermissionPosture'
 import { resolveEffectiveRunPermissions } from '../EffectiveRunPermissions'
 import { buildUserMcpLaunchServers } from '../UserMcpServers'
+import { isTaskWraithMcpBrokerEnabled } from '../settings/TaskWraithMcpBrokerSetting'
 import type { ExtensionSecretRef, ExtensionSecretResolution } from '../ExtensionSecretStore'
 import type {
   AppSettings,
@@ -848,7 +849,7 @@ export function getCliProviderMcpStatus(
     }
   }
   const settings = runtimeSettingsFromDeps(deps)
-  const bridgeEnabled = Boolean(settings.geminiMcpBridgeEnabled)
+  const bridgeEnabled = isTaskWraithMcpBrokerEnabled(settings)
   const userMcpServers =
     provider === 'claude' ? buildUserMcpLaunchServers(settings.userMcpServers) : []
   const userServerCount = userMcpServers.length

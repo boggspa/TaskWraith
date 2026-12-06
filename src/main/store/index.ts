@@ -24,6 +24,10 @@ import { isDeepStrictEqual } from 'util'
 import { DEFAULT_PROVIDER } from '../../shared/retiredProviders'
 import { adoptSupersededMaxWaveAgents } from './maxWaveAgentsDefault'
 import {
+  migrateTaskWraithMcpBrokerSetting,
+  TASKWRAITH_MCP_BROKER_ENABLED_DEFAULT
+} from '../settings/TaskWraithMcpBrokerSetting'
+import {
   attachChatUpdateProducerEnvelope,
   chatUpdateProducerEnvelopeFor
 } from '../../shared/chatUpdateTransport'
@@ -2849,6 +2853,8 @@ const defaultSettings: AppSettings = {
   // resume their parent agent automatically when they finish. Users
   // who prefer to nudge manually can flip this off in Settings.
   autoResumeParentOnSubThreadCompletion: true,
+  taskWraithMcpBrokerEnabled: TASKWRAITH_MCP_BROKER_ENABLED_DEFAULT,
+  taskWraithMcpBrokerAutoEnabledNoticePending: false,
   geminiMcpBridgeEnabled: false,
   geminiMcpBridgeLastStatus: undefined,
   approvalModeElevationAcknowledgements: {},
@@ -5331,6 +5337,18 @@ export class AppStore {
       writeJson(settingsPath, stored)
     }
     const storedApprovalTimeoutProviderMs = objectOrUndefined(storedApprovalTimeouts?.perProviderMs)
+    const mcpBrokerMigration = migrateTaskWraithMcpBrokerSetting(stored, {
+      hasExistingSettingsFile: Boolean(statBefore)
+    })
+    if (mcpBrokerMigration.changed) {
+      stored = {
+        ...stored,
+        taskWraithMcpBrokerEnabled: mcpBrokerMigration.taskWraithMcpBrokerEnabled,
+        taskWraithMcpBrokerAutoEnabledNoticePending:
+          mcpBrokerMigration.taskWraithMcpBrokerAutoEnabledNoticePending
+      }
+      writeJson(settingsPath, stored)
+    }
     const pendingUpdateChangelog = normalizeUpdateChangelog(stored.pendingUpdateChangelog)
     const themeAppearance = resolveSystemThemeAppearance(
       stored.themeAppearance,
@@ -5339,6 +5357,9 @@ export class AppStore {
     const built: AppSettings = {
       ...defaultSettings,
       ...stored,
+      taskWraithMcpBrokerEnabled: mcpBrokerMigration.taskWraithMcpBrokerEnabled,
+      taskWraithMcpBrokerAutoEnabledNoticePending:
+        mcpBrokerMigration.taskWraithMcpBrokerAutoEnabledNoticePending,
       themeAppearance,
       providerRunPauses: sanitizeProviderRunPauses(stored.providerRunPauses),
       advancedFx: {

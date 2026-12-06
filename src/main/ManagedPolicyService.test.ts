@@ -290,7 +290,8 @@ describe('ManagedPolicyService', () => {
       }
     })
     expect(service.enforcedSettingsPatch(settings())).toEqual({
-      geminiMcpBridgeEnabled: false
+      geminiMcpBridgeEnabled: false,
+      taskWraithMcpBrokerEnabled: false
     })
   })
 
@@ -343,7 +344,8 @@ describe('ManagedPolicyService', () => {
       errors: []
     })
     expect(service.enforcedSettingsPatch(settings())).toEqual({
-      geminiMcpBridgeEnabled: false
+      geminiMcpBridgeEnabled: false,
+      taskWraithMcpBrokerEnabled: false
     })
   })
 
@@ -620,5 +622,70 @@ describe('ManagedPolicyService', () => {
         allowedPluginIdCount: 1
       }
     })
+  })
+
+  it('enforces Managed Policy false on either geminiMcpBridgeEnabled or taskWraithMcpBrokerEnabled and suppresses upgrade notice', () => {
+    const legacyFalse = loadManagedPolicyFromEnvironment({
+      env: {
+        TASKWRAITH_MANAGED_POLICY_JSON: JSON.stringify({
+          schemaVersion: 1,
+          settings: {
+            geminiMcpBridgeEnabled: false
+          }
+        })
+      }
+    })
+    const effectiveFromLegacyFalse = legacyFalse.effectiveSettings(
+      settings({
+        taskWraithMcpBrokerEnabled: true,
+        taskWraithMcpBrokerAutoEnabledNoticePending: true,
+        geminiMcpBridgeEnabled: true
+      })
+    )
+    expect(effectiveFromLegacyFalse.taskWraithMcpBrokerEnabled).toBe(false)
+    expect(effectiveFromLegacyFalse.geminiMcpBridgeEnabled).toBe(false)
+    expect(effectiveFromLegacyFalse.taskWraithMcpBrokerAutoEnabledNoticePending).toBe(false)
+    expect(legacyFalse.filterSettingsPatch({ taskWraithMcpBrokerEnabled: true })).toEqual({})
+
+    const conflictingPolicy = loadManagedPolicyFromEnvironment({
+      env: {
+        TASKWRAITH_MANAGED_POLICY_JSON: JSON.stringify({
+          schemaVersion: 1,
+          settings: {
+            geminiMcpBridgeEnabled: false,
+            taskWraithMcpBrokerEnabled: true
+          }
+        })
+      }
+    })
+    expect(
+      conflictingPolicy.effectiveSettings(settings({ taskWraithMcpBrokerEnabled: true }))
+        .taskWraithMcpBrokerEnabled
+    ).toBe(false)
+
+    const brokerFalse = loadManagedPolicyFromEnvironment({
+      env: {
+        TASKWRAITH_MANAGED_POLICY_JSON: JSON.stringify({
+          schemaVersion: 1,
+          settings: {
+            taskWraithMcpBrokerEnabled: false
+          }
+        })
+      }
+    })
+    const effectiveFromBrokerFalse = brokerFalse.effectiveSettings(
+      settings({
+        taskWraithMcpBrokerEnabled: true,
+        taskWraithMcpBrokerAutoEnabledNoticePending: true
+      })
+    )
+    expect(effectiveFromBrokerFalse.taskWraithMcpBrokerEnabled).toBe(false)
+    expect(effectiveFromBrokerFalse.taskWraithMcpBrokerAutoEnabledNoticePending).toBe(false)
+    expect(
+      brokerFalse.filterSettingsPatch({
+        taskWraithMcpBrokerEnabled: true,
+        geminiMcpBridgeEnabled: true
+      })
+    ).toEqual({})
   })
 })

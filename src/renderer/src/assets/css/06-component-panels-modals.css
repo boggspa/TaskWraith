@@ -1268,6 +1268,34 @@
   color: var(--text-primary);
 }
 
+.taskwraith-mcp-broker-notice-body {
+  margin: 4px 0 0;
+  font-size: 13px;
+  line-height: 1.4;
+  color: var(--text-secondary);
+}
+
+.taskwraith-mcp-broker-notice-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.taskwraith-mcp-broker-notice-link {
+  border-radius: 8px;
+  font-weight: 700;
+  padding: 7px 10px;
+  border: 1px solid color-mix(in srgb, var(--accent) 44%, transparent);
+  background: color-mix(in srgb, var(--accent) 14%, var(--content-bg));
+  color: var(--text-primary);
+  cursor: pointer;
+}
+
+.taskwraith-mcp-broker-notice-link:hover {
+  background: color-mix(in srgb, var(--accent) 24%, var(--content-bg));
+}
+
 @media (max-width: 700px) {
   .audit-run-card {
     flex-direction: column;

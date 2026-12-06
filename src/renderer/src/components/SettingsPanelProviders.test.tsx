@@ -1961,6 +1961,29 @@ describe('SettingsPanel provider cards', () => {
     expect(html).toContain('Test')
   })
 
+  it('reflects taskWraithMcpBrokerEnabled independently of legacy geminiMcpBridgeEnabled and honors taskWraithMcpBrokerEnabled policy lock', () => {
+    const html = renderToStaticMarkup(
+      <SettingsPanel
+        {...makeSettingsProps({
+          activeTab: 'mcp',
+          geminiMcpBridgeEnabled: false,
+          taskWraithMcpBrokerEnabled: true,
+          managedPolicyStatus: {
+            active: true,
+            organizationName: 'Acme Corp',
+            source: 'signed-mdm-preferences',
+            lockedSettings: ['taskWraithMcpBrokerEnabled'],
+            enforcedSettings: ['taskWraithMcpBrokerEnabled'],
+            errors: []
+          }
+        })}
+      />
+    )
+
+    expect(html).toContain('TaskWraith MCP bridge enablement is managed by organization policy.')
+    expect(html).toMatch(/<input type="checkbox" disabled="" checked=""/)
+  })
+
   it('locks user MCP server mutation controls when organization policy owns the setting', () => {
     const html = renderToStaticMarkup(
       <SettingsPanel

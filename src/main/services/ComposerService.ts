@@ -6,6 +6,7 @@ import {
 } from '../../shared/providerModelRoute'
 import type { AgentRunPayload } from '../run/AgentRunTypes'
 import { DEFAULT_PROVIDER, isLiveSelectableProvider } from '../../shared/retiredProviders'
+import { isTaskWraithMcpBrokerEnabled } from '../settings/TaskWraithMcpBrokerSetting'
 import {
   composeRunPrompt,
   type ComposeRunPromptResult,
@@ -753,6 +754,7 @@ export class ComposerService {
         provider: 'claude',
         providerSessionId: resumeDecision.sessionId
       })
+    const brokerEnabled = isTaskWraithMcpBrokerEnabled(settings)
     const taskWraithMcpAdvertised =
       // Pi's optional Ensemble coordination extension is attached and
       // receipt-gated at launch. It must not inherit the generic TaskWraith MCP
@@ -763,11 +765,11 @@ export class ComposerService {
           ? shouldAdvertiseTaskWraithMcpToGrok({
               acpEnabled: grokAcpEnabled(),
               approvalMode,
-              bridgeEnabled: Boolean(settings.geminiMcpBridgeEnabled),
+              bridgeEnabled: brokerEnabled,
               readOnlyAdvertiseEnabled: grokReadOnlyMcpAdvertiseEnabled()
             })
           : provider === 'claude'
-            ? Boolean(claudePinnedMcpReceipt || settings.geminiMcpBridgeEnabled)
+            ? Boolean(claudePinnedMcpReceipt || brokerEnabled)
             : true
     const taskWraithMcpProfile = resolveTaskWraithMcpProfile({
       provider,

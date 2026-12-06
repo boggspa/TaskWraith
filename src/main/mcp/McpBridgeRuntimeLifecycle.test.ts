@@ -6,7 +6,8 @@ import { describe, expect, it, vi } from 'vitest'
 import {
   brokerRequest,
   GeminiMcpBridgePreparationAbortedError,
-  McpBridgeRuntime
+  McpBridgeRuntime,
+  resolvePosixUnixSocketBindPath
 } from './McpBridgeRuntime'
 
 const TEST_INSTANCE_EPOCH = 'f'.repeat(32)
@@ -369,6 +370,135 @@ describe('McpBridgeRuntime broker lifecycle', () => {
         runtime.closeGeminiMcpBroker()
         await new Promise((resolve) => setImmediate(resolve))
         await rm(directory, { recursive: true, force: true })
+      }
+    }
+  )
+
+  it.skipIf(process.platform === 'win32')(
+    'enables and disables the bundled TaskWraith MCP broker without calling any Gemini CLI path',
+    async () => {
+      const directory = await mkdtemp(join(tmpdir(), 'taskwraith-broker-toggle-'))
+      const socketPath = join(directory, 'broker.sock')
+      let persistedSettings: Record<string, unknown> = {
+        taskWraithMcpBrokerEnabled: false,
+        taskWraithMcpBrokerAutoEnabledNoticePending: true,
+        geminiMcpBridgeEnabled: false
+      }
+      const updateSettings = vi.fn((patch: Record<string, unknown>) => {
+        persistedSettings = { ...persistedSettings, ...patch }
+      })
+      const resolveCliProviderBinary = vi.fn(async () => ({
+        binaryPath: null,
+        error: 'Gemini CLI is not configured.'
+      }))
+      const readGeminiCapabilitySection = vi.fn()
+      const runGeminiCapabilityCommand = vi.fn()
+      const runtime = new McpBridgeRuntime({
+        getSettings: () => persistedSettings as never,
+        updateSettings,
+        getGeminiMcpSocketPath: () => socketPath,
+        getGeminiMcpBrokerToken: () => 'token-toggle',
+        getInstanceEpoch: () => TEST_INSTANCE_EPOCH,
+        resolveCliProviderBinary,
+        readGeminiCapabilitySection,
+        runGeminiCapabilityCommand
+      } as never)
+      vi.spyOn(runtime, 'taskwraithMcpBridgeCommandStatus').mockReturnValue({
+        available: true,
+        command: '/opt/taskwraith/electron',
+        reason: 'ok'
+      } as never)
+
+      try {
+        const enabledStatus = await runtime.setTaskWraithMcpBrokerEnabled(true)
+        expect(enabledStatus.enabled).toBe(true)
+        expect(enabledStatus.installed).toBe(true)
+        expect(enabledStatus.available).toBe(true)
+        expect(enabledStatus.error).toBeUndefined()
+        expect(persistedSettings.taskWraithMcpBrokerEnabled).toBe(true)
+        expect(persistedSettings.taskWraithMcpBrokerAutoEnabledNoticePending).toBe(false)
+        expect(persistedSettings.geminiMcpBridgeEnabled).toBe(false)
+
+        const disabledStatus = await runtime.setTaskWraithMcpBrokerEnabled(false)
+        expect(disabledStatus.enabled).toBe(false)
+        expect(disabledStatus.available).toBe(false)
+        expect(disabledStatus.error).toBeUndefined()
+        expect(persistedSettings.taskWraithMcpBrokerEnabled).toBe(false)
+
+        expect(resolveCliProviderBinary).not.toHaveBeenCalled()
+        expect(readGeminiCapabilitySection).not.toHaveBeenCalled()
+        expect(runGeminiCapabilityCommand).not.toHaveBeenCalled()
+      } finally {
+        runtime.closeGeminiMcpBroker()
+        await new Promise((resolve) => setImmediate(resolve))
+        await rm(directory, { recursive: true, force: true })
+      }
+    }
+  )
+
+  it('does not mutate broker enablement when locked by Managed Policy', async () => {
+    const updateSettings = vi.fn()
+    const runtime = new McpBridgeRuntime({
+      getSettings: () => ({ taskWraithMcpBrokerEnabled: false, geminiMcpBridgeEnabled: false }),
+      updateSettings,
+      isBrokerEnablementManagedLocked: () => true,
+      getGeminiMcpSocketPath: () => '/tmp/taskwraith-locked.sock'
+    } as never)
+    vi.spyOn(runtime, 'taskwraithMcpBridgeCommandStatus').mockReturnValue({
+      available: true,
+      command: '/opt/taskwraith/electron',
+      reason: 'ok'
+    } as never)
+
+    const status = await runtime.setTaskWraithMcpBrokerEnabled(true)
+    expect(status.enabled).toBe(false)
+    expect(status.message).toMatch(/managed by organization policy/i)
+    expect(updateSettings).not.toHaveBeenCalled()
+  })
+
+  it.skipIf(process.platform === 'win32')(
+    'maps overlong POSIX socket paths under the 104-byte sockaddr_un limit so isolated profiles bind cleanly',
+    async () => {
+      const directory = await mkdtemp(join(tmpdir(), 'taskwraith-overlong-sock-'))
+      const overlongSocketPath = join(
+        directory,
+        'nested-isolated-profile-segment-a'.repeat(3),
+        'taskwraith-gemini-mcp.sock'
+      )
+      expect(Buffer.byteLength(overlongSocketPath, 'utf8')).toBeGreaterThan(120)
+      const bindPath = resolvePosixUnixSocketBindPath(overlongSocketPath)
+      expect(Buffer.byteLength(bindPath, 'utf8')).toBeLessThan(100)
+
+      let persistedSettings: Record<string, unknown> = {
+        taskWraithMcpBrokerEnabled: false,
+        geminiMcpBridgeEnabled: false
+      }
+      const runtime = new McpBridgeRuntime({
+        getSettings: () => persistedSettings as never,
+        updateSettings: (patch: Record<string, unknown>) => {
+          persistedSettings = { ...persistedSettings, ...patch }
+        },
+        getGeminiMcpSocketPath: () => overlongSocketPath,
+        getGeminiMcpBrokerToken: () => 'token-overlong',
+        getInstanceEpoch: () => TEST_INSTANCE_EPOCH,
+        executeGeminiMcpTool: vi.fn(async () => ({ text: 'ok' }))
+      } as never)
+      vi.spyOn(runtime, 'taskwraithMcpBridgeCommandStatus').mockReturnValue({
+        available: true,
+        command: '/opt/taskwraith/electron',
+        reason: 'ok'
+      } as never)
+
+      try {
+        const status = await runtime.setTaskWraithMcpBrokerEnabled(true)
+        expect(status.enabled).toBe(true)
+        expect(status.available).toBe(true)
+        expect(status.error).toBeUndefined()
+      } finally {
+        runtime.closeGeminiMcpBroker()
+        await new Promise((resolve) => setImmediate(resolve))
+        await rm(directory, { recursive: true, force: true })
+        await rm(join(bindPath, '..'), { recursive: true, force: true }).catch(() => {})
       }
     }
   )

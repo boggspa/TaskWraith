@@ -3145,6 +3145,8 @@ export interface AppSettings {
    * parent agent through the pending-result prompt context block and the
    * list_subthreads / read_subthread_result poll. */
   autoResumeParentOnSubThreadCompletion: boolean
+  taskWraithMcpBrokerEnabled?: boolean
+  taskWraithMcpBrokerAutoEnabledNoticePending?: boolean
   geminiMcpBridgeEnabled: boolean
   geminiMcpBridgeLastStatus?: GeminiMcpBridgeStatus
   /**
@@ -3536,6 +3538,7 @@ export interface ProductDiagnosticsSnapshot {
     storeLocalChatHistory: boolean
     storeRawEvents: boolean
     agenticServices: AgenticServicesSettings
+    taskWraithMcpBrokerEnabled: boolean
     geminiMcpBridgeEnabled: boolean
     codexSandboxFallback: CodexSandboxFallbackMode
   }

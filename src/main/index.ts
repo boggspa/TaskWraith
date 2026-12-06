@@ -1697,6 +1697,7 @@ import {
   GeminiMcpBridgePreparationAbortedError,
   mcpToolCallResponseFromBrokerResult as mcpBridgeToolCallResponseFromBrokerResult,
   resolveBrokerParentProvider,
+  resolvePosixUnixSocketBindPath,
   startGeminiMcpBridgeProcess as startGeminiMcpBridgeProcessWithDeps,
   type GeminiMcpBridgePrepareOptions
 } from './mcp/McpBridgeRuntime'
@@ -2304,6 +2305,11 @@ import { registerAgentQuestionHandlers } from './ipc/agentQuestionHandlers'
 import { registerBlackboardPollHandlers } from './ipc/blackboardPollHandlers'
 import { registerWindowAttachmentHandlers } from './ipc/windowAttachmentHandlers'
 import { registerGeminiCliHandlers } from './ipc/geminiCliHandlers'
+import { registerTaskWraithMcpBrokerHandlers } from './ipc/mcpBrokerHandlers'
+import {
+  isTaskWraithMcpBrokerEnabled,
+  isTaskWraithMcpBrokerManagedLocked
+} from './settings/TaskWraithMcpBrokerSetting'
 import { registerApnsHandlers } from './ipc/apnsHandlers'
 import { registerImageGenerationHandlers } from './ipc/imageGenerationHandlers'
 import { registerMediaAssetHandlers } from './ipc/mediaAssetHandlers'
@@ -3941,6 +3947,8 @@ const runGeminiCapabilityCommand = providerCapabilityProbe.runGeminiCapabilityCo
 const mcpBridgeRuntime = createMcpBridgeRuntime({
   getSettings: () => AppStore.getSettings(),
   updateSettings: (patch) => AppStore.updateSettings(patch),
+  isBrokerEnablementManagedLocked: () =>
+    isTaskWraithMcpBrokerManagedLocked(managedPolicySnapshotForDiagnostics?.()),
   getGeminiMcpSocketPath: () => geminiMcpSocketPath(),
   getGeminiMcpBrokerToken: () => geminiMcpBrokerToken,
   getInstanceEpoch: () => instanceEpoch,
@@ -12685,7 +12693,7 @@ async function composeDelegatedProviderPrompts(args: {
     shouldAdvertiseTaskWraithMcpToGrok({
       acpEnabled: grokAcpEnabled(),
       approvalMode: args.approvalMode,
-      bridgeEnabled: Boolean(settings.geminiMcpBridgeEnabled),
+      bridgeEnabled: isTaskWraithMcpBrokerEnabled(settings),
       readOnlyAdvertiseEnabled: grokReadOnlyMcpAdvertiseEnabled()
     })
   const taskWraithMcpProfile = resolveTaskWraithMcpProfile({
@@ -19409,6 +19417,7 @@ function applyRuntimeProfileToPayload(payload: AgentRunPayload): AgentRunPayload
       'This Claude session requires its pinned TaskWraith MCP surface, but the bridge command is unavailable.'
     )
   }
+  const brokerEnabled = isTaskWraithMcpBrokerEnabled(AppStore.getSettings())
   const taskWraithMcpAdvertised =
     // Pi never receives the generic TaskWraith MCP profile. Its Ensemble-only
     // coordination extension is attached later, then explicitly receipt-gated
@@ -19420,21 +19429,18 @@ function applyRuntimeProfileToPayload(payload: AgentRunPayload): AgentRunPayload
         ? shouldAdvertiseTaskWraithMcpToGrok({
             acpEnabled: grokAcpEnabled(),
             approvalMode: applied.approvalMode,
-            bridgeEnabled: Boolean(AppStore.getSettings().geminiMcpBridgeEnabled),
+            bridgeEnabled: brokerEnabled,
             readOnlyAdvertiseEnabled: grokReadOnlyMcpAdvertiseEnabled()
           })
         : applied.provider === 'claude'
           ? Boolean(
               claudePinnedMcpReceipt ||
-              (AppStore.getSettings().geminiMcpBridgeEnabled &&
-                claudeBridgeCommandStatus?.available)
+              (brokerEnabled && claudeBridgeCommandStatus?.available)
             )
           : true
   const desiredFreshTaskWraithMcpAdvertised =
     applied.provider === 'claude'
-      ? Boolean(
-          AppStore.getSettings().geminiMcpBridgeEnabled && claudeBridgeCommandStatus?.available
-        )
+      ? Boolean(brokerEnabled && claudeBridgeCommandStatus?.available)
       : taskWraithMcpAdvertised
   const resolution = resolveTaskWraithMcpProfile({
     provider: applied.provider,
@@ -24674,7 +24680,9 @@ async function runPiProvider(event: Electron.IpcMainInvokeEvent, payload: AgentR
     // broker accepts caller-controlled route fields. The broker independently
     // constrains Pi to the per-run fixed allowlist, so token visibility can
     // never turn the contained extension into generic MCP authority.
-    resolvedEnv.TASKWRAITH_PI_COORDINATION_SOCKET = geminiMcpSocketPath()
+    resolvedEnv.TASKWRAITH_PI_COORDINATION_SOCKET = resolvePosixUnixSocketBindPath(
+      geminiMcpSocketPath()
+    )
     resolvedEnv.TASKWRAITH_PI_COORDINATION_TOKEN = piTaskWraithBrokerToken!
   }
 
@@ -25162,7 +25170,7 @@ async function runGrokAcpProviderAfterWorkspaceLockAdmission(
       )
   })
   const grokReadOnlyAdvertiseFlag = grokReadOnlyMcpAdvertiseEnabled()
-  const grokBridgeEnabled = Boolean(AppStore.getSettings().geminiMcpBridgeEnabled)
+  const grokBridgeEnabled = isTaskWraithMcpBrokerEnabled(AppStore.getSettings())
   const grokAdvertiseTaskWraithMcp = payload.taskWraithMcpAdvertised === true
   const grokMcpDebug = process.env.TASKWRAITH_GROK_DEBUG
   if (grokMcpDebug === '1' || grokMcpDebug === 'true' || grokMcpDebug === 'yes') {
@@ -31288,7 +31296,7 @@ async function compactClaudeProviderContext(payload: {
     compactionRoute,
     chat.workspacePath,
     profileResolution.profileId,
-    sessionWasBornWithTaskWraithMcp || Boolean(AppStore.getSettings().geminiMcpBridgeEnabled)
+    sessionWasBornWithTaskWraithMcp || isTaskWraithMcpBrokerEnabled(AppStore.getSettings())
   )
   const compactionMcpServers = buildClaudeTaskWraithMcpServers(compactionMcpInput)
   if (sessionWasBornWithTaskWraithMcp && !compactionMcpInput.enabled) {
@@ -35089,7 +35097,8 @@ function createCodexWorkspaceLockStartupBinding(
 
 async function runCodexAppServer(event: Electron.IpcMainInvokeEvent, payload: AgentRunPayload) {
   const codexTaskWraithMcpAdvertised = Boolean(
-    AppStore.getSettings().geminiMcpBridgeEnabled && taskwraithMcpBridgeCommandStatus().available
+    isTaskWraithMcpBrokerEnabled(AppStore.getSettings()) &&
+      taskwraithMcpBridgeCommandStatus().available
   )
   if (!codexTaskWraithMcpAdvertised) {
     payload.taskWraithMcpAdvertised = false
@@ -53063,6 +53072,7 @@ if (isGeminiMcpBridgeProcess) {
               provider: 'claude',
               providerSessionId: resumeSessionId
             })
+          const bridgeBrokerEnabled = isTaskWraithMcpBrokerEnabled(bridgeSettings)
           const bridgeTaskWraithMcpAdvertised =
             // Pi has no generic TaskWraith MCP transport. Its small Ensemble
             // coordination extension is prepared after this bridge prompt is
@@ -53075,14 +53085,13 @@ if (isGeminiMcpBridgeProcess) {
                 ? shouldAdvertiseTaskWraithMcpToGrok({
                     acpEnabled: grokAcpEnabled(),
                     approvalMode: effectiveApprovalMode || 'default',
-                    bridgeEnabled: Boolean(bridgeSettings.geminiMcpBridgeEnabled),
+                    bridgeEnabled: bridgeBrokerEnabled,
                     readOnlyAdvertiseEnabled: grokReadOnlyMcpAdvertiseEnabled()
                   })
                 : provider === 'claude'
                   ? Boolean(
                       bridgeClaudePinnedMcpReceipt ||
-                      (bridgeSettings.geminiMcpBridgeEnabled &&
-                        taskwraithMcpBridgeCommandStatus().available)
+                      (bridgeBrokerEnabled && taskwraithMcpBridgeCommandStatus().available)
                     )
                   : true
           const bridgeTaskWraithMcpProfile = resolveTaskWraithMcpProfile({
@@ -60921,6 +60930,11 @@ if (isGeminiMcpBridgeProcess) {
       installGeminiMcpBridge,
       setGeminiMcpBridgeEnabled,
       listGeminiSessions
+    })
+    registerTaskWraithMcpBrokerHandlers({
+      assertMainRendererSender,
+      setTaskWraithMcpBrokerEnabled: (enabled) =>
+        mcpBridgeRuntime.setTaskWraithMcpBrokerEnabled(enabled)
     })
     ipcMain.handle('run-approved-host-command', async (event, requestId: string) => {
       const normalizedRequestId = requireNonEmptyString(requestId, 'Request id')

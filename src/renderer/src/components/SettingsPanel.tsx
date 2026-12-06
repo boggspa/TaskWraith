@@ -461,6 +461,9 @@ interface SettingsPanelProps {
   mcpStatusByProvider?: Partial<Record<ProviderId, any>>
   userMcpServers?: AppSettings['userMcpServers']
   runtimeProfiles?: RuntimeProfile[]
+  taskWraithMcpBrokerEnabled?: boolean
+  taskWraithMcpBrokerStatusMessage?: string | null
+  onToggleTaskWraithMcpBroker?: (enabled: boolean) => void
   geminiMcpBridgeEnabled: boolean
   codexSandboxFallback: CodexSandboxFallbackMode
   funFxEnabled: boolean
@@ -596,6 +599,7 @@ interface SettingsPanelProps {
     agenticServices?: AgenticServicesSettings
     nativeSubAgentRequests?: NativeSubAgentRequestPolicy
     userMcpServers?: AppSettings['userMcpServers']
+    taskWraithMcpBrokerEnabled?: boolean
     geminiMcpBridgeEnabled?: boolean
     codexSandboxFallback?: CodexSandboxFallbackMode
     funFxEnabled?: boolean
@@ -1065,6 +1069,9 @@ export function SettingsPanel({
   mcpStatusByProvider,
   userMcpServers = [],
   runtimeProfiles: runtimeProfilesProp,
+  taskWraithMcpBrokerEnabled,
+  taskWraithMcpBrokerStatusMessage,
+  onToggleTaskWraithMcpBroker,
   geminiMcpBridgeEnabled,
   codexSandboxFallback,
   funFxEnabled,
@@ -1338,10 +1345,10 @@ export function SettingsPanel({
     managedPolicyStatus,
     'codexSandboxFallback'
   )
-  const geminiMcpBridgeManagedLocked = isManagedPolicySettingLocked(
-    managedPolicyStatus,
-    'geminiMcpBridgeEnabled'
-  )
+  const effectiveMcpBrokerEnabled = taskWraithMcpBrokerEnabled ?? geminiMcpBridgeEnabled
+  const geminiMcpBridgeManagedLocked =
+    isManagedPolicySettingLocked(managedPolicyStatus, 'taskWraithMcpBrokerEnabled') ||
+    isManagedPolicySettingLocked(managedPolicyStatus, 'geminiMcpBridgeEnabled')
 
   const runtimeProfiles = runtimeProfilesProp ?? runtimeProfileRecords
   const editableRuntimeProfileCount = runtimeProfiles.filter(
@@ -5982,11 +5989,15 @@ export function SettingsPanel({
                 <label className="settings-effects-check-row">
                   <input
                     type="checkbox"
-                    checked={geminiMcpBridgeEnabled}
+                    checked={effectiveMcpBrokerEnabled}
                     disabled={geminiMcpBridgeManagedLocked}
                     onChange={(e) => {
                       if (geminiMcpBridgeManagedLocked) return
-                      onChange({ geminiMcpBridgeEnabled: e.target.checked })
+                      if (onToggleTaskWraithMcpBroker) {
+                        onToggleTaskWraithMcpBroker(e.target.checked)
+                      } else {
+                        onChange({ taskWraithMcpBrokerEnabled: e.target.checked })
+                      }
                     }}
                   />
                   <span>
@@ -5999,6 +6010,9 @@ export function SettingsPanel({
                     </small>
                   </span>
                 </label>
+                {taskWraithMcpBrokerStatusMessage && (
+                  <p className="settings-hint">{taskWraithMcpBrokerStatusMessage}</p>
+                )}
                 {geminiMcpBridgeManagedLocked && (
                   <p className="settings-hint">
                     TaskWraith MCP bridge enablement is managed by organization policy.
@@ -6505,7 +6519,7 @@ export function SettingsPanel({
                 </article>
                 <article className="settings-mcp-summary-card">
                   <span>TaskWraith bridge</span>
-                  <strong>{geminiMcpBridgeEnabled ? 'On' : 'Off'}</strong>
+                  <strong>{effectiveMcpBrokerEnabled ? 'On' : 'Off'}</strong>
                   <small>built-in provider tools stay separate</small>
                 </article>
               </div>
@@ -7969,9 +7983,9 @@ export function SettingsPanel({
                 </article>
                 <article className="settings-safety-summary-card">
                   <span>MCP bridge</span>
-                  <strong>{geminiMcpBridgeEnabled ? connectedMcpProviderCount : 0}</strong>
+                  <strong>{effectiveMcpBrokerEnabled ? connectedMcpProviderCount : 0}</strong>
                   <small>
-                    {geminiMcpBridgeEnabled
+                    {effectiveMcpBrokerEnabled
                       ? `of ${providerMcpSummaries.length} provider surfaces reporting`
                       : 'disabled'}
                   </small>

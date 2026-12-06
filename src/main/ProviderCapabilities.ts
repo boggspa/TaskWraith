@@ -18,6 +18,7 @@ import { TASKWRAITH_MCP_TOOLS } from './TaskWraithMcpTools'
 import { GATEWAY_MCP_ADVERTISE_TOOLS } from './mcp/McpToolProfiles'
 import { agenticServicesDenyWrites } from './AgenticServiceWriteClamp'
 import { providerLabel } from './ProviderAdapters'
+import { isTaskWraithMcpBrokerEnabled } from './settings/TaskWraithMcpBrokerSetting'
 import {
   resolvePiNativeToolPosture,
   type PiNativeToolPosture,
@@ -78,7 +79,11 @@ interface BuildProviderCapabilityContractInput {
   provider: ProviderId
   settings: Pick<
     AppSettings,
-    'agenticServices' | 'geminiMcpBridgeEnabled' | 'codexSandboxFallback' | 'userMcpServers'
+    | 'agenticServices'
+    | 'taskWraithMcpBrokerEnabled'
+    | 'geminiMcpBridgeEnabled'
+    | 'codexSandboxFallback'
+    | 'userMcpServers'
   >
   workspacePath?: string
   approvalMode?: string
@@ -884,7 +889,7 @@ export function buildProviderCapabilityContract({
     ]).length
     mcp = codexMcpCapability(
       mcpStatus,
-      Boolean(settings.geminiMcpBridgeEnabled),
+      isTaskWraithMcpBrokerEnabled(settings),
       codexUserMcpServerCount
     )
     shellCommands = serviceCapability(
@@ -1156,7 +1161,7 @@ export function buildProviderCapabilityContract({
         ? cliTaskWraithMcpCapability(provider, mcpStatus)
         : provider === 'grok'
             ? grokMcpCapability({
-                enabledBySetting: Boolean(settings.geminiMcpBridgeEnabled),
+                enabledBySetting: isTaskWraithMcpBrokerEnabled(settings),
                 requiredForRun: bridgeRequired
               })
             : providerManagedMcpCapability(provider)

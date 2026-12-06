@@ -10,6 +10,7 @@ import {
   type BuildUserMcpLaunchServersOptions,
   type UserMcpLaunchAllowlistPolicy
 } from './UserMcpServers'
+import { resolveManagedPolicyTaskWraithMcpBrokerEnabled } from './settings/TaskWraithMcpBrokerSetting'
 
 export const MANAGED_POLICY_SETTING_KEYS = [
   'agenticServices',
@@ -19,6 +20,7 @@ export const MANAGED_POLICY_SETTING_KEYS = [
   'autoUpdateEnabled',
   'codexSandboxFallback',
   'geminiMcpBridgeEnabled',
+  'taskWraithMcpBrokerEnabled',
   'updateChannel',
   'userMcpServers'
 ] as const
@@ -32,6 +34,7 @@ type ManagedPolicySettings = Partial<
     | 'auditRetention'
     | 'codexSandboxFallback'
     | 'geminiMcpBridgeEnabled'
+    | 'taskWraithMcpBrokerEnabled'
     | 'updateChannel'
     | 'userMcpServers'
     | 'agenticWorkspaceGrants'
@@ -249,6 +252,9 @@ function sanitizeManagedSettings(value: unknown): ManagedPolicySettings {
   }
   if (typeof value.geminiMcpBridgeEnabled === 'boolean') {
     settings.geminiMcpBridgeEnabled = value.geminiMcpBridgeEnabled
+  }
+  if (typeof value.taskWraithMcpBrokerEnabled === 'boolean') {
+    settings.taskWraithMcpBrokerEnabled = value.taskWraithMcpBrokerEnabled
   }
   if (value.codexSandboxFallback === 'ask_rerun' || value.codexSandboxFallback === 'off') {
     settings.codexSandboxFallback = value.codexSandboxFallback
@@ -622,6 +628,10 @@ export class ManagedPolicyService {
     for (const key of locked) {
       delete filtered[key]
     }
+    if (locked.has('geminiMcpBridgeEnabled') || locked.has('taskWraithMcpBrokerEnabled')) {
+      delete filtered.geminiMcpBridgeEnabled
+      delete filtered.taskWraithMcpBrokerEnabled
+    }
     const allowlist = this.document.userMcpLaunchAllowlist
     if (allowlist && Array.isArray(filtered.userMcpServers)) {
       filtered.userMcpServers = filtered.userMcpServers.map((server) => {
@@ -654,6 +664,18 @@ export class ManagedPolicyService {
       policy.geminiMcpBridgeEnabled !== settings.geminiMcpBridgeEnabled
     ) {
       patch.geminiMcpBridgeEnabled = policy.geminiMcpBridgeEnabled
+    }
+    const enforcedBrokerEnabled = resolveManagedPolicyTaskWraithMcpBrokerEnabled(policy)
+    if (enforcedBrokerEnabled !== undefined) {
+      if (enforcedBrokerEnabled !== settings.taskWraithMcpBrokerEnabled) {
+        patch.taskWraithMcpBrokerEnabled = enforcedBrokerEnabled
+      }
+      if (
+        enforcedBrokerEnabled === false &&
+        settings.taskWraithMcpBrokerAutoEnabledNoticePending === true
+      ) {
+        patch.taskWraithMcpBrokerAutoEnabledNoticePending = false
+      }
     }
     if (
       policy.codexSandboxFallback &&

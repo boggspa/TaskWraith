@@ -1374,6 +1374,8 @@ const api = {
   installGeminiMcpBridge: () => ipcRenderer.invoke('install-gemini-mcp-bridge'),
   setGeminiMcpBridgeEnabled: (enabled: boolean) =>
     ipcRenderer.invoke('set-gemini-mcp-bridge-enabled', enabled),
+  setTaskWraithMcpBrokerEnabled: (enabled: boolean) =>
+    ipcRenderer.invoke('set-taskwraith-mcp-broker-enabled', enabled),
   runApprovedHostCommand: (requestId: string) =>
     ipcRenderer.invoke('run-approved-host-command', requestId),
   listGeminiSessions: () => ipcRenderer.invoke('list-gemini-sessions'),

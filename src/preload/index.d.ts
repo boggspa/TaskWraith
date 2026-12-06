@@ -1522,6 +1522,7 @@ declare global {
       getGeminiMcpBridgeStatus: () => Promise<GeminiMcpBridgeStatus>
       installGeminiMcpBridge: () => Promise<GeminiMcpBridgeStatus>
       setGeminiMcpBridgeEnabled: (enabled: boolean) => Promise<GeminiMcpBridgeStatus>
+      setTaskWraithMcpBrokerEnabled: (enabled: boolean) => Promise<GeminiMcpBridgeStatus>
       runApprovedHostCommand: (requestId: string) => Promise<boolean>
       listGeminiSessions: () => Promise<GeminiSessionListResult>
       getHostWeather: () => Promise<HostWeatherState>

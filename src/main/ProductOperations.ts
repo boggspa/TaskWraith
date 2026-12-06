@@ -1,5 +1,6 @@
 import { createHash, createPublicKey, verify as verifySignature } from 'node:crypto'
 import { basename } from 'node:path'
+import { isTaskWraithMcpBrokerEnabled } from './settings/TaskWraithMcpBrokerSetting'
 
 import type {
   AppSettings,
@@ -1450,6 +1451,7 @@ export function buildDiagnosticsSnapshot(input: {
       storeLocalChatHistory: input.settings.storeLocalChatHistory,
       storeRawEvents: input.settings.storeRawEvents,
       agenticServices: input.settings.agenticServices,
+      taskWraithMcpBrokerEnabled: isTaskWraithMcpBrokerEnabled(input.settings),
       geminiMcpBridgeEnabled: input.settings.geminiMcpBridgeEnabled,
       codexSandboxFallback: input.settings.codexSandboxFallback
     },

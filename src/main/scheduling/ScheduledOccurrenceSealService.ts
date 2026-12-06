@@ -68,6 +68,7 @@ import { ollamaAdvertisedToolNames } from '../ollama/OllamaToolTiers'
 import { isOllamaSmallLocalModel } from '../ollama/OllamaSmallLocalModelProfile'
 import { normalizeOllamaSessionMemory } from '../ollama/OllamaRunMemory'
 import { CURSOR_RETIRED_MESSAGE } from '../../shared/retiredProviders'
+import { isTaskWraithMcpBrokerEnabled } from '../settings/TaskWraithMcpBrokerSetting'
 
 /**
  * Stage-2 orchestration for the scheduled-occurrence seal: derive honest
@@ -250,6 +251,17 @@ export class ScheduledOccurrenceSealService {
       }
     }
     try {
+      const existingSeal =
+        task.occurrenceSeal ?? this.deps.getScheduledTask(task.id)?.occurrenceSeal
+      if (existingSeal !== undefined) {
+        return await this.verifyExistingSoloOccurrenceSeal({
+          task,
+          ownerRunId,
+          workspaceRealPath,
+          composed,
+          existingSeal
+        })
+      }
       const mintContext = await this.buildContext({
         task,
         ownerRunId,
@@ -299,12 +311,130 @@ export class ScheduledOccurrenceSealService {
     }
   }
 
+  /**
+   * Verify a pre-existing persisted seal without ever overwriting it.
+   * Always fails closed on mismatch, and diagnoses whether a TaskWraith MCP
+   * bridge capability change since sealing caused the mismatch so operators
+   * see the exact reason while the next scheduled occurrence re-seals cleanly.
+   */
+  private async verifyExistingSoloOccurrenceSeal(input: {
+    task: ScheduledTask
+    ownerRunId: string
+    workspaceRealPath: string
+    composed: ScheduledSealComposedFacts
+    existingSeal: NonNullable<ScheduledTask['occurrenceSeal']>
+  }): Promise<ScheduledOccurrenceSealOutcome> {
+    const persistedTask: ScheduledTask = {
+      ...(this.deps.getScheduledTask(input.task.id) ?? input.task),
+      occurrenceSeal: input.existingSeal
+    }
+    const verifyContext = await this.buildContext({
+      task: persistedTask,
+      ownerRunId: input.ownerRunId,
+      workspaceRealPath: input.workspaceRealPath,
+      composed: input.composed,
+      tripwireAgainstComposed: false
+    })
+    const verified = verifyScheduledOccurrenceSealAgainstCurrentContext(
+      this.deps.authorityRoot,
+      this.deps.postureVerifier.resolver,
+      input.existingSeal,
+      verifyContext
+    )
+    if (verified) {
+      return { ok: true, sealedTask: persistedTask, seal: verified }
+    }
+
+    const currentBridgeEnabled = isTaskWraithMcpBrokerEnabled(this.deps.getSettings())
+    const flippedBridgeEnabled = !currentBridgeEnabled
+    const bridgeChangedReason = await this.diagnoseBridgeCapabilitySealMismatch({
+      task: persistedTask,
+      ownerRunId: input.ownerRunId,
+      workspaceRealPath: input.workspaceRealPath,
+      composed: input.composed,
+      existingSeal: input.existingSeal,
+      currentBridgeEnabled,
+      flippedBridgeEnabled
+    })
+    if (bridgeChangedReason) {
+      return { ok: false, reason: bridgeChangedReason }
+    }
+    return {
+      ok: false,
+      reason: 'The pre-existing occurrence seal did not verify against the current launch context.'
+    }
+  }
+
+  private async diagnoseBridgeCapabilitySealMismatch(input: {
+    task: ScheduledTask
+    ownerRunId: string
+    workspaceRealPath: string
+    composed: ScheduledSealComposedFacts
+    existingSeal: NonNullable<ScheduledTask['occurrenceSeal']>
+    currentBridgeEnabled: boolean
+    flippedBridgeEnabled: boolean
+  }): Promise<string | null> {
+    const candidateComposedList: ScheduledSealComposedFacts[] = input.flippedBridgeEnabled
+      ? [
+          input.composed,
+          { ...input.composed, taskWraithMcpAdvertised: true }
+        ]
+      : [
+          {
+            ...input.composed,
+            taskWraithMcpAdvertised: false,
+            taskWraithMcpProfileId: null
+          },
+          ...(input.composed.runtimePreambleVersion !== null ||
+          input.composed.finalPrompt !== input.composed.prompt
+            ? [
+                {
+                  ...input.composed,
+                  taskWraithMcpAdvertised: false,
+                  taskWraithMcpProfileId: null,
+                  runtimePreambleVersion: null,
+                  finalPrompt: input.composed.prompt
+                }
+              ]
+            : [])
+        ]
+
+    for (const candidateComposed of candidateComposedList) {
+      try {
+        const candidateContext = await this.buildContext({
+          task: input.task,
+          ownerRunId: input.ownerRunId,
+          workspaceRealPath: input.workspaceRealPath,
+          composed: candidateComposed,
+          tripwireAgainstComposed: false,
+          bridgeEnabledOverride: input.flippedBridgeEnabled
+        })
+        const matched = verifyScheduledOccurrenceSealAgainstCurrentContext(
+          this.deps.authorityRoot,
+          this.deps.postureVerifier.resolver,
+          input.existingSeal,
+          candidateContext
+        )
+        if (matched) {
+          const transition = input.currentBridgeEnabled
+            ? 'disabled when sealed, now enabled'
+            : 'enabled when sealed, now disabled'
+          return `TaskWraith MCP bridge capability changed since the occurrence seal was minted (${transition}). This pre-upgrade occurrence stays blocked; the next scheduled occurrence will re-seal and run under the current setting.`
+        }
+      } catch {
+        // Diagnostic probe failure never weakens fail-closed verification.
+      }
+    }
+    return null
+  }
+
   private async buildContext(input: {
     task: ScheduledTask
     ownerRunId: string
     workspaceRealPath: string
     composed: ScheduledSealComposedFacts
     tripwireAgainstComposed: boolean
+    bridgeEnabledOverride?: boolean
   }): Promise<ScheduledOccurrenceCurrentContext> {
     const { task, ownerRunId, workspaceRealPath, composed } = input
     const provider = requireScheduledSealEvidenceProvider(composed.provider)
@@ -355,7 +485,8 @@ export class ScheduledOccurrenceSealService {
       composed,
       chat,
       runtimeProfile,
-      workspaceRealPath
+      workspaceRealPath,
+      bridgeEnabledOverride: input.bridgeEnabledOverride
     })
 
     return {
@@ -380,6 +511,7 @@ export class ScheduledOccurrenceSealService {
     chat: ChatRecord | null
     runtimeProfile: RuntimeProfile | null
     workspaceRealPath: string
+    bridgeEnabledOverride?: boolean
   }): Promise<ScheduledOccurrenceRuntimeSeatContext> {
     const { task, provider, permissions, approvalMode, composed } = input
     const promptEnvelope = {
@@ -465,6 +597,7 @@ export class ScheduledOccurrenceSealService {
       finalPrompt: string
       runtimePreambleVersion: string | null
     }
+    bridgeEnabledOverride?: boolean
   }): Promise<{
     evidence: ProviderLaunchAuthorityInput
     effectiveBinary: string
@@ -485,7 +618,11 @@ export class ScheduledOccurrenceSealService {
     } = input
     const deps = this.evidenceDeps()
     const userMcpConfiguration = userMcpConfigurationEvidence(settings)
-    const capabilityContract = this.capabilityContractEvidence(provider, settings)
+    const capabilityContract = this.capabilityContractEvidence(
+      provider,
+      settings,
+      input.bridgeEnabledOverride
+    )
 
     if (provider === 'ollama') {
       const evidence = await buildOllamaSealEvidence(deps, {
@@ -576,7 +713,13 @@ export class ScheduledOccurrenceSealService {
     }
 
     if (provider === 'codex') {
-      const codexMcpConfig = this.deps.codexMcpConfig()
+      const rawCodexMcpConfig = this.deps.codexMcpConfig()
+      const codexMcpConfig =
+        input.bridgeEnabledOverride === false
+          ? rawCodexMcpConfig && (rawCodexMcpConfig.userMcpServers?.length ?? 0) > 0
+            ? { ...rawCodexMcpConfig, enabled: false }
+            : null
+          : rawCodexMcpConfig
       const processLaunchPlan = await buildCodexAppServerProcessLaunchPlan({
         binaryPath: resolved.binaryPath as string,
         codexHome: this.deps.codexHomePath(),
@@ -627,13 +770,16 @@ export class ScheduledOccurrenceSealService {
         runtimeProfile,
         binaryPath: resolved.binaryPath
       })
-      const mcpFacts = this.deps.claudeMcpFacts({
-        appRunId: ownerRunId,
-        appChatId: task.chatId,
-        workspacePath: task.workspacePath,
-        profileId: composed.taskWraithMcpProfileId,
-        advertised: composed.taskWraithMcpAdvertised
-      })
+      const mcpFacts =
+        input.bridgeEnabledOverride === false
+          ? { mcpServers: null, allowedTools: null }
+          : this.deps.claudeMcpFacts({
+              appRunId: ownerRunId,
+              appChatId: task.chatId,
+              workspacePath: task.workspacePath,
+              profileId: composed.taskWraithMcpProfileId,
+              advertised: composed.taskWraithMcpAdvertised
+            })
       const evidence = await buildClaudeSealEvidence(deps, {
         model: composed.model,
         promptEnvelope,
@@ -690,13 +836,16 @@ export class ScheduledOccurrenceSealService {
         acpEnabled: this.deps.grokAcpEnabled(),
         taskWraithMcpAdvertised: composed.taskWraithMcpAdvertised,
         taskWraithMcpProfileId: composed.taskWraithMcpProfileId,
-        mcpServerEntry: this.deps.grokMcpServerEntry({
-          runId: ownerRunId,
-          chatId: task.chatId,
-          workspacePath: task.workspacePath,
-          advertised: composed.taskWraithMcpAdvertised,
-          safeSubset: readOnlySeat
-        }),
+        mcpServerEntry:
+          input.bridgeEnabledOverride === false
+            ? null
+            : this.deps.grokMcpServerEntry({
+                runId: ownerRunId,
+                chatId: task.chatId,
+                workspacePath: task.workspacePath,
+                advertised: composed.taskWraithMcpAdvertised,
+                safeSubset: readOnlySeat
+              }),
         capabilityContract,
         userMcpConfiguration
       })
@@ -806,7 +955,8 @@ export class ScheduledOccurrenceSealService {
    */
   private capabilityContractEvidence(
     provider: LiveProviderLaunchId,
-    settings: AppSettings
+    settings: AppSettings,
+    bridgeEnabledOverride?: boolean
   ): CanonicalEvidenceValue {
     return {
       kind: 'dispatch-gate-projection',
@@ -817,7 +967,10 @@ export class ScheduledOccurrenceSealService {
         mcpTools: settings.agenticServices?.mcpTools ?? null,
         networkAccess: settings.agenticServices?.networkAccess ?? null
       },
-      taskWraithBridgeEnabled: Boolean(settings.geminiMcpBridgeEnabled),
+      taskWraithBridgeEnabled:
+        bridgeEnabledOverride !== undefined
+          ? bridgeEnabledOverride
+          : isTaskWraithMcpBrokerEnabled(settings),
       codexSandboxFallback: settings.codexSandboxFallback,
       grokAcpEnabled: this.deps.grokAcpEnabled(),
       userMcpServerCount: Array.isArray(settings.userMcpServers)

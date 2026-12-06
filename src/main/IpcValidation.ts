@@ -635,6 +635,7 @@ export const IPC_ARGUMENT_SCHEMAS: Record<string, ArgSpec[]> = {
   'get-gemini-mcp-bridge-status': [],
   'install-gemini-mcp-bridge': [],
   'set-gemini-mcp-bridge-enabled': ['boolean'],
+  'set-taskwraith-mcp-broker-enabled': ['boolean'],
   'set-bridge-daemon-enabled': ['boolean'],
   'get-ios-remote-config': [],
   'set-ios-remote-config': ['object'],

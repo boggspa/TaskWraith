@@ -235,6 +235,7 @@ export interface OllamaProviderDeps {
     | 'ollamaDefaultModel'
     | 'ollamaModelPreflightAt'
     | 'agenticServices'
+    | 'taskWraithMcpBrokerEnabled'
     | 'geminiMcpBridgeEnabled'
     | 'codexSandboxFallback'
   >
