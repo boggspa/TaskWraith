@@ -97,6 +97,10 @@ extension TransportError: LocalizedError {
 }
 
 public actor RelayTransportClient {
+    /// Matches `relay/src/server.ts` `maxFrameBytes` (16 MiB). URLSession's
+    /// 1 MiB default fails `receive()` on multi-hundred-thread HostSnapshots.
+    public static let maxWebSocketMessageBytes = 16 * 1024 * 1024
+
     private let identity: Curve25519.Signing.PrivateKey
     private let identityPubKeyB64: String
     private var session: E2eeSession?
@@ -218,6 +222,7 @@ public actor RelayTransportClient {
         var urlRequest = URLRequest(url: resolveUrl)
         urlRequest.setValue(TWProtocol.id, forHTTPHeaderField: "x-taskwraith-protocol")
         let task = urlSession.webSocketTask(with: urlRequest)
+        task.maximumMessageSize = Self.maxWebSocketMessageBytes
         task.resume()
         let requestData = try TWCoders.encoder.encode(request)
         guard let requestText = String(data: requestData, encoding: .utf8) else {
@@ -327,6 +332,7 @@ public actor RelayTransportClient {
         request.setValue("iphone", forHTTPHeaderField: "x-taskwraith-role")
         request.setValue(TWProtocol.id, forHTTPHeaderField: "x-taskwraith-protocol")
         let task = urlSession.webSocketTask(with: request)
+        task.maximumMessageSize = Self.maxWebSocketMessageBytes
         wsTask = task
         dialledSession = session
         dialledSessionId = bootstrap.sessionId

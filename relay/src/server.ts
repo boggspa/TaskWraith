@@ -130,10 +130,10 @@ function clearPendingCandidates(room: Room, code = 4008, reason = 'host disconne
 }
 
 export function createRelayServer(options: RelayOptions = {}): Promise<RelayServerHandle> {
-  // Snapshot frames carry every visible chat's projections in one app
-  // message; 256K was too tight once real workspaces went on the allowlist
-  // (ws kills the CONNECTION on violation — code 1009 — not just the frame).
-  const maxFrameBytes = options.maxFrameBytes ?? 1024 * 1024
+  // Host v2 snapshot frames and large workspace/thread inventories (500+
+  // threads, base64-encoded ciphertext) routinely exceed 1 MiB; 16 MiB keeps
+  // legitimate snapshots well clear of ws's 1009 connection-kill threshold.
+  const maxFrameBytes = options.maxFrameBytes ?? 16 * 1024 * 1024
   const idleTtlMs = options.idleTtlMs ?? 5 * 60 * 1000
   const heartbeatMs = options.heartbeatMs ?? 30_000
   // Resource-exhaustion bounds (security review): an attacker that opens many
@@ -326,6 +326,12 @@ export function createRelayServer(options: RelayOptions = {}): Promise<RelayServ
       }
       if (role === 'mac') {
         clearPendingCandidates(room, 4008, 'host replaced')
+        if (incumbent && room.iphone) {
+          // A new Mac socket brings a fresh unestablished E2eeSession; drop the
+          // phone's old socket so it re-handshakes instead of sending under dead keys.
+          evictWithGrace(room.iphone, 4008, 'host replaced')
+          room.iphone = undefined
+        }
         room.authenticatedHandoff = wantsAuthenticatedHandoff
       }
       room[role] = ws
@@ -470,6 +476,10 @@ export function createRelayServer(options: RelayOptions = {}): Promise<RelayServ
         if (role === 'mac') {
           r.authenticatedHandoff = false
           clearPendingCandidates(r, 4008, 'host disconnected')
+          if (r.iphone) {
+            evictWithGrace(r.iphone, 4008, 'host disconnected')
+            r.iphone = undefined
+          }
         }
       }
       const hasPending = (r.pendingIphones?.size ?? 0) > 0

@@ -1,7 +1,8 @@
 import { RendererChatPendingDrafts } from './lib/RendererChatPendingDrafts'
 import { collaborationPermissionPreset } from '../../shared/collaborationPermissions'
-import { RendererChatConflictNotice } from './components/RendererChatConflictNotice'
 import { useStartupHistory } from './hooks/useStartupHistory'
+import { extractBootUiSnapshot } from '../../shared/bootUiSnapshot'
+import { readBootUiSnapshot, writeBootUiSnapshot } from './lib/bootUiCache'
 import {
   startTransition,
   useState,
@@ -1325,6 +1326,7 @@ function App(): React.JSX.Element {
       setChatPopoutPresentation(presentation)
     })
   }, [isChatPopoutWindow])
+  const [initialBootUiSnapshot] = useState(() => readBootUiSnapshot())
   const [settings, setSettings] = useState<AppSettings | null>(null)
   const [managedPolicyStatus, setManagedPolicyStatus] = useState<Record<string, unknown> | null>(
     null
@@ -1474,7 +1476,11 @@ function App(): React.JSX.Element {
   // Model & Mode Selectors
   // Seed the user-facing default to a live provider; sticky last-used (persisted
   // via updateSettings on provider change) takes over after the first selection.
-  const [activeProvider, setActiveProvider] = useState<ProviderId>(DEFAULT_PROVIDER)
+  const [activeProvider, setActiveProvider] = useState<ProviderId>(() => {
+    const bootProvider = initialBootUiSnapshot?.activeProvider
+    if (!bootProvider) return DEFAULT_PROVIDER
+    return bootProvider === 'antigravity' ? bootProvider : coerceLiveProvider(bootProvider)
+  })
   // Grok is a permanent first-class provider. We learn its availability from the
   // get-provider-adapters descriptor list on init: the main process always
   // registers the Grok adapter, so this resolves true once that list arrives.
@@ -1667,9 +1673,11 @@ function App(): React.JSX.Element {
   const [initialRouteReady, setInitialRouteReady] = useState(false)
   const [initialRouteAllowEmptyShell, setInitialRouteAllowEmptyShell] = useState(false)
   const [initialRouteWasRevealed, setInitialRouteWasRevealed] = useState(false)
-  const [bootMaskVisible, setBootMaskVisible] = useState(isChatPopoutWindow)
+  const [bootMaskVisible, setBootMaskVisible] = useState(
+    () => isChatPopoutWindow || !appearance.loaded
+  )
   const isBootReady =
-    !isChatPopoutWindow ||
+    (!isChatPopoutWindow && appearance.loaded) ||
     shouldRevealStartupRoute({
       appearanceLoaded: appearance.loaded,
       initialRouteReady,
@@ -5769,7 +5777,26 @@ function App(): React.JSX.Element {
             // save is refused on its stale revision and rebased onto canonical
             // (lib/conflictGatedChatSave.ts), so an ensemble-slice edit made
             // mid-stream is still sent instead of silently reverted.
-            if (savePlan === 'whole-record') return window.api.saveChat(latest)
+            if (savePlan === 'whole-record') {
+              pendingChatDraftsRef.current.trackTarget(latest)
+              return window.api.saveChat(latest).then((saved) => {
+                if (!saved) return saved
+                const advanced = pendingChatDraftsRef.current.advance(
+                  latest,
+                  saved,
+                  chatByIdRef.current.get(chatId),
+                  saved
+                )
+                const nextRecord = advanced?.record ?? saved
+                markRendererChatReference(nextRecord)
+                chatByIdRef.current.set(chatId, nextRecord)
+                if (activeRunChatIdRef.current === chatId) {
+                  activeRunChatSnapshotRef.current = nextRecord
+                }
+                scheduleCoalescedChatFlush(chatId)
+                return saved
+              })
+            }
             return saveChatPreservingEnsembleIntent(latest, {
               saveChat: (record) => window.api.saveChatWithOutcome(record),
               onRebased: (record) => {
@@ -7280,13 +7307,13 @@ function App(): React.JSX.Element {
     setInitialRouteReady(true)
   }, [])
 
-  // Give detached chat windows time to restore their specific transcript.
+  // Unmount the boot mask once ready (popout windows or cold boots with no synchronous UI seed).
   useEffect(() => {
-    if (!isChatPopoutWindow) return
     if (!isBootReady) {
-      setBootMaskVisible(true)
+      if (isChatPopoutWindow) setBootMaskVisible(true)
       return
     }
+    if (!bootMaskVisible) return
     setInitialRouteWasRevealed(true)
     // Input is already released by `.is-leaving`; this only decides when the
     // node leaves the tree, so it tracks the animation that is actually
@@ -7295,7 +7322,7 @@ function App(): React.JSX.Element {
       setBootMaskVisible(false)
     }, bootMaskUnmountDelayMs(prefersReducedMotion()))
     return () => window.clearTimeout(timeout)
-  }, [isBootReady, isChatPopoutWindow])
+  }, [bootMaskVisible, isBootReady, isChatPopoutWindow])
 
   useEffect(() => {
     if (initialDataStartedRef.current) return
@@ -7385,6 +7412,7 @@ function App(): React.JSX.Element {
         return fallback
       }
     }
+    const settingsReady = startupSettingsRequest.request()
     const workspacesReady = load('getWorkspaces', window.api.getWorkspaces(), []).then((list) => {
       setWorkspaces(list)
       setWorkspacesLoading(false)
@@ -7426,7 +7454,8 @@ function App(): React.JSX.Element {
     if (!isChatPopoutWindow) {
       void window.api.getManagedPolicyStatus().then(setManagedPolicyStatus).catch(() => {})
     }
-    const s = await startupSettingsRequest.request()
+    const s = await settingsReady
+    writeBootUiSnapshot(extractBootUiSnapshot(s))
     setSettings(s)
     setActiveProvider(
       s.activeProvider === 'antigravity' ? s.activeProvider : coerceLiveProvider(s.activeProvider)
@@ -26214,7 +26243,11 @@ function App(): React.JSX.Element {
   // `0` / undefined preserves the pre-EW49 "include all history"
   // behaviour. The visibility map is applied at the chip
   // renderer (further down), not the builder.
-  const dashboardStatResetAt = Number(settings?.dashboardStatPrefs?.resetAt || 0)
+  const effectiveDashboardStatPrefs =
+    settings?.dashboardStatPrefs ?? initialBootUiSnapshot?.dashboardStatPrefs
+  const effectiveWelcomeHeatmapPrefs =
+    settings?.welcomeHeatmapPrefs ?? initialBootUiSnapshot?.welcomeHeatmapPrefs
+  const dashboardStatResetAt = Number(effectiveDashboardStatPrefs?.resetAt || 0)
   // 1.0.7 — refresh signal for the welcome standalone heatmaps. UsageHeatmap
   // fetches its own records via getUsage() in a useEffect keyed on `refreshKey`
   // (default 0 = fetch ONCE on mount). The welcome surface stays mounted for
@@ -26285,11 +26318,11 @@ function App(): React.JSX.Element {
   // the real dashboard (prevents appear → hide → reappear flicker).
   const shouldShowWelcomeUsageDashboard = welcomeUsageDashboardData?.lifetimeHasActivity ?? false
   const welcomeWorkspaceHeatmapEnabled =
-    settings?.welcomeHeatmapPrefs?.workspaceActivityEnabled !== false
+    effectiveWelcomeHeatmapPrefs?.workspaceActivityEnabled !== false
   const welcomeTaskWraithHeatmapEnabled =
-    settings?.welcomeHeatmapPrefs?.taskwraithActivityEnabled !== false
+    effectiveWelcomeHeatmapPrefs?.taskwraithActivityEnabled !== false
   const welcomeExternalHeatmapEnabled =
-    settings?.welcomeHeatmapPrefs?.externalActivityEnabled !== false
+    effectiveWelcomeHeatmapPrefs?.externalActivityEnabled !== false
   const isWelcomeOrThreadHome = isWelcomeChat || threadHomeOpen
   const welcomeWorkspaceActivityPath =
     isWelcomeOrThreadHome && !isCurrentGlobalChat && welcomeWorkspaceHeatmapEnabled
@@ -26304,7 +26337,7 @@ function App(): React.JSX.Element {
   // Welcome standalone activity panels now always use the uncluttered cycle
   // presentation. Older stored `welcomeHeatmapPrefs.layout` values are ignored
   // so a legacy "stacked" setting cannot crowd the new-chat screen.
-  const welcomeDashboardCardEnabled = settings?.dashboardStatPrefs?.dashboardEnabled !== false
+  const welcomeDashboardCardEnabled = effectiveDashboardStatPrefs?.dashboardEnabled !== false
   const welcomeHeatmapSlots = useMemo(
     () =>
       buildWelcomeHeatmapSlots({
@@ -27737,7 +27770,7 @@ function App(): React.JSX.Element {
   const scheduleControls = currentChat ? (
     <ComposerScheduleButton
       provider={currentProvider}
-      composerStyle={settings?.composerStyle || 'default'}
+      composerStyle={appearance.composerStyle || settings?.composerStyle || 'default'}
       value={scheduleRunAt}
       onChange={setScheduleRunAt}
       onSchedule={handleScheduleRun}
@@ -33137,23 +33170,6 @@ function App(): React.JSX.Element {
   return (
     <UsageSummaryStoreContext.Provider value={usageSummaryStore}>
       {appView}
-      <RendererChatConflictNotice
-        chatId={currentChat?.appChatId}
-        drafts={pendingChatDraftsRef.current}
-        getCurrent={(id) => chatByIdRef.current.get(id)}
-        beforeResolve={async (id) => {
-          await rendererTranscriptPersistenceRef.current?.whenIdle(id)
-        }}
-        onResolved={(canonical, advanced) => {
-          if (advanced) chatByIdRef.current.set(canonical.appChatId, advanced)
-          applyHydratedChat(canonical)
-          if (
-            pendingChatDraftsRef.current.has(canonical.appChatId) &&
-            !pendingChatDraftsRef.current.conflicts(canonical.appChatId).length
-          )
-            updateChatById(canonical.appChatId, (chat) => ({ ...chat }))
-        }}
-      />
       <ChatModeChangeNotice
         chatIds={[currentChat?.appChatId, ...multiview.paneChatIds]}
         notices={chatModeChangeNoticesRef.current}

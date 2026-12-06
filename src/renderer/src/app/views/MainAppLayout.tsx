@@ -96,11 +96,13 @@ import {
   SkyFogFilterDefs,
   SkyWeatherVisual
 } from '../../components/FxLayers'
-import { WelcomeUsageDashboard } from '../../components/WelcomeUsageDashboard'
+import {
+  WelcomeUsageDashboard,
+  WelcomeUsageDashboardLoadingShell
+} from '../../components/WelcomeUsageDashboard'
 import { WelcomeHeatmaps } from '../../components/WelcomeHeatmaps'
 import { TranscriptPanel } from '../../components/TranscriptPanel'
 import { TranscriptHydrationNotice } from '../../components/TranscriptHydrationNotice'
-import { LoadingSkeleton } from '../../components/LoadingSkeleton'
 import { ThreadSearchBar } from '../../components/ThreadSearchBar'
 import { ThreadHomeWorkspace, type ThreadHomeWorkspaceHandle } from '../../components/ThreadHome'
 import { resolvePrimaryPaneIndex } from '../../lib/multiviewPrimaryPane'
@@ -2333,10 +2335,12 @@ export function MainAppLayout(props: MainAppLayoutProps): ReactNode {
                           onPrevious={() => selectThreadSearchMatch(activeThreadSearchIndex - 1)}
                           onClose={closeThreadSearch}
                         />
-                        <TranscriptHydrationNotice
-                          state={selectedChatHydrationState}
-                          onRetry={retrySelectedChatHydration}
-                        />
+                        {!isWelcomeChat && (
+                          <TranscriptHydrationNotice
+                            state={selectedChatHydrationState}
+                            onRetry={retrySelectedChatHydration}
+                          />
+                        )}
                         <TranscriptPanel
                           key={isWelcomeChat ? 'welcome' : 'transcript'}
                           scrollRef={transcriptScrollRef}
@@ -2446,56 +2450,60 @@ export function MainAppLayout(props: MainAppLayoutProps): ReactNode {
                         />
                       </>
 
-                      {welcomeDashboardCardEnabled && welcomeUsageData?.lifetimeHasActivity && (
-                        <div
-                          className="welcome-usage-region welcome-usage-region-small"
-                          ref={welcomeDashboardRegionRef}
-                        >
-                          <WelcomeUsageDashboard
-                            data={welcomeUsageData}
-                            /*
-                  1.0.5-EW49 — Thread the user's currency + EW34
-                  overestimate bias + EW49 per-stat visibility map
-                  into the dashboard so the Total cost chip
-                  formats correctly and hidden chips drop from
-                  the dense grid. The global reset timestamp is
-                  applied earlier (passed to
-                  buildWelcomeUsageDashboardData above).
-                */
-                            displayCurrency={displayCurrency}
-                            overestimatePercent={overestimatePercent}
-                            dashboardStatVisibility={settings?.dashboardStatPrefs?.visibility}
-                            /*
-                  1.0.5-EW51 — Workspaces tab on/off + max card
-                  count. Both come from
-                  AppSettings.dashboardStatPrefs.
-                */
-                            workspacesTabEnabled={
-                              settings?.dashboardStatPrefs?.workspacesTabEnabled
-                            }
-                            workspacesShown={settings?.dashboardStatPrefs?.workspacesShown}
-                            /*
-                  1.0.5-EW52 — Providers tab on/off + auto-cycle
-                  cadence (seconds; 0 disables). Both come from
-                  AppSettings.dashboardStatPrefs. The dashboard
-                  rotates through enabled tabs only while a
-                  welcome screen is mounted — the setInterval
-                  lives inside <WelcomeUsageDashboard>, so it
-                  unmounts automatically when the welcome region
-                  disappears.
-                */
-                            providersTabEnabled={settings?.dashboardStatPrefs?.providersTabEnabled}
-                            autoCycleSeconds={settings?.dashboardStatPrefs?.autoCycleSeconds}
-                          />
-                        </div>
-                      )}
+                      {welcomeDashboardCardEnabled &&
+                        usageInitialized &&
+                        !historyLoading &&
+                        welcomeUsageData?.lifetimeHasActivity && (
+                          <div
+                            className="welcome-usage-region welcome-usage-region-small"
+                            ref={welcomeDashboardRegionRef}
+                          >
+                            <WelcomeUsageDashboard
+                              data={welcomeUsageData}
+                              /*
+                    1.0.5-EW49 — Thread the user's currency + EW34
+                    overestimate bias + EW49 per-stat visibility map
+                    into the dashboard so the Total cost chip
+                    formats correctly and hidden chips drop from
+                    the dense grid. The global reset timestamp is
+                    applied earlier (passed to
+                    buildWelcomeUsageDashboardData above).
+                  */
+                              displayCurrency={displayCurrency}
+                              overestimatePercent={overestimatePercent}
+                              dashboardStatVisibility={settings?.dashboardStatPrefs?.visibility}
+                              /*
+                    1.0.5-EW51 — Workspaces tab on/off + max card
+                    count. Both come from
+                    AppSettings.dashboardStatPrefs.
+                  */
+                              workspacesTabEnabled={
+                                settings?.dashboardStatPrefs?.workspacesTabEnabled
+                              }
+                              workspacesShown={settings?.dashboardStatPrefs?.workspacesShown}
+                              /*
+                    1.0.5-EW52 — Providers tab on/off + auto-cycle
+                    cadence (seconds; 0 disables). Both come from
+                    AppSettings.dashboardStatPrefs. The dashboard
+                    rotates through enabled tabs only while a
+                    welcome screen is mounted — the setInterval
+                    lives inside <WelcomeUsageDashboard>, so it
+                    unmounts automatically when the welcome region
+                    disappears.
+                  */
+                              providersTabEnabled={
+                                settings?.dashboardStatPrefs?.providersTabEnabled
+                              }
+                              autoCycleSeconds={settings?.dashboardStatPrefs?.autoCycleSeconds}
+                            />
+                          </div>
+                        )}
 
                       {/* Reserve the dashboard's fixed height during the first usage fetch
               so the greeting + composer below don't jump downward when the
-              dashboard mounts a moment after launch. Only shown before the
-              fetch resolves and only when the dashboard would plausibly
-              render (welcome screen + card enabled). Collapses harmlessly for
-              brand-new accounts that turn out to have no history. */}
+              dashboard mounts a moment after launch. Render the loading shimmer
+              INSIDE the dashboard card container rather than as floating bars
+              above it. */}
                       {isWelcomeChat &&
                         !isCurrentGlobalChat &&
                         welcomeDashboardCardEnabled &&
@@ -2504,10 +2512,13 @@ export function MainAppLayout(props: MainAppLayoutProps): ReactNode {
                             className="welcome-usage-region welcome-usage-region-small welcome-usage-region-reserved"
                             ref={welcomeDashboardRegionRef}
                           >
-                            <LoadingSkeleton
-                              label="Loading dashboard statistics"
-                              variant="dashboard"
-                              rows={6}
+                            <WelcomeUsageDashboardLoadingShell
+                              workspacesTabEnabled={
+                                settings?.dashboardStatPrefs?.workspacesTabEnabled
+                              }
+                              providersTabEnabled={
+                                settings?.dashboardStatPrefs?.providersTabEnabled
+                              }
                             />
                           </div>
                         )}

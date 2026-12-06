@@ -14,8 +14,10 @@ import { MainPaneActionPill, type MainPaneActionPillHandle } from './MainPaneAct
 import { buildWorkspaceStatsContext, type WorkspaceStatsContext } from './workspaceStatsContext'
 import { ProviderBrandLogoIcon } from './icons/ProviderBrandLogo'
 import { TranscriptJumpToLatestPill } from './TranscriptJumpToLatestPill'
-import { WelcomeUsageDashboard } from './WelcomeUsageDashboard'
-import { LoadingSkeleton } from './LoadingSkeleton'
+import {
+  WelcomeUsageDashboard,
+  WelcomeUsageDashboardLoadingShell
+} from './WelcomeUsageDashboard'
 import type { WelcomeUsageDashboardData } from '../lib/welcomeUsageDashboard'
 import { bindComposerReservation } from '../lib/composerReservation'
 import { useTranscriptScrollState } from '../app/state/useTranscriptScrollState'
@@ -685,6 +687,7 @@ function ChatViewPaneInner(props: ChatViewPaneProps) {
         workspaceStats={workspaceStats}
       />
       {paneIsWelcomeChat &&
+        !props.reserveWelcomeUsageDashboard &&
         props.showWelcomeUsageDashboard &&
         props.welcomeUsageDashboardData && (
           <div className="welcome-usage-region welcome-usage-region-small multiview-pane-welcome-usage">
@@ -704,7 +707,10 @@ function ChatViewPaneInner(props: ChatViewPaneProps) {
         <div
           className="welcome-usage-region welcome-usage-region-small welcome-usage-region-reserved multiview-pane-welcome-usage"
         >
-          <LoadingSkeleton label="Loading dashboard statistics" variant="dashboard" rows={6} />
+          <WelcomeUsageDashboardLoadingShell
+            workspacesTabEnabled={props.dashboardWorkspacesTabEnabled}
+            providersTabEnabled={props.dashboardProvidersTabEnabled}
+          />
         </div>
       )}
       {!paneIsWelcomeChat && (

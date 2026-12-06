@@ -3663,6 +3663,9 @@ public final class RemoteSessionModel: ObservableObject {
     /// a live transport client. `client == nil` skips host-projection activate.
     private func applySessionEstablished(from client: RelayTransportClient?) {
         if let client {
+            // Completing the authenticated E2EE handshake is cryptographic proof
+            // that both the relay socket and the Mac endpoint answered right now.
+            hostLivenessProbeLedger.record(alive: true, peer: true, at: Date())
             if let hostIdentity = pinnedMacIdentityB64,
                 let phoneIdentity = pairedHostProjectionIdentity(
                     identityPublicKeyBase64: client.identityPublicKeyBase64)
@@ -3768,6 +3771,19 @@ public final class RemoteSessionModel: ObservableObject {
                         self.applySessionEstablished(from: client)
                     }
                 case .message(let method, let params):
+                    await MainActor.run {
+                        guard self.client === client else { return }
+                        if case .connected = self.phase {
+                            let now = Date()
+                            if self.hostLivenessProbeLedger.peerProbeFailing
+                                || self.hostLivenessProbeLedger.lastSocketAliveAt.map({
+                                    now.timeIntervalSince($0) >= 10
+                                }) ?? true
+                            {
+                                self.hostLivenessProbeLedger.record(alive: true, peer: true, at: now)
+                            }
+                        }
+                    }
                     await self.handle(method: method, params: params)
                 case .error(let message):
                     await MainActor.run {

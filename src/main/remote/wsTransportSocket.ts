@@ -6,8 +6,10 @@
 import { WebSocket } from 'ws'
 import type { TransportSocket, TransportSocketFactory } from './RemoteTransportClient'
 
+const DEFAULT_MAX_WS_PAYLOAD_BYTES = 16 * 1024 * 1024
+
 export const wsTransportSocketFactory: TransportSocketFactory = (url, headers, handlers) => {
-  const socket = new WebSocket(url, { headers })
+  const socket = new WebSocket(url, { headers, maxPayload: DEFAULT_MAX_WS_PAYLOAD_BYTES })
   socket.on('open', () => handlers.onOpen())
   socket.on('message', (data) => handlers.onMessage(data.toString()))
   socket.on('close', (code) => handlers.onClose(code))

@@ -26,6 +26,7 @@ import {
 } from './devAppName'
 import { createInstanceResourceEpoch } from './InstanceResourceIdentity'
 import { StartupWindowGate } from './StartupWindowGate'
+import { encodeBootUiSnapshotArg, extractBootUiSnapshot } from '../shared/bootUiSnapshot'
 import { createThreadCatalogueMessageActivity } from './startup/ThreadCatalogueMessageActivity'
 import { installStartupThreadCatalogue } from './startup/installThreadCatalogue'
 import { gateThreadDispatch, threadCatalogueWriteGate } from './store/ThreadCatalogueWriteGate'
@@ -47022,6 +47023,7 @@ function createWindow(): BrowserWindow {
     ...(process.platform === 'linux' ? { icon } : {}),
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
+      additionalArguments: [encodeBootUiSnapshotArg(extractBootUiSnapshot(settings))],
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,
@@ -47395,6 +47397,7 @@ async function openWorkspacePopout(
     ...(process.platform === 'linux' ? { icon } : {}),
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
+      additionalArguments: [encodeBootUiSnapshotArg(extractBootUiSnapshot(settings))],
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,

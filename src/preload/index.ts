@@ -1,4 +1,5 @@
 import { createThreadCatalogueReads } from './ThreadCatalogueReads'
+import { decodeBootUiSnapshotArg, type BootUiSnapshot } from '../shared/bootUiSnapshot'
 import type { MainPerfSnapshotOptions } from '../main/perf/MainPerfSnapshot'
 import './applicationMenuBridge'
 import { contextBridge, ipcRenderer, webUtils } from 'electron'
@@ -2216,6 +2217,7 @@ const api = {
   },
 
   // Store APIs
+  getBootUiSnapshot: (): BootUiSnapshot | null => decodeBootUiSnapshotArg(process.argv),
   getSettings: () => ipcRenderer.invoke('get-settings'),
   updateSettings: (partial: any) => ipcRenderer.invoke('update-settings', partial),
   'prompt-cache:get-policy': () => ipcRenderer.invoke('prompt-cache:get-policy'),

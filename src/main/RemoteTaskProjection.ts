@@ -225,9 +225,14 @@ export interface RemoteCanvasPreview {
 const REMOTE_CANVAS_URL_MAX = 512
 const REMOTE_CANVAS_TITLE_MAX = 160
 
+function sliceWellFormed(value: string, end: number): string {
+  const sliced = value.slice(0, Math.max(0, end))
+  return typeof sliced.toWellFormed === 'function' ? sliced.toWellFormed() : sliced
+}
+
 function boundCanvasString(value: unknown, max: number): string {
   const s = typeof value === 'string' ? value : ''
-  return s.length > max ? s.slice(0, max) : s
+  return s.length > max ? sliceWellFormed(s, max) : s
 }
 
 /** Map live CanvasSessionSummary[] (chat-scoped) to the bounded projection shape. */
@@ -1875,7 +1880,7 @@ function sanitizeText(
   const collapsed = cleaned.replace(/\s+/g, ' ').trim()
   const limit = clampPositiveInt(maxChars, DEFAULT_PREVIEW_MAX)
   if (collapsed.length <= limit) return { preview: collapsed, truncated: false }
-  return { preview: `${collapsed.slice(0, Math.max(0, limit - 1)).trimEnd()}...`, truncated: true }
+  return { preview: `${sliceWellFormed(collapsed, limit - 1).trimEnd()}...`, truncated: true }
 }
 
 function msToIso(ms: number | undefined): string | undefined {
@@ -2027,7 +2032,7 @@ function projectDiffHunks(file: DiffFileSummary): MobileDiffHunk[] {
       }
       const parsed = parseUnifiedDiffHeader(line)
       current = {
-        id: `${file.path}:${hunks.length}:${line.slice(0, 80)}`,
+        id: `${file.path}:${hunks.length}:${sliceWellFormed(line, 80)}`,
         filePath: file.path,
         header: sanitizeDiffLine(line, 160),
         previewLines: [],
@@ -2072,7 +2077,7 @@ function sanitizeDiffLine(raw: string, maxChars: number): string {
     sanitized += isRemoteDiffControlCode(char.charCodeAt(0)) ? ' ' : char
   }
   if (sanitized.length <= maxChars) return sanitized
-  return `${sanitized.slice(0, Math.max(0, maxChars - 1)).trimEnd()}...`
+  return `${sliceWellFormed(sanitized, maxChars - 1).trimEnd()}...`
 }
 
 function sumFiles(files: DiffFileSummary[], key: 'additions' | 'deletions'): number {

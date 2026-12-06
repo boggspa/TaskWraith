@@ -11,6 +11,7 @@ import {
 } from '../lib/welcomeUsageDashboard'
 import { isDashboardStatVisible } from '../lib/dashboardStatRegistry'
 import { WelcomeUsageAgentsTab } from './WelcomeUsageAgentsTab'
+import { LoadingSkeleton } from './LoadingSkeleton'
 import {
   ClockSymbolIcon,
   FolderSymbolIcon,
@@ -796,6 +797,53 @@ export function WelcomeUsageDashboard({
           })()}
         </div>
       )}
+    </section>
+  )
+}
+
+export function WelcomeUsageDashboardLoadingShell({
+  workspacesTabEnabled,
+  providersTabEnabled
+}: {
+  workspacesTabEnabled?: boolean
+  providersTabEnabled?: boolean
+}): React.JSX.Element {
+  const resolvedWorkspacesEnabled = workspacesTabEnabled ?? true
+  const resolvedProvidersEnabled = providersTabEnabled ?? true
+  return (
+    <section
+      className="welcome-usage-dashboard welcome-usage-dashboard--loading"
+      aria-label="Loading dashboard statistics"
+    >
+      <div className="welcome-usage-dashboard-header" inert aria-hidden="true">
+        <div className="welcome-usage-tabs" role="tablist">
+          {WELCOME_USAGE_TABS.filter((option) => {
+            if (option.value === 'workspaces') return resolvedWorkspacesEnabled
+            if (option.value === 'providers') return resolvedProvidersEnabled
+            return true
+          }).map((option) => {
+            const Icon = option.Icon
+            return (
+              <button
+                key={option.value}
+                type="button"
+                role="tab"
+                aria-selected={option.value === 'overview'}
+                className={`welcome-usage-tab ${option.value === 'overview' ? 'active' : ''}`}
+                tabIndex={-1}
+              >
+                <Icon />
+                <span className="welcome-usage-tab-label">{option.label}</span>
+              </button>
+            )
+          })}
+        </div>
+        <span className="welcome-usage-window-label">
+          <ClockSymbolIcon />
+          <span>Last 30 days</span>
+        </span>
+      </div>
+      <LoadingSkeleton label="Loading dashboard statistics" variant="dashboard" rows={12} />
     </section>
   )
 }

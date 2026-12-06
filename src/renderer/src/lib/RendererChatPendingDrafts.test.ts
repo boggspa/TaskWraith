@@ -60,12 +60,13 @@ describe('renderer recovery conflict draft retention', () => {
     expect(drafts.has(base.appChatId)).toBe(false)
   })
 
-  it('retains a conflicting local title when the rejected whole-save broadcasts canonical', () => {
+  it('converges overlapping title edits onto canonical while retaining non-conflicting local edits', () => {
     const before: ChatRecord = {
       appChatId: 'chat-1',
       provider: 'mistral',
       scope: 'global',
       title: 'Old title',
+      pinned: false,
       createdAt: 1,
       updatedAt: 1,
       archived: false,
@@ -108,19 +109,22 @@ describe('renderer recovery conflict draft retention', () => {
     drafts.trackTarget(optimistic)
     const recovery = drafts.advance(optimistic, recovered, {
       ...optimistic,
-      title: 'My local draft'
+      title: 'My local draft',
+      pinned: true
     })
     if (!recovery) throw new Error('Unexpected stale recovery')
-    expect(recovery.conflicts).toContain('title')
+    expect(recovery.conflicts).toEqual([])
+    expect(recovery.record.title).toBe('Canonical rename')
+    expect(recovery.record.pinned).toBe(true)
+    expect(recovery.record.persistenceRevision).toBe(4)
+
     const canonical = { ...recovered, updatedAt: 3, persistenceRevision: 5 }
     const acknowledged = drafts.advance(recovered, canonical, recovery.record)
     if (!acknowledged) throw new Error('Unexpected stale ACK')
-    expect(acknowledged.record.persistenceRevision).toBe(3)
-    expect(acknowledged.record.title).toBe('My local draft')
+    expect(acknowledged.record.persistenceRevision).toBe(5)
+    expect(acknowledged.record.title).toBe('Canonical rename')
+    expect(acknowledged.record.pinned).toBe(true)
 
-    // ChatService rejects revision 3 and returns canonical revision 5.
-    // save-chat broadcasts that return even for rejection; App frame merging
-    // receives it here. No draft/conflict state survives elsewhere today.
     const rendered = mergeChatUpdatedForRender(canonical, {
       liveChat: acknowledged.record,
       messagesChanged: true,
@@ -129,9 +133,10 @@ describe('renderer recovery conflict draft retention', () => {
     })
     expect(rendered.runs[0].status).toBe('failed')
     const kept = drafts.apply(canonical, rendered, acknowledged.record)
-    expect(kept.title).toBe('My local draft')
-    expect(kept.persistenceRevision).toBe(3)
-    expect(drafts.conflicts('chat-1')).toContain('title')
+    expect(kept.title).toBe('Canonical rename')
+    expect(kept.pinned).toBe(true)
+    expect(kept.persistenceRevision).toBe(5)
+    expect(drafts.conflicts('chat-1')).toEqual([])
     expect(Object.keys(kept)).not.toContain('conflicts')
     expect(Object.keys(kept)).not.toContain('pendingDraft')
 
@@ -142,11 +147,11 @@ describe('renderer recovery conflict draft retention', () => {
       runs: [],
       messages: []
     }
-    expect(drafts.apply(partial, partial, kept).title).toBe('My local draft')
+    expect(drafts.apply(partial, partial, kept).pinned).toBe(true)
     expect(drafts.has('chat-1')).toBe(true)
 
-    // A full canonical acknowledgement of the local value resolves the draft.
-    const accepted = { ...canonical, title: 'My local draft', persistenceRevision: 6 }
+    // A full canonical acknowledgement of the remaining non-conflicting edit clears the draft.
+    const accepted = { ...canonical, pinned: true, persistenceRevision: 6 }
     expect(drafts.apply(accepted, accepted, kept).persistenceRevision).toBe(6)
     expect(drafts.has('chat-1')).toBe(false)
 

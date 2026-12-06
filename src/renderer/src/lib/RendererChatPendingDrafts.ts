@@ -41,14 +41,12 @@ export class RendererChatPendingDrafts {
     for (const listener of this.listeners) listener()
   }
 
-  /** Explicit user choice; prepare the local intent against the latest full record. */
+  /** Converge local non-conflicting edits onto the latest canonical record. */
   resolveLocal(canonical: ChatRecord, current?: ChatRecord): ChatRecord {
     const pending = this.drafts.get(canonical.appChatId)
     if (!pending) return canonical
     const advanced = advanceRendererRecord(pending.canonical, canonical, current ?? pending.record)
-    if (pending.conflicts.includes('messages') || advanced.conflicts.includes('messages'))
-      throw new Error('The transcript has overlapping edits; the local draft is retained')
-    return { ...advanced.record, persistenceRevision: canonical.persistenceRevision }
+    return this.convergeRecord(canonical, advanced)
   }
 
   /** Call for a local update before giving its target to the transcript queue. */
@@ -120,30 +118,31 @@ export class RendererChatPendingDrafts {
     return `${this.globalEpoch}:${this.epochs.get(chatId) ?? 0}`
   }
 
+  private convergeRecord(canonical: ChatRecord, advanced: RendererRecordAdvance): ChatRecord {
+    const converged = { ...advanced.record } as ChatRecord & Record<string, unknown>
+    for (const path of advanced.conflicts) {
+      if (path === 'persistenceRevision') continue
+      const root = path.split('.')[0]
+      const canonicalValue = value(canonical, root)
+      if (canonicalValue === undefined) delete converged[root]
+      else converged[root] = canonicalValue
+    }
+    converged.persistenceRevision = canonical.persistenceRevision
+    return converged
+  }
+
   private remember(canonical: ChatRecord, advanced: RendererRecordAdvance): RendererRecordAdvance {
-    const prior = this.drafts.get(canonical.appChatId)
-    if (!differs(canonical, advanced.record)) {
+    const converged =
+      advanced.conflicts.length > 0
+        ? this.convergeRecord(canonical, advanced)
+        : { ...advanced.record, persistenceRevision: canonical.persistenceRevision }
+    if (!differs(canonical, converged)) {
       if (this.drafts.delete(canonical.appChatId)) this.changed()
       return { record: canonical, pending: false, conflicts: [] }
     }
-    const priorConcrete = (prior?.conflicts ?? []).filter((key) => key !== 'persistenceRevision')
-    const currentConcrete = advanced.conflicts.filter((key) => key !== 'persistenceRevision')
-    const conflicts = [...new Set([...priorConcrete, ...currentConcrete])].filter((path) => {
-      const root = path.split('.')[0]
-      return !plainDataEqual(value(canonical, root), value(advanced.record, root))
-    })
-    // Preserve an unexplained stale revision. Once a known field conflict is
-    // acknowledged canonically, unrelated remaining draft edits can rebase.
-    if (advanced.conflicts.includes('persistenceRevision') && priorConcrete.length === 0) {
-      conflicts.push('persistenceRevision')
-    }
-    const record =
-      conflicts.length === 0
-        ? { ...advanced.record, persistenceRevision: canonical.persistenceRevision }
-        : advanced.record
-    this.drafts.set(canonical.appChatId, { canonical, record, conflicts })
+    this.drafts.set(canonical.appChatId, { canonical, record: converged, conflicts: [] })
     this.changed()
-    return { record, pending: true, conflicts }
+    return { record: converged, pending: true, conflicts: [] }
   }
 
   private overlay(base: ChatRecord, draft: ChatRecord, rendered: ChatRecord): ChatRecord {

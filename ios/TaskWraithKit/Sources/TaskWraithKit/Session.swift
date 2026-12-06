@@ -351,6 +351,9 @@ public final class E2eeSession {
 
     private func encodeAppMessage(msgId: Int, method: String, params: Data?) throws -> Data {
         var obj: [String: Any] = ["msgId": msgId, "method": method]
+        if lastDeliveredInboundMsgId > 0 {
+            obj["ack"] = lastDeliveredInboundMsgId
+        }
         if let params,
             let value = try? JSONSerialization.jsonObject(with: params, options: [.fragmentsAllowed])
         {
@@ -398,26 +401,33 @@ public final class E2eeSession {
                 tag: Base64.decode(frame.tag) ?? Data()))
         lastRecvSeq = frame.seq
         authenticatedInboundCount &+= 1
-        if let ack = frame.ack { trimReplayBuffer(ack) }
 
         // The ONLY site in the transport that can throw Foundation's
         // "isn't in the correct format" — and it sits AFTER `TWCipher.open`, so
         // the bytes are authenticated: a throw here means the Mac sealed
         // something this build cannot parse, not that the wire corrupted it.
-        // Breadcrumb the payload so a repeating throw identifies itself instead
-        // of surfacing as an unattributed banner (gated on TWK_DEBUG, like the
-        // rest of `dbg`).
+        // V8's JSON.stringify emits lone UTF-16 surrogates (e.g. from `.slice`
+        // splitting an emoji) as `\ud8xx`, which NSJSONSerialization rejects
+        // with NSCocoaErrorDomain Code=3840; repair unpaired surrogate escapes
+        // to U+FFFD before giving up.
         let obj: [String: Any]?
         do {
             obj = try JSONSerialization.jsonObject(with: plaintext) as? [String: Any]
         } catch {
-            dbg(
-                "onEncrypted PARSE-FAIL seq=\(frame.seq) bytes=\(plaintext.count) "
-                    + "head=\(String(data: plaintext.prefix(120), encoding: .utf8) ?? "<non-utf8>")")
-            throw error
+            if let repaired = Self.sanitizeUnpairedSurrogateEscapes(in: plaintext),
+                let recovered = try? JSONSerialization.jsonObject(with: repaired) as? [String: Any]
+            {
+                obj = recovered
+            } else {
+                dbg(
+                    "onEncrypted PARSE-FAIL seq=\(frame.seq) bytes=\(plaintext.count) "
+                        + "head=\(String(data: plaintext.prefix(120), encoding: .utf8) ?? "<non-utf8>")")
+                throw error
+            }
         }
         guard let obj, let method = obj["method"] as? String
         else { return }
+        if let ack = obj["ack"] as? Int { trimReplayBuffer(ack) }
         let msgId = obj["msgId"] as? Int ?? 0
 
         if method.hasPrefix("transport.") {
@@ -497,5 +507,76 @@ public final class E2eeSession {
         for entry in replayBuffer where entry.msgId > lastAckedMsgId {
             try? encryptAndSend(entry.plaintext)
         }
+    }
+
+    /// Replaces unpaired `\uD800`–`\uDFFF` JSON escape sequences with `\ufffd`,
+    /// leaving valid surrogate pairs (`\uD8xx\uDCxx`) and escaped backslashes
+    /// (`\\uD83D`) untouched. Returns `nil` when no replacement occurred.
+    static func sanitizeUnpairedSurrogateEscapes(in data: Data) -> Data? {
+        guard data.count >= 6 else { return nil }
+        var bytes = [UInt8](data)
+        let n = bytes.count
+        var changed = false
+        var i = 0
+
+        func hexNibble(_ b: UInt8) -> UInt16? {
+            switch b {
+            case 0x30...0x39: return UInt16(b - 0x30)
+            case 0x41...0x46: return UInt16(b - 0x41 + 10)
+            case 0x61...0x66: return UInt16(b - 0x61 + 10)
+            default: return nil
+            }
+        }
+
+        func readUnicodeEscape(at pos: Int) -> UInt16? {
+            guard pos + 6 <= n, bytes[pos] == 0x5C, bytes[pos + 1] == 0x75,
+                let d0 = hexNibble(bytes[pos + 2]),
+                let d1 = hexNibble(bytes[pos + 3]),
+                let d2 = hexNibble(bytes[pos + 4]),
+                let d3 = hexNibble(bytes[pos + 5])
+            else { return nil }
+            return (d0 << 12) | (d1 << 8) | (d2 << 4) | d3
+        }
+
+        func isUnescapedBackslash(at pos: Int) -> Bool {
+            var backslashes = 0
+            var k = pos
+            while k > 0 && bytes[k - 1] == 0x5C {
+                backslashes += 1
+                k -= 1
+            }
+            return backslashes % 2 == 0
+        }
+
+        func writeReplacementChar(at pos: Int) {
+            bytes[pos + 2] = 0x66  // 'f'
+            bytes[pos + 3] = 0x66  // 'f'
+            bytes[pos + 4] = 0x66  // 'f'
+            bytes[pos + 5] = 0x64  // 'd'
+            changed = true
+        }
+
+        while i + 6 <= n {
+            guard bytes[i] == 0x5C, bytes[i + 1] == 0x75, isUnescapedBackslash(at: i),
+                let code = readUnicodeEscape(at: i)
+            else {
+                i += 1
+                continue
+            }
+            if (0xD800...0xDBFF).contains(code) {
+                if let low = readUnicodeEscape(at: i + 6), (0xDC00...0xDFFF).contains(low) {
+                    i += 12
+                    continue
+                }
+                writeReplacementChar(at: i)
+                i += 6
+            } else if (0xDC00...0xDFFF).contains(code) {
+                writeReplacementChar(at: i)
+                i += 6
+            } else {
+                i += 6
+            }
+        }
+        return changed ? Data(bytes) : nil
     }
 }

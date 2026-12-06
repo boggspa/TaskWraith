@@ -2284,6 +2284,7 @@ declare global {
         error?: string
       }>
 
+      getBootUiSnapshot?: () => import('../shared/bootUiSnapshot').BootUiSnapshot | null
       getSettings: () => Promise<AppSettings>
       updateSettings: (partial: Partial<AppSettings>) => Promise<void>
       'prompt-cache:get-policy': () => Promise<PromptCacheSettings>

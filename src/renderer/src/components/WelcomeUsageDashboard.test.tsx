@@ -8,7 +8,11 @@ import {
   buildWelcomeUsageDashboardData
 } from '../lib/welcomeUsageDashboard'
 import { PI_UPSTREAM_BRANDS } from '../../../shared/piBrandTable'
-import { nextWelcomeUsageTab, WelcomeUsageDashboard } from './WelcomeUsageDashboard'
+import {
+  nextWelcomeUsageTab,
+  WelcomeUsageDashboard,
+  WelcomeUsageDashboardLoadingShell
+} from './WelcomeUsageDashboard'
 
 const modelComparisonCss = readFileSync(
   new URL('../assets/css/03-composer-welcome-activity.css', import.meta.url),
@@ -154,5 +158,17 @@ describe('WelcomeUsageDashboard', () => {
     expect(providersHtml).toContain('Mistral')
     expect(providersHtml).toContain('Muse')
     expect(providersHtml).toContain('Gemini')
+  })
+
+  it('renders dashboard loading shimmers inside the welcome-usage-dashboard container', () => {
+    const html = renderToStaticMarkup(
+      <WelcomeUsageDashboardLoadingShell workspacesTabEnabled={true} providersTabEnabled={false} />
+    )
+    expect(html).toContain('welcome-usage-dashboard welcome-usage-dashboard--loading')
+    expect(html).toContain('welcome-usage-dashboard-header')
+    expect(html).toContain('loading-skeleton--dashboard')
+    expect(html).toContain('Statistics')
+    expect(html).toContain('Workspaces')
+    expect(html).not.toContain('Providers')
   })
 })

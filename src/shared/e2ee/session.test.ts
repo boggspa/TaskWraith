@@ -406,4 +406,20 @@ describe('E2eeSession security gates (crypto review BD4)', () => {
     expect(w.macErrors).toHaveLength(0)
     expect(w.framesFromMac.filter((frame) => frame.t === 'serverHello')).toHaveLength(2)
   })
+
+  it('replaces lone UTF-16 surrogates in app payloads so NSJSONSerialization never fails with 3840', async () => {
+    const w = wire()
+    w.mac.start()
+    w.iphone.start()
+    await w.pump()
+
+    const splitEmoji = 'Ship 🚀'.slice(0, 6) // leaves lone high surrogate \uD83D
+    w.mac.sendApp('bridge.hostSnapshot', { preview: splitEmoji, valid: '✨ ok' })
+    await w.pump()
+
+    expect(w.iphoneReceived).toContainEqual({
+      method: 'bridge.hostSnapshot',
+      params: { preview: 'Ship \uFFFD', valid: '✨ ok' }
+    })
+  })
 })

@@ -186,4 +186,18 @@ struct SessionRoundTripTests {
         #expect(wire.iphone.drainMessages().isEmpty)  // tag failed → never delivered
         #expect(wire.iphone.takeError() != nil)
     }
+
+    @Test("sanitizes unpaired UTF-16 surrogate escapes in JSON instead of throwing decode error 3840")
+    func unpairedSurrogateSanitizer() throws {
+        let raw = Data(
+            #"{"msgId":1,"method":"bridge.hostSnapshot","params":{"badHigh":"hi \ud83d","badLow":"\ude80","goodPair":"\ud83d\ude80","escapedSlash":"\\ud83d"}}"#
+                .utf8)
+        let repaired = try #require(E2eeSession.sanitizeUnpairedSurrogateEscapes(in: raw))
+        let parsed = try JSONSerialization.jsonObject(with: repaired) as? [String: Any]
+        let params = parsed?["params"] as? [String: Any]
+        #expect(params?["badHigh"] as? String == "hi \u{FFFD}")
+        #expect(params?["badLow"] as? String == "\u{FFFD}")
+        #expect(params?["goodPair"] as? String == "🚀")
+        #expect(params?["escapedSlash"] as? String == #"\ud83d"#)
+    }
 }

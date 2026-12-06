@@ -482,4 +482,51 @@ describe('taskwraith-relay authenticated handoff', () => {
     await new Promise((r) => setTimeout(r, 30))
     expect(macMessages).toContain('{"t":"still-seated"}')
   })
+
+  it('forwards multi-megabyte snapshot frames and closes iphone seat when mac disconnects', async () => {
+    relay = await createRelayServer({})
+    const url = `ws://127.0.0.1:${relay.port}/v1/session/${SESSION_ID}`
+    const macId = generateIdentityKeyPair()
+    const iphoneId = generateIdentityKeyPair()
+
+    const macEstablished = deferred<void>()
+    const iphoneEstablished = deferred<void>()
+    const iphoneGotSnapshot = deferred<{ method: string; params: unknown }>()
+
+    const mac = await connectEndpoint(url, 'mac', (send) => ({
+      role: 'mac',
+      sessionId: SESSION_ID,
+      identityKeyPair: macId,
+      send,
+      onAppMessage: () => undefined,
+      onEstablished: () => macEstablished.resolve(),
+      trustPeer: () => true
+    }))
+    const iphone = await connectEndpoint(url, 'iphone', (send) => ({
+      role: 'iphone',
+      sessionId: SESSION_ID,
+      identityKeyPair: iphoneId,
+      peerIdentityPublicKey: macId.publicKey,
+      send,
+      onAppMessage: (method, params) => {
+        if (method === 'bridge.hostSnapshot') iphoneGotSnapshot.resolve({ method, params })
+      },
+      onEstablished: () => iphoneEstablished.resolve()
+    }))
+
+    mac.session.start()
+    iphone.session.start()
+    await Promise.all([macEstablished.promise, iphoneEstablished.promise])
+
+    // > 1.2 MiB plaintext (~1.6 MiB base64 encrypted frame) exceeds the old 1 MiB cap.
+    const largeBlob = 'x'.repeat(1_250_000)
+    mac.session.sendApp('bridge.hostSnapshot', { blob: largeBlob })
+    const snapshot = await iphoneGotSnapshot.promise
+    expect((snapshot.params as { blob: string }).blob.length).toBe(1_250_000)
+
+    const iphoneClosed = deferred<number>()
+    iphone.ws.on('close', (code) => iphoneClosed.resolve(code))
+    mac.ws.close()
+    expect(await iphoneClosed.promise).toBe(4008)
+  })
 })

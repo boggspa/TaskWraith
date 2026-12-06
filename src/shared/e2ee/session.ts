@@ -49,6 +49,26 @@ const NONCE_BYTES = 16
 const DEFAULT_BUFFER_MAX_MSGS = 500
 const DEFAULT_BUFFER_MAX_BYTES = 10 * 1024 * 1024
 
+function toWellFormedString(value: string): string {
+  if (typeof value.toWellFormed === 'function') return value.toWellFormed()
+  return value.replace(
+    /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g,
+    '\uFFFD'
+  )
+}
+
+/**
+ * V8's JSON.stringify emits lone UTF-16 surrogates (e.g. from `.slice(0, max)`
+ * splitting an emoji) as `\ud8xx`, which Apple's NSJSONSerialization rejects
+ * with NSCocoaErrorDomain Code=3840. Replace unpaired surrogates with U+FFFD
+ * before sealing so every encrypted frame is strict RFC 8259 / I-JSON.
+ */
+function stringifyWellFormedAppMessage(message: AppMessage): string {
+  return JSON.stringify(message, (_key, value: unknown) =>
+    typeof value === 'string' ? toWellFormedString(value) : value
+  )
+}
+
 export interface E2eeSessionOptions {
   role: Role
   sessionId: string
@@ -414,7 +434,12 @@ export class E2eeSession {
     if (!this.established) throw new Error('session not established')
     const msgId = this.nextOutboundMsgId++
     const plaintext = Buffer.from(
-      JSON.stringify({ msgId, method, params, ack: this.lastDeliveredInboundMsgId || null } as AppMessage),
+      stringifyWellFormedAppMessage({
+        msgId,
+        method,
+        params,
+        ack: this.lastDeliveredInboundMsgId || null
+      }),
       'utf8'
     )
     this.bufferOutbound({ msgId, plaintext })
@@ -424,12 +449,12 @@ export class E2eeSession {
   /** Transport control message (ping/pong/resume) — not buffered, no msgId. */
   private sendControl(method: string, params?: unknown): void {
     const plaintext = Buffer.from(
-      JSON.stringify({
+      stringifyWellFormedAppMessage({
         msgId: 0,
         method,
         params,
         ack: this.lastDeliveredInboundMsgId || null
-      } as AppMessage),
+      }),
       'utf8'
     )
     this.encryptAndSend(plaintext)

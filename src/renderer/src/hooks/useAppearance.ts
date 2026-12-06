@@ -46,6 +46,8 @@ import { DEFAULT_TRANSCRIPT_TEXT_SIZE, resolveTranscriptTextSize } from '../lib/
 import { DEFAULT_TRANSCRIPT_WIDTH, resolveTranscriptWidth } from '../lib/transcriptWidth'
 import { MIN_RIGHT_PANEL_WIDTH, MAX_RIGHT_PANEL_WIDTH } from '../lib/panelWidths'
 import { startupSettingsRequest } from '../lib/startupSettingsCache'
+import { extractBootUiSnapshot, type BootUiSnapshot } from '../../../shared/bootUiSnapshot'
+import { readBootUiSnapshot, writeBootUiSnapshot } from '../lib/bootUiCache'
 
 const DEFAULT_ADVANCED_FX: AppSettings['advancedFx'] = {
   agentAura: true,
@@ -290,14 +292,82 @@ export function resolveRefractionEnabled(input: {
   return !input.reduceTransparency && input.refraction
 }
 
+function applySnapshotToState(base: AppearanceState, snapshot: BootUiSnapshot): AppearanceState {
+  const legacyFunFx = getLegacyFunFxSettingsFromLocalStorage()
+  const funFxMode = isFunFxMode(snapshot.funFxMode) ? snapshot.funFxMode : legacyFunFx.funFxMode
+  const funFxEnabled =
+    typeof snapshot.funFxEnabled === 'boolean' ? snapshot.funFxEnabled : legacyFunFx.funFxEnabled
+  const themeAppearance = resolveSystemThemeAppearance(
+    snapshot.themeAppearance,
+    'system'
+  ) as ThemeAppearance
+  return {
+    ...base,
+    mode: snapshot.appearanceMode || 'soft_glass',
+    visualEffectStyle: snapshot.visualEffectStyle || 'auto',
+    themeAppearance,
+    themeCornerStyle: snapshot.themeCornerStyle || 'rounded',
+    themeAccentStyle: snapshot.themeAccentStyle || 'system',
+    themeAccentColor: normalizeThemeAccentColor(snapshot.themeAccentColor),
+    appIconVariant: snapshot.appIconVariant || DEFAULT_APP_ICON_VARIANT,
+    userBubbleColor: snapshot.userBubbleColor || 'system',
+    diffStatColors: normalizeDiffStatColors(snapshot.diffStatColors),
+    agentThemeTokens: normalizeAgentThemeTokenOverrides(snapshot.agentThemeTokens),
+    promptSurfaceStyle: snapshot.promptSurfaceStyle || 'liquid_glass',
+    fanoutLaneLayout: resolveFanoutLaneLayout(snapshot.fanoutLaneLayout),
+    defaultTranscriptView: resolveTranscriptView(snapshot.defaultTranscriptView),
+    transcriptTextSize: resolveTranscriptTextSize(snapshot.transcriptTextSize),
+    transcriptWidth: resolveTranscriptWidth(snapshot.transcriptWidth),
+    composerStyle: snapshot.composerStyle || 'default',
+    transcriptFontFamily: normalizeFontFamily(
+      snapshot.transcriptFontFamily,
+      FONT_STACKS.taskwraith
+    ),
+    composerFontFamily: normalizeComposerFontFamily(snapshot.composerFontFamily),
+    funFxEnabled,
+    funFxMode,
+    advancedFx: normalizeAdvancedFx(
+      snapshot.advancedFx,
+      funFxMode === 'off' ? DEFAULT_ADVANCED_FX.intensity : funFxMode
+    ),
+    reduceTransparency: Boolean(snapshot.reduceTransparency || base.reduceTransparency),
+    reduceMotion: Boolean(snapshot.reduceMotion || base.reduceMotion),
+    compactDensity: Boolean(snapshot.compactDensity),
+    liveActivityViewport: snapshot.liveActivityViewport !== false,
+    showInspector: false,
+    inspectorWidth: normalizeAppearanceDimension(
+      snapshot.inspectorWidth,
+      DEFAULT_INSPECTOR_WIDTH,
+      MIN_INSPECTOR_WIDTH,
+      MAX_INSPECTOR_WIDTH
+    ),
+    sidebarWidth: normalizeAppearanceDimension(
+      snapshot.sidebarWidth,
+      DEFAULT_SIDEBAR_WIDTH,
+      MIN_SIDEBAR_WIDTH,
+      MAX_SIDEBAR_WIDTH
+    ),
+    sidebarOpacity: normalizePaneOpacity(snapshot.sidebarOpacity),
+    mainPaneOpacity: normalizePaneOpacity(snapshot.mainPaneOpacity),
+    sidebarOpacityOverride: Boolean(snapshot.sidebarOpacityOverride),
+    mainPaneOpacityOverride: Boolean(snapshot.mainPaneOpacityOverride)
+  }
+}
+
 export function useAppearance() {
-  const [state, setState] = useState<AppearanceState>(getInitialState)
-  const [loaded, setLoaded] = useState(false)
+  const [initialBootSnapshot] = useState<BootUiSnapshot | null>(() => readBootUiSnapshot())
+  const [state, setState] = useState<AppearanceState>(() => {
+    const base = getInitialState()
+    return initialBootSnapshot ? applySnapshotToState(base, initialBootSnapshot) : base
+  })
+  const [loaded, setLoaded] = useState<boolean>(() => initialBootSnapshot !== null)
 
   useEffect(() => {
     startupSettingsRequest
       .request()
       .then((settings: AppSettings) => {
+        const snapshot = extractBootUiSnapshot(settings)
+        writeBootUiSnapshot(snapshot)
         const legacyFunFx = getLegacyFunFxSettingsFromLocalStorage()
         const funFxMode = isFunFxMode(settings.funFxMode)
           ? settings.funFxMode
@@ -313,76 +383,7 @@ export function useAppearance() {
         if (settings.themeAppearance && settings.themeAppearance !== themeAppearance) {
           window.api.updateSettings({ themeAppearance }).catch(() => {})
         }
-        setState((prev) => ({
-          // Spread first so state that is NOT a stored setting survives this
-          // literal. `systemAccentColor` is read over its own IPC and usually
-          // lands before the settings file does, so a plain object literal
-          // here silently threw the OS accent away on every launch that won
-          // the race. Every persisted field below still overwrites its own key.
-          ...prev,
-          mode: settings.appearanceMode || 'soft_glass',
-          visualEffectStyle: settings.visualEffectStyle || 'auto',
-          themeAppearance,
-          themeCornerStyle: settings.themeCornerStyle || 'rounded',
-          themeAccentStyle: settings.themeAccentStyle || 'system',
-          themeAccentColor: normalizeThemeAccentColor(settings.themeAccentColor),
-          appIconVariant: settings.appIconVariant || DEFAULT_APP_ICON_VARIANT,
-          userBubbleColor: settings.userBubbleColor || 'system',
-          diffStatColors: normalizeDiffStatColors(settings.diffStatColors),
-          agentThemeTokens: normalizeAgentThemeTokenOverrides(settings.agentThemeTokens),
-          promptSurfaceStyle: settings.promptSurfaceStyle || 'liquid_glass',
-          // Absent (every settings file written before the setting existed, and
-          // every fresh install) reads as the DEFAULT layout; only an explicit
-          // choice overrides it. See resolveFanoutLaneLayout.
-          fanoutLaneLayout: resolveFanoutLaneLayout(settings.fanoutLaneLayout),
-          // Same contract, one seam: absent (or unreadable) means "follow the
-          // default", never a pin. This is the ONE place absence is resolved —
-          // every consumer downstream reads a concrete view.
-          defaultTranscriptView: resolveTranscriptView(settings.defaultTranscriptView),
-          // Absence resolves to `default` — scale exactly 1, i.e. the size every
-          // estimate constant in the virtualiser was measured at. Resolved HERE
-          // and nowhere else, so no consumer re-decides what "unset" means.
-          transcriptTextSize: resolveTranscriptTextSize(settings.transcriptTextSize),
-          // Absence resolves to `medium` — no attribute stamped, i.e. the column
-          // every pane already renders. Resolved HERE and nowhere else, so no
-          // consumer re-decides what "unset" means.
-          transcriptWidth: resolveTranscriptWidth(settings.transcriptWidth),
-          composerStyle: settings.composerStyle || 'default',
-          transcriptFontFamily: normalizeFontFamily(
-            settings.transcriptFontFamily,
-            FONT_STACKS.taskwraith
-          ),
-          composerFontFamily: normalizeComposerFontFamily(settings.composerFontFamily),
-          funFxEnabled,
-          funFxMode,
-          advancedFx: normalizeAdvancedFx(
-            settings.advancedFx,
-            funFxMode === 'off' ? DEFAULT_ADVANCED_FX.intensity : funFxMode
-          ),
-          reduceTransparency: settings.reduceTransparency || getInitialState().reduceTransparency,
-          reduceMotion: settings.reduceMotion || getInitialState().reduceMotion,
-          compactDensity: settings.compactDensity || false,
-          liveActivityViewport: settings.liveActivityViewport !== false,
-          // Do not hydrate stale persisted `showInspector: true`; a cold launch should
-          // start with the right dock closed until the user explicitly opens it.
-          showInspector: false,
-          inspectorWidth: normalizeAppearanceDimension(
-            settings.inspectorWidth,
-            DEFAULT_INSPECTOR_WIDTH,
-            MIN_INSPECTOR_WIDTH,
-            MAX_INSPECTOR_WIDTH
-          ),
-          sidebarWidth: normalizeAppearanceDimension(
-            settings.sidebarWidth,
-            DEFAULT_SIDEBAR_WIDTH,
-            MIN_SIDEBAR_WIDTH,
-            MAX_SIDEBAR_WIDTH
-          ),
-          sidebarOpacity: normalizePaneOpacity(settings.sidebarOpacity),
-          mainPaneOpacity: normalizePaneOpacity(settings.mainPaneOpacity),
-          sidebarOpacityOverride: Boolean(settings.sidebarOpacityOverride),
-          mainPaneOpacityOverride: Boolean(settings.mainPaneOpacityOverride)
-        }))
+        setState((prev) => applySnapshotToState(prev, { ...snapshot, themeAppearance }))
         if (typeof settings.funFxEnabled !== 'boolean' || !isFunFxMode(settings.funFxMode)) {
           window.api
             .updateSettings({
@@ -562,10 +563,8 @@ export function useAppearance() {
   }, [])
 
   useLayoutEffect(() => {
-    if (loaded) {
-      applyToDocument(state)
-    }
-  }, [state, loaded, applyToDocument])
+    applyToDocument(state)
+  }, [state, applyToDocument])
 
   // The OS accent is HOST state, not a stored preference: read it once at
   // mount and follow it live. It deliberately never joins the `update` write —
@@ -644,7 +643,40 @@ export function useAppearance() {
         )
         next.sidebarOpacity = normalizePaneOpacity(next.sidebarOpacity)
         next.mainPaneOpacity = normalizePaneOpacity(next.mainPaneOpacity)
-        // Persist to store
+        // Persist to boot UI cache + store
+        writeBootUiSnapshot({
+          appearanceMode: next.mode,
+          visualEffectStyle: next.visualEffectStyle,
+          themeAppearance: next.themeAppearance,
+          themeCornerStyle: next.themeCornerStyle,
+          themeAccentStyle: next.themeAccentStyle,
+          themeAccentColor: next.themeAccentColor,
+          userBubbleColor: next.userBubbleColor,
+          diffStatColors: next.diffStatColors,
+          agentThemeTokens: next.agentThemeTokens,
+          appIconVariant: next.appIconVariant,
+          promptSurfaceStyle: next.promptSurfaceStyle,
+          fanoutLaneLayout: next.fanoutLaneLayout,
+          defaultTranscriptView: next.defaultTranscriptView,
+          transcriptTextSize: next.transcriptTextSize,
+          transcriptWidth: next.transcriptWidth,
+          composerStyle: next.composerStyle,
+          transcriptFontFamily: next.transcriptFontFamily,
+          composerFontFamily: next.composerFontFamily,
+          funFxEnabled: next.funFxEnabled,
+          funFxMode: next.funFxMode,
+          advancedFx: next.advancedFx,
+          reduceTransparency: next.reduceTransparency,
+          reduceMotion: next.reduceMotion,
+          compactDensity: next.compactDensity,
+          liveActivityViewport: next.liveActivityViewport,
+          inspectorWidth: next.inspectorWidth,
+          sidebarWidth: next.sidebarWidth,
+          sidebarOpacity: next.sidebarOpacity,
+          mainPaneOpacity: next.mainPaneOpacity,
+          sidebarOpacityOverride: next.sidebarOpacityOverride,
+          mainPaneOpacityOverride: next.mainPaneOpacityOverride
+        })
         window.api
           .updateSettings({
             appearanceMode: next.mode,

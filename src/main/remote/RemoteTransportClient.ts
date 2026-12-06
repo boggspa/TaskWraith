@@ -191,6 +191,7 @@ export class RemoteTransportClient {
   private openSocket(): void {
     if (this.disposed) return
     this.clearCandidates()
+    const previousSession = this.session
     let activeSocket: TransportSocket | null = null
     this.session = this.buildSession({
       send: (frame: E2eeFrame) => {
@@ -200,6 +201,9 @@ export class RemoteTransportClient {
       },
       trustPeer: (peerRaw, code) => this.decideTrust(peerRaw, code)
     })
+    if (previousSession) {
+      this.session.adoptAppState(previousSession)
+    }
 
     const url = `${this.relayUrl.replace(/\/$/, '')}/v1/session/${this.sessionId}`
     activeSocket = this.opts.socketFactory(
