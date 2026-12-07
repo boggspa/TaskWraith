@@ -72,6 +72,9 @@ describe('resolvePiUpstreamBrand', () => {
     // anonymous namespace, so it wears the stealth gold with no new override.
     expect(resolvePiUpstreamBrand('openrouter/stealth/space-bunny-alpha')?.label).toBe('Stealth')
     expect(resolvePiUpstreamBrand('openrouter/stealth/space-bunny-alpha')?.hueClass).toBe('stealth')
+    // Tinsel Alpha (2026-12-04) is the same anonymous namespace again.
+    expect(resolvePiUpstreamBrand('openrouter/stealth/tinsel-alpha')?.label).toBe('Stealth')
+    expect(resolvePiUpstreamBrand('openrouter/stealth/tinsel-alpha')?.hueClass).toBe('stealth')
     // Pareto 26.10 Preview (2026-10-01) is the same vendor namespace as the
     // stable route, so it wears the Unbiased override with no new entry.
     expect(resolvePiUpstreamBrand('openrouter/unbiased/pareto-26.10-preview')?.hueClass).toBe(
@@ -153,6 +156,7 @@ describe('resolvePiModelLabel', () => {
     )
     expect(resolvePiModelLabel('openrouter/inclusionai/ling-3.1-flash')).toBe('Ling 3.1 Flash')
     expect(resolvePiModelLabel('openrouter/apodex/apodex-1.1-mini:free')).toBe('Apodex 1.1 Mini')
+    expect(resolvePiModelLabel('openrouter/stealth/tinsel-alpha')).toBe('Tinsel Alpha')
   })
 
   it('humanises the new OpenRouter free-model wire ids', () => {

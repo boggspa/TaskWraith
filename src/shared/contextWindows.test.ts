@@ -244,4 +244,13 @@ describe('resolveContextWindow provider-specific Grok windows', () => {
     expect(knownModelContextWindow('openrouter/inclusionai/ling-3.1-flash')).toBe(262_144)
     expect(knownModelContextWindow('openrouter/apodex/apodex-1.1-mini:free')).toBe(262_144)
   })
+
+  it('carries the 1,048,576 window for Pi Tinsel Alpha on the table itself', () => {
+    // The Models API reports context_length 1,048,576 for stealth/tinsel-alpha
+    // (the model page rounds the display to 1.05M). Pinned with
+    // knownModelContextWindow because the Pi provider fallback (1_000_000)
+    // would otherwise hide a dropped row.
+    expect(knownModelContextWindow('openrouter/stealth/tinsel-alpha')).toBe(1_048_576)
+    expect(resolveContextWindow('pi', 'openrouter/stealth/tinsel-alpha')).toBe(1_048_576)
+  })
 })

@@ -82,6 +82,8 @@ describe('derived reasoning offers', () => {
       'xhigh',
       'max'
     ])
+    // Tinsel Alpha is mandatory with supported_efforts ["max"] only: one stop.
+    expect(efforts('pi', 'openrouter/stealth/tinsel-alpha')).toEqual(['max'])
     // The 2026-10 trio: no axis on Pareto 26.10 Preview, on/off on the others.
     expect(efforts('pi', 'openrouter/unbiased/pareto-26.10-preview')).toEqual([])
     expect(efforts('pi', 'openrouter/inclusionai/ling-3.1-flash')).toEqual(['off', 'high'])

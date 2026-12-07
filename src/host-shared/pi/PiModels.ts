@@ -818,6 +818,25 @@ export const PI_STATIC_MODELS: readonly PiModelDefinition[] = [
     maxOutputTokens: 235_929,
     thinking: true,
     images: false
+  },
+  {
+    // Tinsel Alpha — a free stealth preview from an anonymous lab, released
+    // 2026-12-04, built for high-volume coding and tool-use tasks. Like Space
+    // Bunny Alpha it reasons on every turn: OpenRouter's reasoning block is
+    // `mandatory: true` with supported_efforts ["max"] only and a Max default,
+    // so the ladder is a single Max stop with no Off. Text + image + video +
+    // file + audio in; video/file/audio are not advertised because the Pi RPC
+    // transport carries text and image only. The endpoint caps completions at
+    // 943,718 tokens. Verified against the OpenRouter Models API + /endpoints
+    // on 2026-12-07.
+    wireId: 'openrouter/stealth/tinsel-alpha',
+    upstream: 'openrouter',
+    modelId: 'stealth/tinsel-alpha',
+    label: 'Tinsel Alpha',
+    contextWindow: 1_048_576,
+    maxOutputTokens: 943_718,
+    thinking: true,
+    images: true
   }
 ]
 

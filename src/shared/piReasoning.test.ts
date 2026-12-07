@@ -64,7 +64,11 @@ describe('resolvePiReasoningSupport', () => {
     // Dropping any row hands it the 7-stop fallback the gateway ignores.
     ['openrouter/unbiased/pareto-26.10-preview', []],
     ['openrouter/inclusionai/ling-3.1-flash', ['off', 'high']],
-    ['openrouter/apodex/apodex-1.1-mini:free', ['off', 'high']]
+    ['openrouter/apodex/apodex-1.1-mini:free', ['off', 'high']],
+    // Tinsel Alpha marks reasoning mandatory with supported_efforts ["max"]
+    // only: a single Max stop, no Off and no lower rung. Dropping the row
+    // would hand it the 7-stop fallback — an Off the route cannot honour.
+    ['openrouter/stealth/tinsel-alpha', ['max']]
   ]
 
   it.each(CASES)('gives %s exactly %j', (wireId, efforts) => {
@@ -111,6 +115,8 @@ describe('resolvePiReasoningSupport', () => {
     }
     // OpenRouter reports Space Bunny Alpha's reasoning as `mandatory: true`.
     expect(resolvePiReasoningSupport('openrouter/stealth/space-bunny-alpha').canDisable).toBe(false)
+    // Tinsel Alpha is mandatory too, with Max as its only supported effort.
+    expect(resolvePiReasoningSupport('openrouter/stealth/tinsel-alpha').canDisable).toBe(false)
   })
 
   it('keeps the full ladder for an unlisted or unset model', () => {
@@ -177,6 +183,9 @@ describe('defaultPiReasoningEffort', () => {
     // OpenRouter's own default_effort for this route, so a fresh seat runs at
     // what the gateway would pick with no effort sent at all.
     expect(defaultPiReasoningEffort('openrouter/stealth/space-bunny-alpha')).toBe('max')
+    // Tinsel Alpha's supported_efforts are ["max"] only, so Max is both the
+    // only stop and the gateway default.
+    expect(defaultPiReasoningEffort('openrouter/stealth/tinsel-alpha')).toBe('max')
     // Both toggle routes start with reasoning on, which is the gateway default.
     expect(defaultPiReasoningEffort('openrouter/inclusionai/ling-3.1-flash')).toBe('high')
     expect(defaultPiReasoningEffort('openrouter/apodex/apodex-1.1-mini:free')).toBe('high')
@@ -250,6 +259,18 @@ describe('normalizePiReasoningEffortForModel', () => {
     }
     expect(normalizePiReasoningEffortForModel(model, 'off')).toBe('max')
     expect(normalizePiReasoningEffortForModel(model, 'minimal')).toBe('max')
+    expect(normalizePiReasoningEffortForModel(model, 'ultracode')).toBe('max')
+  })
+
+  // Tinsel Alpha's supported_efforts are ["max"] only, so Max must reach argv
+  // as itself while every other Pi stop — including Off — folds onto the Max
+  // default, never into a `--thinking off` the route cannot honour.
+  it('passes Tinsel Alpha Max through and folds every other stop onto it', () => {
+    const model = 'openrouter/stealth/tinsel-alpha'
+    expect(normalizePiReasoningEffortForModel(model, 'max')).toBe('max')
+    for (const effort of ['off', 'minimal', 'low', 'medium', 'high', 'xhigh'] as const) {
+      expect(normalizePiReasoningEffortForModel(model, effort)).toBe('max')
+    }
     expect(normalizePiReasoningEffortForModel(model, 'ultracode')).toBe('max')
   })
 })

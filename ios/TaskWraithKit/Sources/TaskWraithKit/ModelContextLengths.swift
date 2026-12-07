@@ -140,6 +140,7 @@ public enum ModelContextLengths {
                 (id: "openrouter/unbiased/pareto-26.10-preview", label: "Pareto 26.10 Preview"),
                 (id: "openrouter/inclusionai/ling-3.1-flash", label: "Ling 3.1 Flash"),
                 (id: "openrouter/apodex/apodex-1.1-mini:free", label: "Apodex 1.1 Mini"),
+                (id: "openrouter/stealth/tinsel-alpha", label: "Tinsel Alpha"),
             ]
         case "grok":
             return [

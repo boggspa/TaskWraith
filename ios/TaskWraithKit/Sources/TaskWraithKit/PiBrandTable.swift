@@ -157,6 +157,7 @@ public enum PiBrandTable {
         "openrouter/unbiased/pareto-26.10-preview": "Pareto 26.10 Preview",
         "openrouter/inclusionai/ling-3.1-flash": "Ling 3.1 Flash",
         "openrouter/apodex/apodex-1.1-mini:free": "Apodex 1.1 Mini",
+        "openrouter/stealth/tinsel-alpha": "Tinsel Alpha",
     ]
 
     /// Split a Pi wire id on the FIRST slash: upstream vs pi model id.

@@ -481,13 +481,14 @@ lane, and their metadata is written into the run's isolated Pi home at launch.
 | **Pareto 26.10 Preview** `openrouter/unbiased/pareto-26.10-preview` | —            | —    | Unbiased's preview of the next Pareto, released 2026-10-01 and hosted by that one provider. 1,048,576 context, 131,072 output, text + image input, $0.80/$3.20 per Mtok with $0.03 cache read — a quarter of the stable route's price with four times its window. It is a preview and may change without notice; the stable **Pareto** row above stays listed for unchanging behaviour. **Reasoning is not configurable**: supported_parameters are `max_tokens`, `temperature`, `tool_choice`, `tools` and `top_p`. |
 | **Ling 3.1 Flash** `openrouter/inclusionai/ling-3.1-flash` | Off / High   | —    | inclusionAI's hybrid-reasoning mixture-of-experts model, released 2026-10-02: 25B active parameters out of 560B. Served free by one host (Novita). 262,144 context, 32,768 output, text only, tools. $0.00/$0.00; the id carries no `:free` suffix, so a later price would land on this same route. Reasoning is on by default and can be switched off; the endpoint advertises no effort values, so the picker is a toggle. |
 | **Apodex 1.1 Mini (OpenRouter Free)** `openrouter/apodex/apodex-1.1-mini:free` | Off / High | — | Apodex's reasoning-first model for long-horizon research and forecasting, released 2026-10-01. Served free by one host (Novita, BF16). 262,144 context, 235,929 output, text only, tools and structured output. $0.00/$0.00. Same reasoning surface as Ling 3.1 Flash: a toggle with no effort values. |
+| **Tinsel Alpha** `openrouter/stealth/tinsel-alpha` | Max (fixed) | — | A free stealth preview released 2026-12-04: OpenRouter forwards every request to one anonymous provider ("Stealth") and states it is not the model's developer, owner or provider. A small model aimed at high-volume coding and tool-use tasks. 1,048,576 context (shown as 1.05M), 943,718 output per the endpoint, text + image input (the route also takes video, file and audio, which the Pi transport does not carry), tools and structured output. $0.00/$0.00 — free for the preview only. **Reasoning is always on at Max**: OpenRouter marks it mandatory with `supported_efforts` `["max"]` only, so there is no Off and no lower rung, and a fresh seat starts on Max, the gateway's own default. No retirement date: OpenRouter publishes no sunset (`expiration_date` is null), so the row stays offered until the route is withdrawn. |
 
 Pi sends `--thinking` only when a reasoning choice is set, and every picker is
 filtered through the selected route's own ladder. Boolean routes expose only
 Off and High; always-on routes hide Off; Inkling, Mercury, the Nex-N2.5 pair and
 the Sakana Fugu pair keep Off and Minimal distinct and omit unsupported Extra
 High; Space Bunny Alpha is always-on with a full Low-to-Max ladder, Extra High
-included. UltraTask/top-tier requests clamp to the
+included; Tinsel Alpha is always-on with Max as its only stop. UltraTask/top-tier requests clamp to the
 selected model's real ceiling instead of forwarding a level that route ignores.
 Leaving the control unset preserves the upstream default.
 

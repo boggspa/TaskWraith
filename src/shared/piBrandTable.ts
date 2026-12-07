@@ -157,7 +157,8 @@ export const PI_MODEL_LABELS: Readonly<Record<string, string>> = {
   'openrouter/stealth/space-bunny-alpha': 'Space Bunny Alpha',
   'openrouter/unbiased/pareto-26.10-preview': 'Pareto 26.10 Preview',
   'openrouter/inclusionai/ling-3.1-flash': 'Ling 3.1 Flash',
-  'openrouter/apodex/apodex-1.1-mini:free': 'Apodex 1.1 Mini'
+  'openrouter/apodex/apodex-1.1-mini:free': 'Apodex 1.1 Mini',
+  'openrouter/stealth/tinsel-alpha': 'Tinsel Alpha'
 }
 
 /**

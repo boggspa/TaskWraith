@@ -1436,6 +1436,9 @@ describe('mistral configurable reasoning support', () => {
       'xhigh',
       'max'
     ])
+    // Tinsel Alpha's reasoning is mandatory with supported_efforts ["max"]
+    // only: a single Max stop, no Off and no lower rung.
+    expect(values('openrouter/stealth/tinsel-alpha')).toEqual(['max'])
     // Ling 3.1 Flash and Apodex 1.1 Mini are bare on/off toggles; Pareto 26.10
     // Preview has no reasoning axis at all.
     expect(values('openrouter/inclusionai/ling-3.1-flash')).toEqual(['off', 'high'])
@@ -1459,6 +1462,7 @@ describe('mistral configurable reasoning support', () => {
     expect(seat('deepseek/deepseek-v4-pro')).toBe('high')
     expect(seat('openrouter/z-ai/glm-5.2')).toBe('high')
     expect(seat('openrouter/stealth/space-bunny-alpha')).toBe('max')
+    expect(seat('openrouter/stealth/tinsel-alpha')).toBe('max')
     expect(seat('openrouter/inclusionai/ling-3.1-flash')).toBe('high')
     expect(seat('openrouter/apodex/apodex-1.1-mini:free')).toBe('high')
     expect(seat('openrouter/unbiased/pareto-26.10-preview')).toBeUndefined()

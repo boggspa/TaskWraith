@@ -102,6 +102,7 @@ public enum ContextWindows {
         "openrouter/unbiased/pareto-26.10-preview": 1_048_576,
         "openrouter/inclusionai/ling-3.1-flash": 262_144,
         "openrouter/apodex/apodex-1.1-mini:free": 262_144,
+        "openrouter/stealth/tinsel-alpha": 1_048_576,
         "openrouter/sakana/fugu-max": 1_000_000,
         "openrouter/sakana/fugu-ultra-v2": 1_000_000,
         "deepseek/deepseek-v4-pro": 1_000_000,

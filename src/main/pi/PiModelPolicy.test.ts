@@ -69,7 +69,8 @@ describe('piModelPolicyVerdict', () => {
       'stealth/space-bunny-alpha',
       'unbiased/pareto-26.10-preview',
       'inclusionai/ling-3.1-flash',
-      'apodex/apodex-1.1-mini:free'
+      'apodex/apodex-1.1-mini:free',
+      'stealth/tinsel-alpha'
     ])
   })
 
@@ -221,7 +222,8 @@ describe('catalog/policy lockstep', () => {
       'openrouter/stealth/space-bunny-alpha',
       'openrouter/unbiased/pareto-26.10-preview',
       'openrouter/inclusionai/ling-3.1-flash',
-      'openrouter/apodex/apodex-1.1-mini:free'
+      'openrouter/apodex/apodex-1.1-mini:free',
+      'openrouter/stealth/tinsel-alpha'
     ])
   })
 

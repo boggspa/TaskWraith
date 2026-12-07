@@ -2012,6 +2012,16 @@ export const BAKED_IN_RATES: Record<ProviderId, ProviderRateTable> = {
         lastVerified: RATE_TABLE_VERSION,
         notes:
           'Free OpenRouter route served by Novita (verified 2026-10-04); mirrors cost 0/0 in PiOpenRouterModelRegistration.'
+      },
+      {
+        modelId: 'openrouter/stealth/tinsel-alpha',
+        inputUsdPerMillion: 0,
+        outputUsdPerMillion: 0,
+        freeModel: true,
+        sourceUrl: 'https://openrouter.ai/stealth/tinsel-alpha',
+        lastVerified: RATE_TABLE_VERSION,
+        notes:
+          'Free stealth preview (verified 2026-12-07); mirrors cost 0/0 in PiOpenRouterModelRegistration. Free for the duration of the preview only — if the route is ever relisted at a price this row must be re-verified before it prices another run.'
       }
     ]
   },

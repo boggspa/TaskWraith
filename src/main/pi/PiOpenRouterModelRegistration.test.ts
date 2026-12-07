@@ -489,6 +489,72 @@ describe('writePiOpenRouterModelRegistration', () => {
     })
   })
 
+  it('registers Tinsel Alpha as a mandatory-reasoning route with Max as its only stop', () => {
+    const entry = PI_OPENROUTER_CUSTOM_MODELS.find(
+      (model) => model.modelId === 'stealth/tinsel-alpha'
+    )
+    const maxOnly = {
+      // OpenRouter marks reasoning `mandatory: true` with supported_efforts
+      // ["max"] only, so every other Pi stop maps to null — a null is what
+      // stops Pi sending an effort the gateway would drop.
+      off: null,
+      minimal: null,
+      low: null,
+      medium: null,
+      high: null,
+      xhigh: null,
+      max: 'max'
+    }
+    expect(entry).toEqual({
+      modelId: 'stealth/tinsel-alpha',
+      label: 'Tinsel Alpha',
+      reasoning: true,
+      thinkingLevelMap: maxOnly,
+      // The route also takes video, file and audio; the Pi RPC transport
+      // carries text and image only, so those are deliberately not advertised.
+      input: ['text', 'image'],
+      contextWindow: 1_048_576,
+      maxTokens: 943_718,
+      cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }
+    })
+    expect(entry).not.toHaveProperty('reasoningControl')
+
+    // Pi's own rule (pi-ai `getSupportedThinkingLevels`, 0.84.2): a null entry
+    // removes a level, and xhigh/max exist only when mapped. The stops Pi
+    // accepts must be exactly the stops TaskWraith offers — otherwise an
+    // offered stop is clamped to a neighbour before it reaches OpenRouter.
+    const piAccepts = PI_FULL_LADDER.filter((level) => {
+      const mapped = entry?.thinkingLevelMap?.[level]
+      if (mapped === null) return false
+      if (level === 'xhigh' || level === 'max') return mapped !== undefined
+      return true
+    })
+    expect(piAccepts).toEqual(
+      resolvePiReasoningSupport('openrouter/stealth/tinsel-alpha').efforts
+    )
+
+    const home = isolatedHome()
+    expect(
+      writePiOpenRouterModelRegistration({
+        isolatedHomeDir: home,
+        modelId: 'stealth/tinsel-alpha'
+      })
+    ).toBe(true)
+    const config = JSON.parse(readFileSync(join(home, 'models.json'), 'utf8'))
+    expect(config.providers.openrouter.models[0]).toMatchObject({
+      id: 'stealth/tinsel-alpha',
+      name: 'Tinsel Alpha',
+      api: 'openai-completions',
+      reasoning: true,
+      thinkingLevelMap: maxOnly,
+      input: ['text', 'image'],
+      contextWindow: 1_048_576,
+      maxTokens: 943_718,
+      // A named effort selector, not the on/off `together` toggle.
+      compat: { supportsDeveloperRole: false, thinkingFormat: 'openrouter' }
+    })
+  })
+
   it('registers Pareto 26.10 Preview as a paid NON-reasoning route beside stable Pareto', () => {
     const entry = PI_OPENROUTER_CUSTOM_MODELS.find(
       (model) => model.modelId === 'unbiased/pareto-26.10-preview'

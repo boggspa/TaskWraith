@@ -40,7 +40,8 @@ export interface PiOpenRouterCustomModelRegistration {
  * metadata remains in PiModels, PiBrandTable, and context-window lookups so
  * saved chats and ensemble seats still render, but no new Pi home registers it.
  * `stealth/union-alpha` carries its own dated sunset for the same reason, and
- * `stealth/space-bunny-alpha` is the current stealth preview.
+ * `stealth/space-bunny-alpha` and `stealth/tinsel-alpha` are the current
+ * stealth previews.
  */
 export const PI_OPENROUTER_CUSTOM_MODELS: readonly PiOpenRouterCustomModelRegistration[] = [
   {
@@ -420,6 +421,41 @@ export const PI_OPENROUTER_CUSTOM_MODELS: readonly PiOpenRouterCustomModelRegist
     input: ['text'],
     contextWindow: 262_144,
     maxTokens: 235_929,
+    cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }
+  },
+  {
+    // Tinsel Alpha — free stealth preview released 2026-12-04, hosted by the
+    // single anonymous "Stealth" provider (OpenRouter forwards every request
+    // and is not the model's developer, owner or provider). A small model
+    // aimed at high-volume coding and tool-use tasks.
+    //
+    // Reasoning is `mandatory: true` with supported_efforts ["max"] ONLY and
+    // default_effort "max" — like Space Bunny Alpha it cannot stop reasoning,
+    // but unlike it there is no ladder below Max, so every other Pi stop maps
+    // to null (a null stops Pi sending an effort the gateway would drop).
+    //
+    // The route also takes video, file and audio input; the Pi RPC transport
+    // carries text and image only, so only those two are advertised. The
+    // endpoint caps completions at 943,718 tokens (the model page rounds the
+    // display to 1.05M). OpenRouter publishes no sunset (expiration_date is
+    // null), so the row stays offered until the route is withdrawn.
+    //
+    // Sources: OpenRouter Models API + /endpoints, verified 2026-12-07.
+    modelId: 'stealth/tinsel-alpha',
+    label: 'Tinsel Alpha',
+    reasoning: true,
+    thinkingLevelMap: {
+      off: null,
+      minimal: null,
+      low: null,
+      medium: null,
+      high: null,
+      xhigh: null,
+      max: 'max'
+    },
+    input: ['text', 'image'],
+    contextWindow: 1_048_576,
+    maxTokens: 943_718,
     cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }
   }
 ]

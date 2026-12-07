@@ -194,6 +194,9 @@ const CONTEXT_WINDOWS_BY_MODEL: Record<string, number> = {
   'openrouter/unbiased/pareto-26.10-preview': 1_048_576,
   'openrouter/inclusionai/ling-3.1-flash': 262_144,
   'openrouter/apodex/apodex-1.1-mini:free': 262_144,
+  // Tinsel Alpha (stealth preview, released 2026-12-04): the Models API
+  // reports context_length 1,048,576 (the model page rounds it to 1.05M).
+  'openrouter/stealth/tinsel-alpha': 1_048_576,
   // Codex
   'gpt-6-astra': 1_050_000,
   // GPT-6 Sol and Luna (2026-09-22): 1,050,000 raw API window on both official

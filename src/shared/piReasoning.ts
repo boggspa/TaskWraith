@@ -248,7 +248,14 @@ const PI_MODEL_REASONING: Readonly<Record<string, PiReasoningSupport>> = {
   // `mandatory: false` (Models API + /endpoints, 2026-10-04). That is Laguna's
   // on/off shape, so Off is real and the levels are not.
   'openrouter/inclusionai/ling-3.1-flash': BOOLEAN,
-  'openrouter/apodex/apodex-1.1-mini:free': BOOLEAN
+  'openrouter/apodex/apodex-1.1-mini:free': BOOLEAN,
+  // Tinsel Alpha reasons on every turn: OpenRouter's reasoning block is
+  // `mandatory: true` with supported_efforts ["max"] ONLY and default_effort
+  // "max" (Models API + /endpoints, 2026-12-07). So a single Max stop, no Off
+  // and no lower rung — dropping this row would hand it the 7-stop fallback,
+  // including an Off the route cannot honour. Starting on Max matches what
+  // the gateway runs with no effort set.
+  'openrouter/stealth/tinsel-alpha': ladder(['max'], 'max', false)
 }
 
 const FULL: PiReasoningSupport = Object.freeze({

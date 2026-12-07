@@ -156,7 +156,12 @@ export const PI_OPENROUTER_ALLOWED_MODEL_IDS = [
   // a single host (Novita); neither lab has a first-party seat in the app.
   'unbiased/pareto-26.10-preview',
   'inclusionai/ling-3.1-flash',
-  'apodex/apodex-1.1-mini:free'
+  'apodex/apodex-1.1-mini:free',
+  // Released 2026-12-04. The next stealth preview after Space Bunny Alpha:
+  // the same single anonymous provider behind OpenRouter, which is not its
+  // developer or owner, so there is no first-party seat this route could
+  // duplicate.
+  'stealth/tinsel-alpha'
 ] as const
 
 /**

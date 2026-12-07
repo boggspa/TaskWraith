@@ -220,6 +220,17 @@ describe('BAKED_IN_RATES', () => {
       }
     })
 
+    it('records the Tinsel Alpha stealth preview at zero cost', () => {
+      expect(
+        piRows.find((row) => row.modelId === 'openrouter/stealth/tinsel-alpha'),
+        'openrouter/stealth/tinsel-alpha'
+      ).toMatchObject({
+        inputUsdPerMillion: 0,
+        outputUsdPerMillion: 0,
+        freeModel: true
+      })
+    })
+
     it('has no duplicate model ids', () => {
       const ids = piRows.map((r) => r.modelId)
       expect(new Set(ids).size).toBe(ids.length)
