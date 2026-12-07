@@ -4,6 +4,7 @@ import * as path from 'node:path'
 import { createHash } from 'node:crypto'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import {
+  WORKSPACE_DOCTRINE_FALLBACK_FILE,
   WORKSPACE_DOCTRINE_FILE,
   WORKSPACE_DOCTRINE_MAX_BYTES
 } from '../../shared/instructions/InstructionTypes'
@@ -164,6 +165,135 @@ describe('resolveWorkspaceDoctrine — decoding and integrity', () => {
     expect(resolveWorkspaceDoctrine(workspacePath)).toMatchObject({
       status: 'skipped',
       skipReason: 'unsafe_characters'
+    })
+  })
+})
+
+describe('resolveWorkspaceDoctrine — hardened CLAUDE.md fallback (P3-5A)', () => {
+  function claudePath(): string {
+    return path.join(workspacePath, WORKSPACE_DOCTRINE_FALLBACK_FILE)
+  }
+
+  function writeClaudeDoctrine(content: string | Buffer): void {
+    fs.writeFileSync(claudePath(), content)
+  }
+
+  it('falls back to root CLAUDE.md through the same reader when AGENTS.md is absent', () => {
+    writeClaudeDoctrine('# Claude rules\r\n\r\nKeep commits focused.\r\n')
+    const expected = '# Claude rules\n\nKeep commits focused.'
+
+    const result = resolveWorkspaceDoctrine(workspacePath)
+
+    expect(result).toMatchObject({
+      source: WORKSPACE_DOCTRINE_FALLBACK_FILE,
+      status: 'applied',
+      content: expected,
+      sha256: createHash('sha256').update(expected, 'utf8').digest('hex')
+    })
+  })
+
+  it('uses AGENTS.md exclusively when both AGENTS.md and CLAUDE.md exist', () => {
+    writeDoctrine('Canonical AGENTS rules.')
+    writeClaudeDoctrine('Secondary CLAUDE rules.')
+
+    const result = resolveWorkspaceDoctrine(workspacePath)
+
+    expect(result).toMatchObject({
+      source: WORKSPACE_DOCTRINE_FILE,
+      status: 'applied',
+      content: 'Canonical AGENTS rules.'
+    })
+  })
+
+  it('never falls back to CLAUDE.md when AGENTS.md exists on disk but is refused or empty', () => {
+    writeClaudeDoctrine('Valid fallback CLAUDE rules.')
+
+    // Refused AGENTS.md (too large)
+    writeDoctrine('a'.repeat(32 * 1024))
+    expect(resolveWorkspaceDoctrine(workspacePath)).toMatchObject({
+      source: WORKSPACE_DOCTRINE_FILE,
+      status: 'skipped',
+      skipReason: 'too_large'
+    })
+
+    // Refused AGENTS.md (symlink)
+    fs.unlinkSync(doctrinePath())
+    const outside = path.join(workspacePath, 'outside.md')
+    fs.writeFileSync(outside, 'outside')
+    fs.symlinkSync(outside, doctrinePath())
+    expect(resolveWorkspaceDoctrine(workspacePath)).toMatchObject({
+      source: WORKSPACE_DOCTRINE_FILE,
+      status: 'skipped',
+      skipReason: 'symlink_refused'
+    })
+
+    // Present but whitespace-only AGENTS.md
+    fs.unlinkSync(doctrinePath())
+    writeDoctrine('  \n\t\n')
+    expect(resolveWorkspaceDoctrine(workspacePath)).toMatchObject({
+      source: WORKSPACE_DOCTRINE_FILE,
+      status: 'absent',
+      bytes: 5
+    })
+  })
+
+  it('applies identical symlink, size-cap, UTF-8, Trojan-Source, and TOCTOU guards to CLAUDE.md', () => {
+    const outside = path.join(workspacePath, 'outside.md')
+    fs.writeFileSync(outside, 'outside')
+    fs.symlinkSync(outside, claudePath())
+    expect(resolveWorkspaceDoctrine(workspacePath)).toMatchObject({
+      source: WORKSPACE_DOCTRINE_FALLBACK_FILE,
+      status: 'skipped',
+      skipReason: 'symlink_refused'
+    })
+
+    fs.unlinkSync(claudePath())
+    writeClaudeDoctrine('a'.repeat(32 * 1024))
+    expect(resolveWorkspaceDoctrine(workspacePath)).toMatchObject({
+      source: WORKSPACE_DOCTRINE_FALLBACK_FILE,
+      status: 'skipped',
+      skipReason: 'too_large'
+    })
+
+    writeClaudeDoctrine(Buffer.from([0x48, 0x69, 0xc3, 0x28]))
+    expect(resolveWorkspaceDoctrine(workspacePath)).toMatchObject({
+      source: WORKSPACE_DOCTRINE_FALLBACK_FILE,
+      status: 'skipped',
+      skipReason: 'invalid_utf8'
+    })
+
+    writeClaudeDoctrine(`visible${String.fromCodePoint(0x202e)}hidden`)
+    expect(resolveWorkspaceDoctrine(workspacePath)).toMatchObject({
+      source: WORKSPACE_DOCTRINE_FALLBACK_FILE,
+      status: 'skipped',
+      skipReason: 'unsafe_characters'
+    })
+
+    writeClaudeDoctrine('original claude doctrine')
+    expect(
+      resolveWorkspaceDoctrine(workspacePath, {
+        afterPathInspection: (filePath) => {
+          fs.renameSync(filePath, `${filePath}.orig`)
+          fs.writeFileSync(filePath, 'swapped claude doctrine')
+        }
+      })
+    ).toMatchObject({
+      source: WORKSPACE_DOCTRINE_FALLBACK_FILE,
+      status: 'skipped',
+      skipReason: 'unreadable'
+    })
+
+    writeClaudeDoctrine('original claude doctrine')
+    expect(
+      resolveWorkspaceDoctrine(workspacePath, {
+        afterDescriptorOpen: (filePath) => {
+          fs.writeFileSync(filePath, 'mutated claude doctrine with different size')
+        }
+      })
+    ).toMatchObject({
+      source: WORKSPACE_DOCTRINE_FALLBACK_FILE,
+      status: 'skipped',
+      skipReason: 'unreadable'
     })
   })
 })

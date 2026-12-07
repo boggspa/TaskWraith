@@ -3189,6 +3189,63 @@ describe('composeRunPrompt bounded workspace doctrine', () => {
       'skipped'
     )
   })
+
+  it('labels fallback CLAUDE.md workspace doctrine accurately for Claude/Pi and omits it for Codex', () => {
+    const claudeMdContext = {
+      layers: [],
+      digest: 'none',
+      enabled: true,
+      workspaceDoctrine: {
+        source: 'CLAUDE.md' as const,
+        status: 'applied' as const,
+        sha256: 'claude-doctrine-v1',
+        bytes: 34,
+        content: 'Follow project CLAUDE.md commands.'
+      },
+      workspaceDoctrineDigest: 'claude-doctrine-v1'
+    }
+
+    const claudeCold = composeRunPrompt({
+      ...base,
+      provider: 'claude',
+      providerLabel: 'Claude',
+      instructionContext: claudeMdContext
+    })
+    expect(claudeCold.contextualPrompt).toContain('## Workspace doctrine (CLAUDE.md)')
+    expect(claudeCold.contextualPrompt).toContain('Follow project CLAUDE.md commands.')
+    expect(claudeCold.workspaceDoctrineDigest).toBe('claude-doctrine-v1')
+    expect(
+      claudeCold.envelopeLayers.find((layer) => layer.id === 'workspace_doctrine')
+    ).toMatchObject({
+      label: 'Workspace doctrine (CLAUDE.md)',
+      state: 'applied'
+    })
+
+    const claudeResume = composeRunPrompt({
+      ...base,
+      provider: 'claude',
+      providerLabel: 'Claude',
+      resumeSessionId: 'session-claude-md',
+      instructionContext: claudeMdContext,
+      workspaceDoctrineDigestApplied: 'claude-doctrine-v1',
+      workspaceDoctrineDigestProvider: 'claude'
+    })
+    expect(claudeResume.contextualPrompt).not.toContain('## Workspace doctrine (CLAUDE.md)')
+    expect(
+      claudeResume.envelopeLayers.find((layer) => layer.id === 'workspace_doctrine')
+    ).toMatchObject({
+      label: 'Workspace doctrine (CLAUDE.md)',
+      state: 'inherited'
+    })
+
+    const codex = composeRunPrompt({
+      ...base,
+      provider: 'codex',
+      providerLabel: 'Codex',
+      instructionContext: claudeMdContext
+    })
+    expect(codex.contextualPrompt).not.toContain('## Workspace doctrine (CLAUDE.md)')
+  })
 })
 
 describe('ordinary conversation context keeps the newest turns under budget pressure', () => {

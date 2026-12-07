@@ -1304,9 +1304,19 @@ export const SKILL_DISCOVERY_REMOVED_NOTE =
 export const SESSION_START_CONTEXT_REMOVED_NOTE =
   'No SessionStart hook context is currently available. Disregard the previously supplied SessionStart context.'
 
-function buildWorkspaceDoctrineBlock(content: string, updated: boolean): string {
+export function workspaceDoctrineBlockHeader(source: string = 'AGENTS.md'): string {
+  return source === 'AGENTS.md'
+    ? WORKSPACE_DOCTRINE_BLOCK_HEADER
+    : `## Workspace doctrine (${source})`
+}
+
+function buildWorkspaceDoctrineBlock(
+  content: string,
+  updated: boolean,
+  source: string = 'AGENTS.md'
+): string {
   return [
-    WORKSPACE_DOCTRINE_BLOCK_HEADER,
+    workspaceDoctrineBlockHeader(source),
     ...(updated
       ? ['Updated this turn — this block replaces earlier host-supplied workspace doctrine.']
       : []),
@@ -2139,9 +2149,12 @@ function composeRunPromptCore(input: ComposeRunPromptInput): ComposeRunPromptRes
   }
 
   // Provider-neutral repository doctrine for contained Claude/Pi harnesses.
-  // Their native project setting/context discovery remains disabled; this one
-  // bounded AGENTS.md block is the explicit route instead.
+  // Their native project setting/context discovery remains disabled
+  // (settingSources: []); this one bounded AGENTS.md (or fallback CLAUDE.md
+  // when AGENTS.md is absent) block is the explicit route instead.
   const workspaceDoctrine = input.instructionContext?.workspaceDoctrine
+  const workspaceDoctrineSource = workspaceDoctrine?.source || 'AGENTS.md'
+  const workspaceDoctrineLabel = `Workspace doctrine (${workspaceDoctrineSource})`
   const workspaceDoctrineTarget =
     !isGlobalRun && (provider === 'claude' || provider === 'pi') && Boolean(workspaceDoctrine)
   const priorDoctrineMatchesProvider = input.workspaceDoctrineDigestProvider === provider
@@ -2153,7 +2166,8 @@ function composeRunPromptCore(input: ComposeRunPromptInput): ComposeRunPromptRes
             Boolean(input.workspaceDoctrineDigestApplied) &&
             input.workspaceDoctrineDigestApplied !== 'none' &&
             input.workspaceDoctrineDigestApplied !==
-              input.instructionContext?.workspaceDoctrineDigest
+              input.instructionContext?.workspaceDoctrineDigest,
+          workspaceDoctrineSource
         )
       : ''
   const workspaceDoctrinePlan = workspaceDoctrineTarget
@@ -2176,7 +2190,7 @@ function composeRunPromptCore(input: ComposeRunPromptInput): ComposeRunPromptRes
     }`
     envelopeLayers.push({
       id: 'workspace_doctrine',
-      label: 'Workspace doctrine (AGENTS.md)',
+      label: workspaceDoctrineLabel,
       state: 'applied',
       reason: workspaceDoctrinePlan.reason,
       ...(workspaceDoctrine?.sha256 ? { sha256: workspaceDoctrine.sha256 } : {}),
@@ -2186,7 +2200,7 @@ function composeRunPromptCore(input: ComposeRunPromptInput): ComposeRunPromptRes
   } else if (workspaceDoctrinePlan?.state === 'inherited') {
     envelopeLayers.push({
       id: 'workspace_doctrine',
-      label: 'Workspace doctrine (AGENTS.md)',
+      label: workspaceDoctrineLabel,
       state: 'inherited',
       reason: workspaceDoctrinePlan.reason,
       ...(workspaceDoctrine?.sha256 ? { sha256: workspaceDoctrine.sha256 } : {})
@@ -2195,7 +2209,7 @@ function composeRunPromptCore(input: ComposeRunPromptInput): ComposeRunPromptRes
     applicationLog = `${applicationLog}; workspace doctrine replacement skipped (${workspaceDoctrine.skipReason || 'unavailable'})`
     envelopeLayers.push({
       id: 'workspace_doctrine',
-      label: 'Workspace doctrine (AGENTS.md)',
+      label: workspaceDoctrineLabel,
       state: 'skipped',
       reason: workspaceDoctrine.skipReason || 'unavailable',
       ...(workspaceDoctrine.bytes === undefined ? {} : { bytes: workspaceDoctrine.bytes })

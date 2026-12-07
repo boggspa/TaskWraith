@@ -32,6 +32,18 @@ export const WORKSPACE_INSTRUCTIONS_FILE = 'TASKWRAITH.md'
 export const WORKSPACE_DOCTRINE_FILE = 'AGENTS.md'
 
 /**
+ * Fallback root doctrine resolved strictly when root `AGENTS.md` does not
+ * exist on disk, through the exact same hardened descriptor reader (keeping
+ * Claude `settingSources: []` so `.claude/settings.json` hooks/plugins stay
+ * blocked).
+ */
+export const WORKSPACE_DOCTRINE_FALLBACK_FILE = 'CLAUDE.md'
+
+export type WorkspaceDoctrineSourceFile =
+  | typeof WORKSPACE_DOCTRINE_FILE
+  | typeof WORKSPACE_DOCTRINE_FALLBACK_FILE
+
+/**
  * Strictly below Codex's 32 KiB native project-document boundary. The file is
  * refused whole above this ceiling; doctrine is never cut mid-instruction.
  */
@@ -84,12 +96,14 @@ export interface ResolvedInstructionLayer {
 }
 
 /**
- * Host-resolved root AGENTS.md. This is deliberately distinct from the
- * Settings-controlled custom-instruction layers: disabling custom instructions
- * must not silently remove repository coordination and safety doctrine.
+ * Host-resolved root workspace doctrine (`AGENTS.md`, or fallback `CLAUDE.md`
+ * only when `AGENTS.md` is absent on disk). This is deliberately distinct from
+ * the Settings-controlled custom-instruction layers: disabling custom
+ * instructions must not silently remove repository coordination and safety
+ * doctrine.
  */
 export interface ResolvedWorkspaceDoctrine {
-  source: typeof WORKSPACE_DOCTRINE_FILE
+  source: WorkspaceDoctrineSourceFile
   status: Exclude<InstructionLayerStatus, 'disabled'>
   skipReason?: InstructionSkipReason
   /** SHA-256 (hex) of normalized applied content. */

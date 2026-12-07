@@ -2,10 +2,12 @@ import * as fs from 'node:fs'
 import * as path from 'node:path'
 import { createHash } from 'node:crypto'
 import {
+  WORKSPACE_DOCTRINE_FALLBACK_FILE,
   WORKSPACE_DOCTRINE_FILE,
   WORKSPACE_DOCTRINE_MAX_BYTES,
   type InstructionSkipReason,
-  type ResolvedWorkspaceDoctrine
+  type ResolvedWorkspaceDoctrine,
+  type WorkspaceDoctrineSourceFile
 } from '../../shared/instructions/InstructionTypes'
 
 /** [start, end] inclusive. Kept in parity with doctrine-integrity-guard.cjs. */
@@ -52,18 +54,22 @@ function byteCount(size: bigint): number | undefined {
   return size <= BigInt(Number.MAX_SAFE_INTEGER) ? Number(size) : undefined
 }
 
-function skipped(skipReason: InstructionSkipReason, bytes?: number): ResolvedWorkspaceDoctrine {
+function skipped(
+  source: WorkspaceDoctrineSourceFile,
+  skipReason: InstructionSkipReason,
+  bytes?: number
+): ResolvedWorkspaceDoctrine {
   return {
-    source: WORKSPACE_DOCTRINE_FILE,
+    source,
     status: 'skipped',
     skipReason,
     ...(bytes === undefined ? {} : { bytes })
   }
 }
 
-function absent(bytes?: number): ResolvedWorkspaceDoctrine {
+function absent(source: WorkspaceDoctrineSourceFile, bytes?: number): ResolvedWorkspaceDoctrine {
   return {
-    source: WORKSPACE_DOCTRINE_FILE,
+    source,
     status: 'absent',
     ...(bytes === undefined ? {} : { bytes })
   }
@@ -116,25 +122,28 @@ function containsUnsafeCharacter(text: string): boolean {
   return false
 }
 
-function classifyBuffer(buffer: Buffer): ResolvedWorkspaceDoctrine {
+function classifyBuffer(
+  source: WorkspaceDoctrineSourceFile,
+  buffer: Buffer
+): ResolvedWorkspaceDoctrine {
   if (buffer.subarray(0, UTF8_BOM.length).equals(UTF8_BOM)) {
-    return skipped('unsafe_characters', buffer.byteLength)
+    return skipped(source, 'unsafe_characters', buffer.byteLength)
   }
 
   let decoded: string
   try {
     decoded = new TextDecoder('utf-8', { fatal: true }).decode(buffer)
   } catch {
-    return skipped('invalid_utf8', buffer.byteLength)
+    return skipped(source, 'invalid_utf8', buffer.byteLength)
   }
   if (containsUnsafeCharacter(decoded)) {
-    return skipped('unsafe_characters', buffer.byteLength)
+    return skipped(source, 'unsafe_characters', buffer.byteLength)
   }
 
   const normalized = decoded.replace(/\r\n/g, '\n').trim()
-  if (!normalized) return absent(buffer.byteLength)
+  if (!normalized) return absent(source, buffer.byteLength)
   return {
-    source: WORKSPACE_DOCTRINE_FILE,
+    source,
     status: 'applied',
     sha256: sha256Hex(normalized),
     bytes: buffer.byteLength,
@@ -160,46 +169,41 @@ function readOpenedBounded(fd: number): Buffer | null {
   return buffer.subarray(0, totalBytes)
 }
 
-/**
- * Resolve the workspace-root AGENTS.md without enabling provider-native
- * project discovery. The file is read from one no-follow descriptor, capped
- * before allocation/read, and rejected if its path or descriptor snapshot
- * changes while it is being inspected.
- */
-export function resolveWorkspaceDoctrine(
-  workspacePath: string,
-  hooks: WorkspaceDoctrineReaderHooks = {}
-): ResolvedWorkspaceDoctrine {
-  if (!workspacePath.trim()) return skipped('unreadable')
+type SingleFileReadResult =
+  | { missing: true }
+  | { missing: false; result: ResolvedWorkspaceDoctrine }
 
-  let realRoot: string
-  try {
-    realRoot = realpathNative(path.resolve(workspacePath))
-  } catch {
-    return skipped('unreadable')
-  }
-
-  const filePath = path.join(realRoot, WORKSPACE_DOCTRINE_FILE)
+function readWorkspaceDoctrineFile(
+  realRoot: string,
+  source: WorkspaceDoctrineSourceFile,
+  hooks: WorkspaceDoctrineReaderHooks
+): SingleFileReadResult {
+  const filePath = path.join(realRoot, source)
   let pathStat: fs.BigIntStats
   try {
     pathStat = fs.lstatSync(filePath, { bigint: true })
   } catch (error) {
-    return isMissingPathError(error) ? absent() : skipped('unreadable')
+    if (isMissingPathError(error)) return { missing: true }
+    return { missing: false, result: skipped(source, 'unreadable') }
   }
   const initialBytes = byteCount(pathStat.size)
-  if (pathStat.isSymbolicLink()) return skipped('symlink_refused', initialBytes)
-  if (!pathStat.isFile()) return skipped('unreadable', initialBytes)
+  if (pathStat.isSymbolicLink()) {
+    return { missing: false, result: skipped(source, 'symlink_refused', initialBytes) }
+  }
+  if (!pathStat.isFile()) {
+    return { missing: false, result: skipped(source, 'unreadable', initialBytes) }
+  }
   if (pathStat.size > BigInt(WORKSPACE_DOCTRINE_MAX_BYTES)) {
-    return skipped('too_large', initialBytes)
+    return { missing: false, result: skipped(source, 'too_large', initialBytes) }
   }
 
   try {
     const realFile = realpathNative(filePath)
     if (!pathWithinRoot(realFile, realRoot)) {
-      return skipped('outside_workspace', initialBytes)
+      return { missing: false, result: skipped(source, 'outside_workspace', initialBytes) }
     }
   } catch {
-    return skipped('unreadable', initialBytes)
+    return { missing: false, result: skipped(source, 'unreadable', initialBytes) }
   }
 
   hooks.afterPathInspection?.(filePath)
@@ -208,9 +212,12 @@ export function resolveWorkspaceDoctrine(
   try {
     fd = fs.openSync(filePath, fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW || 0))
   } catch (error) {
-    return isNoFollowError(error)
-      ? skipped('symlink_refused', initialBytes)
-      : skipped('unreadable', initialBytes)
+    return {
+      missing: false,
+      result: isNoFollowError(error)
+        ? skipped(source, 'symlink_refused', initialBytes)
+        : skipped(source, 'unreadable', initialBytes)
+    }
   }
 
   try {
@@ -218,13 +225,13 @@ export function resolveWorkspaceDoctrine(
     try {
       openedStat = fs.fstatSync(fd, { bigint: true })
     } catch {
-      return skipped('unreadable', initialBytes)
+      return { missing: false, result: skipped(source, 'unreadable', initialBytes) }
     }
     if (!openedStat.isFile() || !sameIdentity(pathStat, openedStat)) {
-      return skipped('unreadable', byteCount(openedStat.size))
+      return { missing: false, result: skipped(source, 'unreadable', byteCount(openedStat.size)) }
     }
     if (openedStat.size > BigInt(WORKSPACE_DOCTRINE_MAX_BYTES)) {
-      return skipped('too_large', byteCount(openedStat.size))
+      return { missing: false, result: skipped(source, 'too_large', byteCount(openedStat.size)) }
     }
 
     hooks.afterDescriptorOpen?.(filePath)
@@ -233,9 +240,14 @@ export function resolveWorkspaceDoctrine(
     try {
       buffer = readOpenedBounded(fd)
     } catch {
-      return skipped('unreadable', byteCount(openedStat.size))
+      return { missing: false, result: skipped(source, 'unreadable', byteCount(openedStat.size)) }
     }
-    if (!buffer) return skipped('too_large', WORKSPACE_DOCTRINE_MAX_BYTES + 1)
+    if (!buffer) {
+      return {
+        missing: false,
+        result: skipped(source, 'too_large', WORKSPACE_DOCTRINE_MAX_BYTES + 1)
+      }
+    }
 
     let finalOpenedStat: fs.BigIntStats
     let finalPathStat: fs.BigIntStats
@@ -243,7 +255,7 @@ export function resolveWorkspaceDoctrine(
       finalOpenedStat = fs.fstatSync(fd, { bigint: true })
       finalPathStat = fs.lstatSync(filePath, { bigint: true })
     } catch {
-      return skipped('unreadable', buffer.byteLength)
+      return { missing: false, result: skipped(source, 'unreadable', buffer.byteLength) }
     }
     if (
       finalPathStat.isSymbolicLink() ||
@@ -251,11 +263,41 @@ export function resolveWorkspaceDoctrine(
       !sameSnapshot(openedStat, finalOpenedStat) ||
       !sameSnapshot(finalOpenedStat, finalPathStat)
     ) {
-      return skipped('unreadable', buffer.byteLength)
+      return { missing: false, result: skipped(source, 'unreadable', buffer.byteLength) }
     }
 
-    return classifyBuffer(buffer)
+    return { missing: false, result: classifyBuffer(source, buffer) }
   } finally {
     fs.closeSync(fd)
   }
+}
+
+/**
+ * Resolve the workspace-root `AGENTS.md` (or fall back to workspace-root
+ * `CLAUDE.md` strictly when `AGENTS.md` is absent on disk) without enabling
+ * provider-native project discovery (`settingSources: []` stays locked).
+ * Both files flow through the exact same hardened no-follow descriptor reader,
+ * capped before allocation/read, and rejected if path or descriptor snapshot
+ * changes while being inspected.
+ */
+export function resolveWorkspaceDoctrine(
+  workspacePath: string,
+  hooks: WorkspaceDoctrineReaderHooks = {}
+): ResolvedWorkspaceDoctrine {
+  if (!workspacePath.trim()) return skipped(WORKSPACE_DOCTRINE_FILE, 'unreadable')
+
+  let realRoot: string
+  try {
+    realRoot = realpathNative(path.resolve(workspacePath))
+  } catch {
+    return skipped(WORKSPACE_DOCTRINE_FILE, 'unreadable')
+  }
+
+  const primary = readWorkspaceDoctrineFile(realRoot, WORKSPACE_DOCTRINE_FILE, hooks)
+  if (!primary.missing) return primary.result
+
+  const fallback = readWorkspaceDoctrineFile(realRoot, WORKSPACE_DOCTRINE_FALLBACK_FILE, hooks)
+  if (!fallback.missing) return fallback.result
+
+  return absent(WORKSPACE_DOCTRINE_FILE)
 }

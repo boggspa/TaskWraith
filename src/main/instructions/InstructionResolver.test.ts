@@ -6,6 +6,7 @@ import { createHash } from 'crypto'
 import { GLOBAL_INSTRUCTIONS_SOURCE_LABEL, resolveInstructionContext } from './InstructionResolver'
 import {
   INSTRUCTION_LAYER_MAX_BYTES,
+  WORKSPACE_DOCTRINE_FALLBACK_FILE,
   WORKSPACE_DOCTRINE_FILE,
   WORKSPACE_INSTRUCTIONS_FILE
 } from '../../shared/instructions/InstructionTypes'
@@ -178,6 +179,39 @@ describe('resolveInstructionContext — workspace doctrine', () => {
 
     expect(second.digest).toBe(first.digest)
     expect(second.workspaceDoctrineDigest).not.toBe(first.workspaceDoctrineDigest)
+  })
+
+  it('falls back to CLAUDE.md when AGENTS.md is absent and prefers AGENTS.md when both exist', () => {
+    fs.writeFileSync(
+      path.join(workspacePath, WORKSPACE_DOCTRINE_FALLBACK_FILE),
+      'Claude-only repository rules.'
+    )
+
+    const fallbackOnly = resolveInstructionContext({
+      enabled: false,
+      globalContent: '',
+      workspacePath
+    })
+    expect(fallbackOnly.workspaceDoctrine).toMatchObject({
+      source: WORKSPACE_DOCTRINE_FALLBACK_FILE,
+      status: 'applied',
+      content: 'Claude-only repository rules.'
+    })
+    expect(fallbackOnly.workspaceDoctrineDigest).toBe(fallbackOnly.workspaceDoctrine?.sha256)
+
+    writeDoctrineFile('Canonical AGENTS.md rules.')
+    const bothFiles = resolveInstructionContext({
+      enabled: true,
+      globalContent: '',
+      workspacePath
+    })
+    expect(bothFiles.workspaceDoctrine).toMatchObject({
+      source: WORKSPACE_DOCTRINE_FILE,
+      status: 'applied',
+      content: 'Canonical AGENTS.md rules.'
+    })
+    expect(bothFiles.workspaceDoctrineDigest).toBe(bothFiles.workspaceDoctrine?.sha256)
+    expect(bothFiles.workspaceDoctrineDigest).not.toBe(fallbackOnly.workspaceDoctrineDigest)
   })
 })
 
