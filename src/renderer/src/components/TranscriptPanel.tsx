@@ -343,17 +343,10 @@ import { PooledAgentIcon } from './icons/PooledAgentIcon'
 import { ProviderBrandLogo } from './icons/ProviderBrandLogo'
 import { FileChangeOwnerCell, FileChangePathCell } from './FileChangeSummaryCells'
 import { ThinkingIndicator } from './AppChromeSymbols'
-import {
-  formatWorkingSeatLabel,
-  workingAccentStyle,
-  workingIndicatorKey,
-  workingIndicatorLabel,
-  WorkingIndicatorTelemetryReadout,
-  workingSeatNumber,
-  workingStatusLabel
-} from './TranscriptWorkingIndicator'
+import { workingAccentStyle, workingSeatTokenInput } from './TranscriptWorkingIndicator'
 import { EnsemblePollCard } from './EnsemblePollCard'
-import { UnifiedWorkingIndicator } from './UnifiedWorkingIndicator'
+import { MemberActivityStrip, type MemberActivityTokenSeat } from './MemberActivityStrip'
+import { deriveMemberActivities, memberActivitySpokenLine } from '../lib/memberActivityStrip'
 import {
   humanCollaboratorMetadata,
   isDeliveredExternalContribution,
@@ -2865,9 +2858,6 @@ export const TranscriptPanel = memo(function TranscriptPanel({
       workingRoleLabel
     ]
   )
-  const hasUnifiedEnsembleWorkingSeats =
-    currentChat?.chatKind === 'ensemble' &&
-    workingPresentations.some((presentation) => Boolean(presentation.participantId))
   const resolvedRuns = storeReady ? storeTranscript.runs : currentChat?.runs || []
   const workingTokenTargets = useMemo(
     () =>
@@ -2882,6 +2872,31 @@ export const TranscriptPanel = memo(function TranscriptPanel({
         }))
       ),
     [resolvedMessages, resolvedRuns, workingPresentations]
+  )
+  // What each working member is doing right now, in the transcript's own words,
+  // for the activity strip above the composer.
+  const memberActivities = useMemo(
+    () =>
+      deriveMemberActivities({
+        presentations: workingPresentations,
+        chat: currentChat,
+        messages: resolvedMessages,
+        fallbackLabel: currentProviderLabel
+      }),
+    [currentChat, currentProviderLabel, resolvedMessages, workingPresentations]
+  )
+  const memberActivityTokenSeats = useMemo<MemberActivityTokenSeat[]>(
+    () =>
+      workingPresentations
+        .map((presentation, index) =>
+          workingSeatTokenInput(
+            presentation,
+            workingTokenTargets.get(workingIndicatorTokenTargetKey(presentation)),
+            index
+          )
+        )
+        .filter((seat): seat is MemberActivityTokenSeat => Boolean(seat)),
+    [workingPresentations, workingTokenTargets]
   )
   // Seats whose entry in the unified Working grid is live right now, so each
   // fan-out lane card can shimmer its rim while its own seat is busy — the
@@ -7690,147 +7705,33 @@ export const TranscriptPanel = memo(function TranscriptPanel({
         {(isThinking || hasLiveContextCompactionProgress) && (
           <div
             key="thinking-indicator"
-            className={`message-group${
-              hasUnifiedEnsembleWorkingSeats
-                ? ' message-working-unified-group'
-                : workingPresentations.length > 1
-                  ? ' message-working-stack'
-                  : ''
-            }`}
+            className="message-group member-activity-group"
             role="status"
             aria-live="polite"
             aria-atomic="true"
           >
             <span className="sr-only">
-              {workingPresentations.map(workingStatusLabel).join('; ')}
+              {memberActivities.map(memberActivitySpokenLine).join('; ')}
             </span>
-            {hasUnifiedEnsembleWorkingSeats ? (
-              <UnifiedWorkingIndicator
-                label={
-                  workingPresentations.every(
-                    (presentation) => presentation.activity === 'compacting'
-                  )
-                    ? 'Compacting'
-                    : 'Working'
-                }
-                ariaLabel={workingPresentations.map(workingStatusLabel).join('; ')}
-                seats={workingPresentations.map((presentation, index) => {
-                  const tokenTarget = workingTokenTargets.get(
-                    workingIndicatorTokenTargetKey(presentation)
-                  )
-                  const laneJump = presentation.participantId
-                    ? fanoutLaneJumpTargets.get(presentation.participantId)
-                    : undefined
-                  const accentStyle = workingAccentStyle(presentation)
-                  const label = formatWorkingSeatLabel({
-                    seatNumber: workingSeatNumber(currentChat, presentation.participantId),
-                    roleLabel: presentation.roleLabel,
-                    providerLabel: presentation.providerLabel || currentProviderLabel
-                  })
-                  return {
-                    // Participant identity keeps healthy seat telemetry
-                    // mounted when a lower-order peer starts or stops. The
-                    // telemetry leaf's own run key still resets a new turn.
-                    id: presentation.participantId || workingIndicatorKey(presentation, index),
-                    label,
-                    statusLabel: workingStatusLabel(presentation),
-                    ...(accentStyle ? { accentStyle } : {}),
-                    telemetry: (
-                      <WorkingIndicatorTelemetryReadout
-                        presentation={presentation}
-                        tokenTarget={tokenTarget}
-                        index={index}
-                      />
-                    ),
-                    contextHint:
-                      presentation.activity === 'working' ? (
-                        <WorkingContextPressureHint
-                          percent={
-                            presentation.participantId
-                              ? (workingContextPressure.byParticipant.get(
-                                  presentation.participantId
-                                ) ?? 0)
-                              : workingContextPressure.solo
-                          }
-                          estimatedTokens={tokenTarget?.estimatedCurrentTurnTokens ?? 0}
-                        />
-                      ) : null,
-                    ...(laneJump
-                      ? {
-                          onJump: () => scrollToMessage(laneJump.messageId, laneJump.rowKey),
-                          jumpTitle: `Go to ${label}'s fan-out lane`
-                        }
-                      : {})
-                  }
-                })}
-              />
-            ) : (
-              workingPresentations.map((presentation, index) => {
-                const providerClass = presentation.providerClass || presentation.provider
-                const tokenTarget = workingTokenTargets.get(
-                  workingIndicatorTokenTargetKey(presentation)
-                )
+            <MemberActivityStrip
+              tokenSeats={memberActivityTokenSeats}
+              rows={memberActivities.map((activity, index) => {
+                const presentation = workingPresentations[index]!
                 // Only a seat that owns a lane card gets the jump. A solo turn,
-                // or a lane still before its first byte, has no destination and
-                // stays an ordinary status bubble.
+                // or a lane still before its first byte, has no destination.
                 const laneJump = presentation.participantId
                   ? fanoutLaneJumpTargets.get(presentation.participantId)
                   : undefined
-                return (
-                  <div
-                    key={workingIndicatorKey(presentation, index)}
-                    className="message-working-stack-row"
-                    style={workingAccentStyle(presentation)}
-                  >
-                    <div
-                      className={`message-meta${providerClass ? ` provider-${providerClass}` : ''}`}
-                    >
-                      <span className="message-meta-label">
-                        {presentation.providerLabel || currentProviderLabel}
-                      </span>
-                      {presentation.roleLabel && (
-                        <span
-                          className="message-meta-model-badge message-meta-role-badge"
-                          title={`Role: ${presentation.roleLabel}`}
-                          aria-label={`Role ${presentation.roleLabel}`}
-                        >
-                          {presentation.roleLabel}
-                        </span>
-                      )}
-                      {presentation.modelBadge && (
-                        <span
-                          className="message-meta-model-badge"
-                          title={`Model: ${presentation.modelBadge}`}
-                          aria-label={`Model ${presentation.modelBadge}`}
-                        >
-                          {presentation.modelBadge}
-                        </span>
-                      )}
-                    </div>
-                    <ThinkingIndicator
-                      label={workingIndicatorLabel(presentation)}
-                      ariaLabel={workingStatusLabel(presentation)}
-                      onJump={
-                        laneJump
-                          ? () => scrollToMessage(laneJump.messageId, laneJump.rowKey)
-                          : undefined
-                      }
-                      jumpTitle={
-                        laneJump
-                          ? `Go to ${presentation.roleLabel || presentation.providerLabel}'s fan-out lane`
-                          : undefined
-                      }
-                      telemetry={
-                        <WorkingIndicatorTelemetryReadout
-                          presentation={presentation}
-                          tokenTarget={tokenTarget}
-                          index={index}
-                        />
-                      }
-                    />
-                    {presentation.activity === 'working' && (
+                const accentStyle = workingAccentStyle(presentation)
+                const tokenTarget = workingTokenTargets.get(
+                  workingIndicatorTokenTargetKey(presentation)
+                )
+                return {
+                  ...activity,
+                  ...(accentStyle ? { accentStyle } : {}),
+                  contextHint:
+                    presentation.activity === 'working' ? (
                       <WorkingContextPressureHint
-                        key={`pressure-${presentation.participantId || presentation.runId || index}`}
                         percent={
                           presentation.participantId
                             ? (workingContextPressure.byParticipant.get(
@@ -7840,11 +7741,16 @@ export const TranscriptPanel = memo(function TranscriptPanel({
                         }
                         estimatedTokens={tokenTarget?.estimatedCurrentTurnTokens ?? 0}
                       />
-                    )}
-                  </div>
-                )
-              })
-            )}
+                    ) : null,
+                  ...(laneJump
+                    ? {
+                        onJump: () => scrollToMessage(laneJump.messageId, laneJump.rowKey),
+                        jumpTitle: `Go to ${activity.name || 'this member'}'s fan-out lane`
+                      }
+                    : {})
+                }
+              })}
+            />
           </div>
         )}
         {/* Graphs this thread owns that have not settled. These sit where the

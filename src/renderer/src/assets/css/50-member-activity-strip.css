@@ -1,0 +1,196 @@
+/*
+ * Member activity strip — the live line above the composer, after Provider
+ * Hub's. One working member is one line (mark, name, shimmering verb,
+ * subject). Several collapse to a count per state wearing each member's
+ * provider mark, and expand back to the lines. The cumulative token total
+ * sits at the right of the same row. No panel or rule of its own: the lines
+ * float on the reading column.
+ */
+.message-group.member-activity-group {
+  padding-top: 4px;
+  padding-bottom: 10px;
+}
+
+.member-activity-strip {
+  --message-working-accent: var(--text-primary);
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  width: 100%;
+  min-width: 0;
+  font-family: var(--transcript-font-family);
+  font-size: calc(var(--font-size-sm) - 0.5px);
+  line-height: 1.35;
+}
+
+.member-activity-strip-head {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  min-height: 28px;
+}
+
+.member-activity-toggle,
+.member-activity-bucket,
+.member-activity-line.is-jump {
+  appearance: none;
+  -webkit-appearance: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.member-activity-toggle {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  margin-inline-start: -8px;
+  color: var(--text-secondary);
+  border-radius: 6px;
+}
+
+.member-activity-toggle:hover {
+  color: var(--text-primary);
+}
+
+.member-activity-buckets {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.member-activity-buckets::-webkit-scrollbar {
+  display: none;
+}
+
+.member-activity-bucket {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+}
+
+.member-activity-bucket-marks {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.member-activity-mark {
+  display: inline-flex;
+  flex: 0 0 auto;
+  width: 13px;
+  height: 13px;
+}
+
+.member-activity-mark > .provider-brand-logo,
+.member-activity-mark > svg {
+  width: 100%;
+  height: 100%;
+}
+
+.member-activity-line {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.member-activity-lines .member-activity-line {
+  min-height: 20px;
+}
+
+.member-activity-name {
+  flex: 0 0 auto;
+  color: var(--text-primary);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.member-activity-strip .member-activity-shimmer {
+  flex: 0 0 auto;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.member-activity-still {
+  flex: 0 0 auto;
+  color: var(--text-secondary);
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.member-activity-subject {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-secondary);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.member-activity-subject.is-code {
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 0.95em;
+}
+
+.member-activity-line.is-jump:hover .member-activity-name,
+.member-activity-bucket:hover .member-activity-still {
+  color: var(--text-primary);
+}
+
+.member-activity-line.is-jump:hover .member-activity-shimmer,
+.member-activity-bucket:hover .member-activity-shimmer {
+  filter: brightness(1.16) saturate(1.08);
+}
+
+.member-activity-toggle:focus-visible,
+.member-activity-bucket:focus-visible,
+.member-activity-line.is-jump:focus-visible {
+  outline: 1px solid color-mix(in srgb, var(--message-working-accent) 72%, transparent);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+.member-activity-tokens {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: baseline;
+  gap: 2px;
+  margin-inline-start: auto;
+  padding-inline-start: 12px;
+  color: var(--text-tertiary);
+  font-size: calc(var(--font-size-xs) - 0.5px);
+  font-variant-numeric: tabular-nums;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.member-activity-tokens-estimate {
+  margin-inline-end: 1px;
+}
+
+.member-activity-lines {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding-inline-start: 20px;
+}
+
+.member-activity-strip .working-context-pressure-hint {
+  flex: 0 0 auto;
+}

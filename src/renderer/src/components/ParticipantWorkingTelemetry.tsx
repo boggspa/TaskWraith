@@ -1,13 +1,11 @@
 import { memo, useEffect, useMemo, useRef, useState, type JSX } from 'react'
 import { paintLiveAttribute, paintLiveText, useSharedNowEffect } from '../hooks/useSharedNowTick'
 import type { ProviderId } from '../../../main/store/types'
-import { useParticipantWorkingTokenSnapshot } from '../lib/participantWorkingTelemetryStore'
+import { useWorkingSeatTokenTarget } from '../hooks/useWorkingSeatTokenTarget'
 import {
   compactWorkingTokenOdometer,
   formatParticipantWorkingElapsed,
-  reconcileWorkingTokenDisplayEpoch,
-  unreportedWorkingTokenEstimate,
-  workingSnapshotBelongsToTokenEpoch
+  reconcileWorkingTokenDisplayEpoch
 } from '../lib/participantWorkingTelemetryModel'
 import {
   workingIndicatorTokenSnapshotBucket,
@@ -46,48 +44,27 @@ function ParticipantWorkingTelemetry({
   estimatedCurrentTurnTokens,
   estimatedToolResultTokens
 }: ParticipantWorkingTelemetryProps): JSX.Element {
-  const rawProviderSnapshot = useParticipantWorkingTokenSnapshot(runId)
-  const providerSnapshot = workingSnapshotBelongsToTokenEpoch(
-    rawProviderSnapshot,
-    provider,
-    tokenEpochObservedAt
-  )
-    ? rawProviderSnapshot
-    : null
-  const baseTokens = Math.max(0, Math.trunc(contextBaselineTokens || 0))
-  const fallbackTokens = Math.max(baseTokens, Math.trunc(fallbackTargetTokens || 0))
-  const currentToolResultTokens = Math.max(0, Math.trunc(estimatedToolResultTokens || 0))
-  const [providerEstimateBaseline, setProviderEstimateBaseline] = useState({
+  const {
+    providerSnapshot,
+    targetTokens,
+    fallbackTokens,
+    unreportedToolResultTokens,
+    hasReportedUsage,
+    resolvedContextState,
+    isEstimated,
+    isPostCompactionUnknown
+  } = useWorkingSeatTokenTarget({
     runId,
+    provider,
     tokenEpochKey,
-    snapshot: providerSnapshot,
-    toolResultTokens: currentToolResultTokens
+    tokenEpochObservedAt,
+    contextBaselineTokens,
+    contextBaselineAvailable,
+    contextState,
+    fallbackTargetTokens,
+    estimatedCurrentTurnTokens,
+    estimatedToolResultTokens
   })
-  const baselineMatchesSnapshot =
-    providerEstimateBaseline.runId === runId &&
-    providerEstimateBaseline.tokenEpochKey === tokenEpochKey &&
-    providerEstimateBaseline.snapshot === providerSnapshot
-  if (!baselineMatchesSnapshot) {
-    setProviderEstimateBaseline({
-      runId,
-      tokenEpochKey,
-      snapshot: providerSnapshot,
-      toolResultTokens: currentToolResultTokens
-    })
-  }
-  const toolResultTokensAtSnapshot = baselineMatchesSnapshot
-    ? providerEstimateBaseline.toolResultTokens
-    : currentToolResultTokens
-  const unreportedToolResultTokens =
-    providerSnapshot && !providerSnapshot.estimated
-      ? unreportedWorkingTokenEstimate(currentToolResultTokens, toolResultTokensAtSnapshot)
-      : 0
-  const providerTargetTokens = providerSnapshot?.contextUsage
-    ? providerSnapshot.contextUsage.contextTokens + unreportedToolResultTokens
-    : providerSnapshot?.estimated
-      ? baseTokens + Math.max(0, providerSnapshot.totalTokens) + unreportedToolResultTokens
-      : Math.max(0, providerSnapshot?.totalTokens || 0) + unreportedToolResultTokens
-  const targetTokens = Math.max(fallbackTokens, providerTargetTokens)
   const targetTokensRef = useRef(targetTokens)
   const [displayState, setDisplayState] = useState({ tokenEpochKey, tokens: targetTokens })
   const reconciledDisplayState = reconcileWorkingTokenDisplayEpoch(
@@ -137,27 +114,6 @@ function ParticipantWorkingTelemetry({
 
   const elapsed = formatParticipantWorkingElapsed(startedAt, nowMs)
   const compactTokens = compactWorkingTokenOdometer(displayedTokens)
-  // A snapshot marked `estimated` is a chars÷4 stream estimate riding the
-  // telemetry lane (Grok/Cursor/Kimi-ACP) — it keeps the ≈ marker so the
-  // figure never masquerades as provider-billed usage.
-  const hasReportedUsage = Boolean(
-    providerSnapshot &&
-    (providerSnapshot.contextUsage || providerSnapshot.totalTokens > 0) &&
-    !providerSnapshot.estimated
-  )
-  const resolvedContextState: WorkingIndicatorContextState = providerSnapshot
-    ? providerSnapshot.estimated || providerSnapshot.contextUsage?.precision === 'estimated'
-      ? 'estimated'
-      : 'available'
-    : contextState
-  const isEstimated =
-    resolvedContextState === 'estimated' ||
-    unreportedToolResultTokens > 0 ||
-    providerSnapshot?.contextUsage?.precision === 'estimated' ||
-    (!hasReportedUsage &&
-      (Boolean(providerSnapshot?.estimated && providerSnapshot.totalTokens > 0) ||
-        estimatedCurrentTurnTokens > 0))
-  const isPostCompactionUnknown = resolvedContextState === 'post-compaction-unknown'
   const isUnavailable =
     isPostCompactionUnknown ||
     (resolvedContextState === 'unavailable' &&

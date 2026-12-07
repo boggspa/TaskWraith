@@ -564,7 +564,7 @@ describe('TranscriptPanel virtualisation wiring (TV1)', () => {
     expect(JSON.stringify({ chat, message })).toBe(captured)
   })
 
-  it('renders one unified Working signal with the active Ensemble seat and telemetry', () => {
+  it('renders the active Ensemble member as one activity line with the token total', () => {
     const chat = activeEnsembleChat(
       ensembleParticipant({ tokenTotals: { total_tokens: 28_500 } })
     )
@@ -597,18 +597,21 @@ describe('TranscriptPanel virtualisation wiring (TV1)', () => {
       />
     )
 
-    expect(html).toContain('message-working-unified')
-    expect(html).toContain('message-working-seat-grid')
-    expect(html).toContain('data-label="#1 Builder"')
+    expect(html).toContain('member-activity-strip')
+    expect(html).toContain('class="member-activity-name">Codex</span>')
+    expect(html).toContain('data-label="Thinking…"')
     expect(html).toContain('--message-working-accent:var(--provider-codex-color, var(--accent))')
-    expect(html).toContain('message-working-telemetry')
+    expect(html).toContain('member-activity-tokens')
     expect(html).toContain('digit-odometer')
+    // No seat numbers, role labels or elapsed timer any more.
+    expect(html).not.toContain('#1 Builder')
     expect(html).not.toContain('Role: Builder')
+    expect(html).not.toContain('message-working-elapsed')
     expect(html).not.toContain('5.5 Extra High')
     expect(html).not.toContain('message-working-sparkles')
   })
 
-  it('renders six concurrent seats under one Working ghost in roster order', () => {
+  it('collapses six concurrent seats into one counted bucket in roster order', () => {
     const participants = [
       ensembleParticipant({ id: 'general', role: 'General', order: 1 }),
       ensembleParticipant({ id: 'specialist-a', role: 'Specialist', order: 2 }),
@@ -663,15 +666,17 @@ describe('TranscriptPanel virtualisation wiring (TV1)', () => {
       />
     )
 
-    expect(html.match(/class="message-working-ghost"/g) || []).toHaveLength(1)
-    expect(html.match(/message-working-seat-label/g) || []).toHaveLength(6)
-    expect(html).toContain('data-label="#1 General"')
-    expect(html).toContain('data-label="#4 Specialist"')
-    expect(html).toContain('data-label="#6 Specialist"')
+    expect(html).not.toContain('class="message-working-ghost"')
+    expect(html).toContain('member-activity-strip is-team')
+    expect(html).toContain('data-label="6 Thinking"')
+    expect(html.match(/class="member-activity-mark /g) || []).toHaveLength(6)
+    expect(html).toContain('aria-expanded="false"')
+    expect(html).not.toContain('#1 General')
+    expect(html).not.toContain('#4 Specialist')
     expect(html).not.toContain('message-meta-role-badge')
   })
 
-  it('keeps the roster seat number when a legacy zero-based partial round omits seat one', () => {
+  it('names a legacy zero-based partial-round seat without a seat number', () => {
     const general = ensembleParticipant({ id: 'general', role: 'General', order: 0 })
     const reviewer = ensembleParticipant({ id: 'reviewer', role: 'Reviewer', order: 1 })
     const chat = activeEnsembleChat(general)
@@ -718,8 +723,9 @@ describe('TranscriptPanel virtualisation wiring (TV1)', () => {
       />
     )
 
-    expect(html).toContain('data-label="#2 Reviewer"')
-    expect(html).not.toContain('data-label="#1 Reviewer"')
+    expect(html).toContain('class="member-activity-name">Codex</span>')
+    expect(html).not.toContain('#2 Reviewer')
+    expect(html).not.toContain('#1 Reviewer')
   })
 
   it('renders a neutral handoff status without claiming that either seat is working', () => {
@@ -757,10 +763,11 @@ describe('TranscriptPanel virtualisation wiring (TV1)', () => {
       />
     )
 
-    expect(html).toContain('Ensemble')
     expect(html).toContain('Handing off to Builder')
+    // Round-owned: the line names no member and meters no seat.
+    expect(html).not.toContain('class="member-activity-name"')
     expect(html).not.toContain('Role: Builder')
-    expect(html).not.toContain('message-working-telemetry')
+    expect(html).not.toContain('member-activity-tokens')
     // Neutral about WHO is working, not about the accent. Without a hue class
     // the row inherits `var(--accent)` — the app accent, which is gray under
     // graphite/obsidian and says nothing about the ensemble.
@@ -827,9 +834,9 @@ describe('TranscriptPanel virtualisation wiring (TV1)', () => {
     // Scoped to the accent: `provider-codex` also appears on the settled codex
     // rows further up the same transcript, which is correct and unrelated.
     expect(html).not.toContain('--message-working-accent:var(--provider-codex-color')
-    // Still round-owned: the label never claims a seat, and no seat is metered.
-    expect(html).toContain('Ensemble')
-    expect(html).not.toContain('message-working-telemetry')
+    // Still round-owned: the line never claims a seat, and no seat is metered.
+    expect(html).not.toContain('class="member-activity-name"')
+    expect(html).not.toContain('member-activity-tokens')
   })
 
   it('falls back to the ensemble hue when the transition names no seat on the roster', () => {
@@ -868,7 +875,7 @@ describe('TranscriptPanel virtualisation wiring (TV1)', () => {
     expect(html).toContain('--message-working-accent:var(--provider-ensemble-color, var(--accent))')
   })
 
-  it('uses the Ollama display-brand hue while keeping the active seat role-only', () => {
+  it('uses the Ollama display-brand hue and identity for the active seat', () => {
     const html = renderToStaticMarkup(
       <TranscriptPanel
         {...makeProps({
@@ -891,13 +898,14 @@ describe('TranscriptPanel virtualisation wiring (TV1)', () => {
       />
     )
 
-    expect(html).toContain('data-label="#1 Scout"')
+    expect(html).not.toContain('#1 Scout')
+    expect(html).toContain('member-activity-mark provider-alibaba')
     expect(html).toContain('--message-working-accent:var(--provider-alibaba-color, var(--accent))')
     expect(html).not.toContain('Role: Scout')
     expect(html).not.toContain('Qwen 3.5 (9B Param)')
   })
 
-  it('uses the Pi upstream hue while keeping the active seat role-only', () => {
+  it('uses the Pi upstream hue and identity for the active seat', () => {
     const html = renderToStaticMarkup(
       <TranscriptPanel
         {...makeProps({
@@ -920,7 +928,8 @@ describe('TranscriptPanel virtualisation wiring (TV1)', () => {
       />
     )
 
-    expect(html).toContain('data-label="#1 Scout"')
+    expect(html).not.toContain('#1 Scout')
+    expect(html).toContain('member-activity-mark provider-deepseek')
     expect(html).toContain('--message-working-accent:var(--provider-deepseek-color, var(--accent))')
     expect(html).not.toContain('V4 Flash')
   })
