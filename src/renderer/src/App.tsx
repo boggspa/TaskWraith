@@ -14618,6 +14618,7 @@ function App(): React.JSX.Element {
     let dispatchAccepted = false
     let ensembleRoundIpcInvoked = false
     let soloSendDraft: ReturnType<typeof beginComposerDraftSubmission> = null
+    let ensembleSendDraft: ReturnType<typeof beginComposerDraftSubmission> = null
     let requestForClaimCleanup = runRequest
     // Hoisted so the outer catch can honour the ordering invariant: a run
     // error must never land in the transcript before the user message that
@@ -14631,6 +14632,25 @@ function App(): React.JSX.Element {
         : { ...baseRequest, appRunId: createAppRunId() }
       requestForClaimCleanup = request
       let runChat = request.chatRecord || currentChat
+      // Consume an Ensemble (Panel or Team) draft at true gesture time: before
+      // the FIRST await. The canonical `getChat` below serialises the whole
+      // thread record over IPC and, with main under load, held the sent text
+      // in an editable composer for seconds, so a mid-round send looked
+      // unsent. The receipt is settled in `finally` (commit on acceptance,
+      // edit-aware restore on every refusal, throw or early return).
+      if (
+        runChat?.chatKind === 'ensemble' &&
+        !request.existingPrompt &&
+        !request.preserveComposer
+      ) {
+        ensembleSendDraft = beginComposerDraftSubmission({
+          chatId: runChat.appChatId,
+          submittedDraft: request.displayPrompt || request.prompt,
+          getDraft: composerDraftState.getDraft,
+          setDraft: setChatPromptDraft,
+          subscribeToDraft: composerDraftState.subscribeToChat
+        })
+      }
       if (runChat?.chatKind === 'ensemble') {
         await composerSelectionPatchQueueRef.current?.flush(runChat.appChatId)
         const canonical = await window.api.getChat(runChat.appChatId)
@@ -14768,21 +14788,9 @@ function App(): React.JSX.Element {
         }
       }
       if (runChat.chatKind === 'ensemble') {
-        // Consume the draft at gesture time, as the steer lane does. The round
-        // IPC resolves only after main's round-start durability barrier — a
-        // full-record Host write that takes seconds on a large thread — so
-        // clearing after it left the sent text in the composer and Enter
-        // looked ignored. Edit-aware rollback restores it on a refusal.
-        const ensembleSendDraft =
-          request.existingPrompt || request.preserveComposer
-            ? null
-            : beginComposerDraftSubmission({
-                chatId: runChat.appChatId,
-                submittedDraft: request.displayPrompt || request.prompt,
-                getDraft: composerDraftState.getDraft,
-                setDraft: setChatPromptDraft,
-                subscribeToDraft: composerDraftState.subscribeToChat
-              })
+        // The draft was already consumed at gesture time (top of executeRun).
+        // The round IPC resolves only after main's durability barrier, so
+        // nothing below may hold the sent text in the composer.
         // The pending picker choice must reach main before it resolves the
         // roster for this round. This waits only for seat edits, not history.
         await authoritativeParticipantSeatChangeQueueRef.current.get(runChat.appChatId)
@@ -16517,6 +16525,10 @@ function App(): React.JSX.Element {
     } finally {
       if (dispatchAccepted) soloSendDraft?.commit()
       else soloSendDraft?.restoreIfUntouched()
+      // Idempotent: the ensemble branch settles its own refusal/throw/accept;
+      // this covers the early returns and throws before that branch.
+      if (dispatchAccepted) ensembleSendDraft?.commit()
+      else ensembleSendDraft?.restoreIfUntouched()
       // Keyed by run, so a settle that arrives after a later submit already
       // claimed this chat cannot free that newer claim. Idempotent and a no-op
       // for every dispatch lane that never claimed (queue drain, retry, review).

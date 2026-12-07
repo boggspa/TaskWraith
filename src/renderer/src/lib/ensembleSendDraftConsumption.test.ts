@@ -47,25 +47,67 @@ describe('ensemble send consumes the composer draft before main acknowledges', (
   const receiptCalls = (method: string): ts.CallExpression[] =>
     callsTo(method).filter((call) => probe.text(call.expression).startsWith('ensembleSendDraft'))
 
-  it('clears the draft before the round IPC and before the seat-change wait', () => {
-    const begin = onlyCall('beginComposerDraftSubmission')
-    const dispatch = onlyCall('runEnsembleRound')
-    const seatWait = probe
-      .callsTo(ensembleBranch, 'get')
-      .find((call) => probe.text(call).includes('authoritativeParticipantSeatChangeQueueRef'))
-    expect(seatWait).toBeDefined()
-    expect(start(begin)).toBeLessThan(start(seatWait!))
-    expect(start(begin)).toBeLessThan(start(dispatch))
+  // The draft is consumed at the top of executeRun, ahead of the canonical
+  // `getChat` (a full-record IPC round trip) and every other pre-dispatch
+  // await. Pinned against the FIRST await so a new await cannot slip above it.
+  const executeRunBegin = (): ts.CallExpression => {
+    const calls = probe
+      .callsTo(executeRun, 'beginComposerDraftSubmission')
+      .filter(
+        (call) =>
+          ts.isBinaryExpression(call.parent) && probe.text(call.parent.left) === 'ensembleSendDraft'
+      )
+    expect(calls).toHaveLength(1)
+    return calls[0]
+  }
+  const firstAwait = ((): ts.AwaitExpression => {
+    let found: ts.AwaitExpression | undefined
+    const visit = (node: ts.Node): void => {
+      if (found) return
+      if (ts.isAwaitExpression(node)) {
+        found = node
+        return
+      }
+      ts.forEachChild(node, visit)
+    }
+    visit(executeRun)
+    if (!found) throw new Error('executeRun has no await')
+    return found
+  })()
+
+  it('clears the draft before executeRun awaits anything (getChat, seat wait, round IPC)', () => {
+    const begin = executeRunBegin()
+    expect(start(begin)).toBeLessThan(start(firstAwait))
+    expect(start(begin)).toBeLessThan(start(ensembleBranch))
     expect(probe.text(begin)).toContain('setDraft: setChatPromptDraft')
+    // The branch no longer consumes a second time.
+    expect(callsTo('beginComposerDraftSubmission')).toHaveLength(0)
   })
 
-  it('never consumes a draft the request did not read', () => {
-    const begin = probe.text(onlyCall('beginComposerDraftSubmission'))
-    const declaration = probe.text(ensembleBranch)
-    const at = declaration.indexOf(begin)
-    const guard = declaration.slice(Math.max(0, at - 240), at)
+  it('only consumes an ensemble draft the request actually read', () => {
+    const begin = probe.text(executeRunBegin())
+    const body = probe.text(executeRun)
+    const at = body.indexOf(begin)
+    const guard = body.slice(Math.max(0, at - 320), at)
+    expect(guard).toContain("runChat?.chatKind === 'ensemble'")
     expect(guard).toContain('request.existingPrompt')
     expect(guard).toContain('request.preserveComposer')
+  })
+
+  it('settles the receipt in finally so early returns and throws restore the draft', () => {
+    let finallyBlock: ts.Block | undefined
+    const visit = (node: ts.Node): void => {
+      if (!finallyBlock && ts.isTryStatement(node) && node.finallyBlock) {
+        if (probe.text(node.finallyBlock).includes('soloSendDraft'))
+          finallyBlock = node.finallyBlock
+      }
+      ts.forEachChild(node, visit)
+    }
+    visit(executeRun)
+    expect(finallyBlock).toBeDefined()
+    const text = probe.text(finallyBlock!)
+    expect(text).toContain('ensembleSendDraft?.commit()')
+    expect(text).toContain('ensembleSendDraft?.restoreIfUntouched()')
   })
 
   it('restores the draft on a refusal and on a throw, and commits on acceptance', () => {
