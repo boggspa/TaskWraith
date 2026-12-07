@@ -31,6 +31,7 @@ import { resolveWorkspaceDisplayName } from '../../../shared/workspaceDisplayNam
 import { collectTranscriptExportRounds } from '../../../shared/transcriptExportScope'
 import { AgentMentionMenu } from '../components/AgentMentionMenu'
 import {
+  AntigravityWaveformSparkleIcon,
   AppleTerminalIcon,
   ArrowUpSendIcon,
   ChatMediaIcon,
@@ -235,6 +236,7 @@ import { composerGitActionUsesCommitIcon } from '../lib/composerGitActionIcon'
 import { resolveComposerEffectiveWorkspacePath } from '../lib/composerWorktreeSelection'
 import { resolveComposerGitActionBasePath } from '../lib/composerFocusedWorkspace'
 import { composerVoicePlacementForStyle } from '../lib/composerVoicePlacement'
+import { isAntigravityComposerStyle } from '../lib/antigravityComposerShell'
 import { composerPermissionOptions } from '../lib/planModeLabels'
 import { pathComparisonKey } from '../lib/pathDisplay'
 import { shouldStartWelcomeThreadInBackground } from '../lib/welcomeBackgroundThread'
@@ -259,6 +261,7 @@ import {
   withSavedCustomModelRows as spliceSavedCustomModelRows
 } from '../lib/customModelPickerRows'
 import { createPortal } from 'react-dom'
+import { SeasonalComposerDecor } from './SeasonalComposerDecor'
 
 /**
  * Composer — the chat composer, lifted verbatim from App.tsx's inline
@@ -2378,6 +2381,7 @@ function ComposerInner(props: ComposerProps): React.JSX.Element {
       }`}
       ref={composerAreaRef}
     >
+      <SeasonalComposerDecor />
       {shouldShowGhostCompanion && <GhostCompanion />}
       {/*
               Phase K-followup — Removed `provider-shell-status-row`.
@@ -5215,6 +5219,11 @@ function ComposerInner(props: ComposerProps): React.JSX.Element {
                         >
                           {appearance.composerStyle === 'claude' ? (
                             <ClaudeReturnSymbolIcon />
+                          ) : isAntigravityComposerStyle(appearance.composerStyle) &&
+                            !hasSendablePromptContent ? (
+                            <AntigravityWaveformSparkleIcon />
+                          ) : isAntigravityComposerStyle(appearance.composerStyle) ? (
+                            <ArrowUpSendIcon />
                           ) : appearance.composerStyle === 'codex' && !hasSendablePromptContent ? (
                             /* Codex Desktop parity: the idle (empty-draft) send control
                                    is the voice-mode waveform; the arrow returns once there is

@@ -308,6 +308,7 @@ const ONBOARDING_COMPOSER_OPTIONS: Array<{ value: ComposerStyle; label: string }
   { value: 'grok', label: 'Grok shell' },
   { value: 'gemini', label: 'Gemini shell' },
   { value: 'kimi', label: 'Kimi shell' },
+  { value: 'antigravity', label: 'AntiGravity shell' },
   { value: 'modular', label: 'Modular' },
   { value: 'terminal', label: 'Terminal' },
   { value: 'stub', label: 'Ticket stub' },

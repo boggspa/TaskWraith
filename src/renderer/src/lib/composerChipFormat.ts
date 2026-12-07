@@ -16,6 +16,10 @@ import { antigravityGeminiApiModelDisplayLabel } from '../../../shared/antigravi
 import { antigravityEffortForModelId } from '../../../shared/antigravityAgyModelGrouping'
 import { isMistralThinkingCapableModel } from '../../../shared/mistralModels'
 import {
+  formatAntigravityComposerChip,
+  isAntigravityComposerStyle
+} from './antigravityComposerShell'
+import {
   cursorGrokBaseModelId,
   isCursorGrokModelId,
   isGrokReasoningModelId
@@ -472,6 +476,7 @@ export function reasoningDisplayLabel(ctx: ComposerChipContext): string {
     }
     const effort = antigravityEffortForModelId(ctx.modelId)
     if (effort === 'on') return 'Thinking On'
+    if (effort === 'xhigh') return 'Extra High'
     return effort ? effort.charAt(0).toUpperCase() + effort.slice(1) : ''
   }
 
@@ -681,6 +686,12 @@ export function formatComposerModelChip(ctx: ComposerChipContext): string {
       reasoning,
       Boolean(ctx.shellFastModeActive)
     )
+  }
+
+  if (isAntigravityComposerStyle(composerStyle)) {
+    const agModelLabel =
+      provider === 'cursor' ? shortModelName(provider, modelLabel, modelId) : modelLabel
+    return formatAntigravityComposerChip(agModelLabel, reasoning)
   }
 
   const shellMatchesProvider =

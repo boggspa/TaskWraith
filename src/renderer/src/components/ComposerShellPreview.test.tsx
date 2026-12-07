@@ -29,6 +29,7 @@ const ALL_SHELLS: ComposerStyle[] = [
   'grok',
   'gemini',
   'kimi',
+  'antigravity',
   'modular',
   'terminal',
   'stub',
@@ -44,7 +45,8 @@ function render(style: ComposerStyle, extra: Record<string, unknown> = {}): stri
 }
 
 function previewProvider(style: ComposerStyle): string {
-  if (['codex', 'claude', 'cursor', 'grok', 'gemini', 'kimi'].includes(style)) return style
+  if (['codex', 'claude', 'cursor', 'grok', 'gemini', 'kimi', 'antigravity'].includes(style))
+    return style
   // ChatGPT shell previews under the Codex provider (see previewProviderIdForStyle).
   return 'codex'
 }
@@ -93,8 +95,8 @@ describe('ComposerShellPreview — shell parity', () => {
   })
 
   it('keeps the ComposerStyle list in lockstep (catch a new shell)', () => {
-    // 14 known shells today. If the union grows, ALL_SHELLS must grow with it.
-    expect(ALL_SHELLS.length).toBe(14)
+    // 15 known shells today. If the union grows, ALL_SHELLS must grow with it.
+    expect(ALL_SHELLS.length).toBe(15)
     expect(new Set(ALL_SHELLS).size).toBe(ALL_SHELLS.length)
   })
 })

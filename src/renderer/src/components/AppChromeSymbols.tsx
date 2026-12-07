@@ -695,6 +695,36 @@ export function WaveformSymbolIcon() {
   )
 }
 
+// AntiGravity composer shell idle action glyph: three compact audio bars paired
+// with a four-point sparkle in the top-right corner, seated inside the white
+// circular primary button while the draft is empty.
+export function AntigravityWaveformSparkleIcon() {
+  return (
+    <span
+      className="sf-symbol-icon composer-waveform-glyph composer-antigravity-waveform-glyph"
+      aria-hidden
+    >
+      <svg
+        viewBox="0 0 16 16"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.65"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      >
+        <path d="M3.6 7v2.4" />
+        <path d="M6.4 4.2v7.8" />
+        <path d="M9.2 6.2v4" />
+        <path
+          d="M12.2 1.8 12.8 3.4 14.4 4 12.8 4.6 12.2 6.2 11.6 4.6 10 4 11.6 3.4 Z"
+          fill="currentColor"
+          stroke="none"
+        />
+      </svg>
+    </span>
+  )
+}
+
 // Permission-mode glyphs for the Codex composer shell's permission chip,
 // mirroring Codex Desktop's approval menu icons: a checklist for Plan, a
 // raised hand for Ask, a smiling badge for Accept Edits ("Approve for me"),

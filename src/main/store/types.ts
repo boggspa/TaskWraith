@@ -276,6 +276,13 @@ export type ComposerStyle =
   | 'grok'
   | 'gemini'
   | 'kimi'
+  /** AntiGravity: VISUAL-ONLY shell modelled on Google AntiGravity's agent
+   * composer — a dark outer housing carrying the computer / workspace /
+   * branch row, an inner rounded input module, Turbo shield permission chip
+   * and a white waveform voice button. NOT the ProviderId 'antigravity'
+   * (the runtime); like 'cursor' and 'grok', the shell is independent of the
+   * chat's provider. */
+  | 'antigravity'
   /** Modular: every composer element gets its own floating pill,
    * no grouping container. Spacing preserved; chrome inverted. */
   | 'modular'

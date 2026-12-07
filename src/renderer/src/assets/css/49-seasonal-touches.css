@@ -1,0 +1,396 @@
+/*
+ * Seasonal touches — falling snow above the composer, a settled bed of snow on
+ * the shell's top edge, and frost creeping in from the composer body's
+ * corners. Rendered by `SeasonalComposerDecor` only between Dec 1 and Jan 1
+ * while Settings → Appearance → "Seasonal touches" is on.
+ *
+ * Placement is measured from whatever the active shell paints, so these rules
+ * only carry LOOK. Shell flavour keys off `.seasonal-composer-decor[data-shell]`
+ * (the nearest `[data-composer-style]`, which also covers the Settings preview
+ * card's own shell attribute):
+ *
+ * - ice-blue frost/snow for the colour shells (native, Codex, ChatGPT, Claude,
+ *   Kimi, Antigravity, Stub, Modular), a cooler blue-violet for Gemini;
+ * - monochrome for the chroma-free shells (Cursor, Grok, Obsidian, Alabaster);
+ * - blocky snow (built in JS) and `*` glyph flakes for Terminal;
+ * - Satellite paints no container, so it gets snowfall only (handled in JS).
+ *
+ * Every animation is CSS so the window-idle pause freezes it, and Reduce Motion
+ * removes the snowfall entirely. Entrances never open below 0.15 opacity, so the
+ * idle pause cannot strand them invisible (see windowIdlePauseCss.test.ts).
+ */
+
+.seasonal-composer-decor {
+  --seasonal-snow-color: #f4f8ff;
+  --seasonal-snow-glow: rgba(214, 231, 255, 0.55);
+  --seasonal-bed-top: #ffffff;
+  --seasonal-bed-bottom: #cdd9ea;
+  --seasonal-bed-shadow: rgba(0, 0, 0, 0.38);
+  --seasonal-frost-tint: 206, 226, 255;
+  --seasonal-frost-line: rgba(232, 242, 255, 0.95);
+  --seasonal-frost-opacity: 0.85;
+  --seasonal-frost-blend: screen;
+  --seasonal-snowfall-height: 150px;
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  pointer-events: none;
+  overflow: visible;
+}
+
+.seasonal-composer-decor[data-variant='preview'] {
+  --seasonal-snowfall-height: 56px;
+}
+
+/* ---- Falling snow ------------------------------------------------------- */
+
+.seasonal-snowfall {
+  position: absolute;
+  height: var(--seasonal-snowfall-height);
+  transform: translateY(-100%);
+  pointer-events: none;
+}
+
+.seasonal-snowfall-field {
+  position: absolute;
+  inset: 0 -12px;
+  overflow: hidden;
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0%, #000 34%, #000 100%);
+  mask-image: linear-gradient(to bottom, transparent 0%, #000 34%, #000 100%);
+}
+
+.seasonal-flake {
+  position: absolute;
+  top: -6px;
+  width: var(--flake-size, 2px);
+  height: var(--flake-size, 2px);
+  border-radius: 50%;
+  background: var(--seasonal-snow-color);
+  box-shadow: 0 0 3px var(--seasonal-snow-glow);
+  opacity: 0;
+  will-change: transform, opacity;
+  animation: seasonal-flake-fall var(--flake-duration, 12s) linear var(--flake-delay, 0s) infinite;
+}
+
+@keyframes seasonal-flake-fall {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 0, 0);
+  }
+  10% {
+    opacity: var(--flake-opacity, 0.8);
+  }
+  50% {
+    transform: translate3d(var(--flake-drift, 0px), calc(var(--seasonal-snowfall-height) * 0.5), 0);
+  }
+  88% {
+    opacity: var(--flake-opacity, 0.8);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(0, calc(var(--seasonal-snowfall-height) + 2px), 0);
+  }
+}
+
+/* ---- "Hide snow" pill --------------------------------------------------- */
+
+.seasonal-hide-snow-pill {
+  position: absolute;
+  top: 8px;
+  right: 0;
+  z-index: 3;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px 5px 12px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 999px;
+  background: rgba(26, 27, 31, 0.92);
+  color: rgba(236, 238, 242, 0.92);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.2;
+  letter-spacing: 0.01em;
+  cursor: pointer;
+  pointer-events: auto;
+  opacity: 0.72;
+  transition:
+    opacity 160ms ease,
+    background-color 160ms ease,
+    border-color 160ms ease;
+  -webkit-app-region: no-drag;
+}
+
+.seasonal-hide-snow-pill svg {
+  width: 8px;
+  height: 8px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+}
+
+.seasonal-hide-snow-pill:hover,
+.seasonal-hide-snow-pill:focus-visible {
+  opacity: 1;
+  background: rgba(36, 37, 42, 0.96);
+  border-color: rgba(255, 255, 255, 0.16);
+}
+
+.seasonal-hide-snow-pill:focus-visible {
+  outline: 2px solid var(--accent, #4c8dff);
+  outline-offset: 2px;
+}
+
+/* ---- Settled snow bed --------------------------------------------------- */
+
+.seasonal-snow-bed {
+  position: absolute;
+  z-index: 2;
+  overflow: visible;
+  pointer-events: none;
+  transform-origin: 50% 100%;
+  filter: drop-shadow(0 1px 1px var(--seasonal-bed-shadow));
+  animation: seasonal-bed-settle 900ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
+.seasonal-snow-bed-stop-top {
+  stop-color: var(--seasonal-bed-top);
+}
+
+.seasonal-snow-bed-stop-bottom {
+  stop-color: var(--seasonal-bed-bottom);
+}
+
+@keyframes seasonal-bed-settle {
+  0% {
+    opacity: 0.35;
+    transform: translateY(-2px) scaleY(0.45);
+  }
+  100% {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+/* ---- Frost -------------------------------------------------------------- */
+
+.seasonal-frost {
+  position: absolute;
+  z-index: 1;
+  overflow: hidden;
+  pointer-events: none;
+  mix-blend-mode: var(--seasonal-frost-blend);
+  opacity: var(--seasonal-frost-opacity);
+  background:
+    radial-gradient(
+      115% 150% at 100% 0%,
+      rgba(var(--seasonal-frost-tint), 0.16) 0%,
+      rgba(var(--seasonal-frost-tint), 0.05) 26%,
+      transparent 44%
+    ),
+    radial-gradient(70% 120% at 0% 100%, rgba(var(--seasonal-frost-tint), 0.1) 0%, transparent 34%);
+  transition: opacity 1.2s ease;
+  /* `backwards`, not `both`: a forwards fill would pin opacity and swallow the
+   * focus-within "warm glass" recede below. */
+  animation: seasonal-frost-creep 2.4s ease-out backwards;
+}
+
+/* Crystalline speckle — fractal noise, kept to the frosted corners. */
+.seasonal-frost::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='160' height='160'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='1.15' numOctaves='2' seed='7' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  0 0 0 2.6 -1.55'/></filter><rect width='100%25' height='100%25' filter='url(%23n)'/></svg>");
+  background-size: 160px 160px;
+  opacity: 0.55;
+  -webkit-mask-image:
+    radial-gradient(95% 150% at 100% 0%, #000 0%, rgba(0, 0, 0, 0.5) 22%, transparent 42%),
+    radial-gradient(60% 120% at 0% 100%, #000 0%, transparent 30%);
+  mask-image:
+    radial-gradient(95% 150% at 100% 0%, #000 0%, rgba(0, 0, 0, 0.5) 22%, transparent 42%),
+    radial-gradient(60% 120% at 0% 100%, #000 0%, transparent 30%);
+}
+
+.seasonal-frost-corner {
+  position: absolute;
+  overflow: visible;
+  stroke: var(--seasonal-frost-line);
+  stroke-linecap: round;
+  fill: none;
+  -webkit-mask-image: radial-gradient(
+    circle at 0 0,
+    #000 0%,
+    rgba(0, 0, 0, 0.6) 30%,
+    transparent 72%
+  );
+  mask-image: radial-gradient(circle at 0 0, #000 0%, rgba(0, 0, 0, 0.6) 30%, transparent 72%);
+}
+
+.seasonal-frost-corner--tr {
+  top: 0;
+  right: 0;
+  width: min(30%, 220px);
+  height: 100%;
+  transform: scaleX(-1);
+  animation: seasonal-frost-glint 7s ease-in-out infinite;
+}
+
+.seasonal-frost-corner--bl {
+  bottom: 0;
+  left: 0;
+  width: min(18%, 130px);
+  height: 72%;
+  opacity: 0.7;
+  transform: scaleY(-1);
+}
+
+@keyframes seasonal-frost-creep {
+  0% {
+    opacity: 0.2;
+    filter: blur(2px);
+  }
+  100% {
+    opacity: var(--seasonal-frost-opacity);
+    filter: none;
+  }
+}
+
+@keyframes seasonal-frost-glint {
+  0%,
+  100% {
+    opacity: 0.82;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+/* Typing warms the glass: the frost recedes while the composer has focus. */
+.composer-area:focus-within > .seasonal-composer-decor .seasonal-frost {
+  opacity: calc(var(--seasonal-frost-opacity) * 0.55);
+}
+
+/* ---- Shell flavours ----------------------------------------------------- */
+
+.seasonal-composer-decor[data-shell='gemini'] {
+  --seasonal-frost-tint: 190, 208, 255;
+  --seasonal-frost-line: rgba(214, 226, 255, 0.95);
+  --seasonal-bed-bottom: #c6d2f0;
+}
+
+.seasonal-composer-decor:is(
+  [data-shell='cursor'],
+  [data-shell='grok'],
+  [data-shell='obsidian'],
+  [data-shell='alabaster'],
+  [data-shell='terminal']
+) {
+  --seasonal-snow-color: #f5f5f5;
+  --seasonal-snow-glow: rgba(255, 255, 255, 0.4);
+  --seasonal-bed-bottom: #d6d6d6;
+  --seasonal-frost-tint: 236, 236, 236;
+  --seasonal-frost-line: rgba(240, 240, 240, 0.9);
+}
+
+/* Terminal: `*` glyph flakes and hard-edged snow (the bed path is stepped). */
+.seasonal-composer-decor[data-shell='terminal'] .seasonal-flake {
+  width: auto;
+  height: auto;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+  color: var(--seasonal-snow-color);
+  font-family: var(--font-mono, ui-monospace, 'SF Mono', Menlo, monospace);
+  font-size: calc(var(--flake-size, 2px) * 3 + 3px);
+  line-height: 1;
+}
+
+.seasonal-composer-decor[data-shell='terminal'] .seasonal-flake::before {
+  content: '*';
+}
+
+.seasonal-composer-decor[data-shell='terminal'] .seasonal-snow-bed {
+  filter: none;
+}
+
+.seasonal-composer-decor[data-shell='terminal'] .seasonal-hide-snow-pill {
+  border-radius: 0;
+  font-family: var(--font-mono, ui-monospace, 'SF Mono', Menlo, monospace);
+}
+
+/* ---- Light themes ------------------------------------------------------- */
+
+:is(
+    [data-theme='light'],
+    [data-theme='mist'],
+    [data-theme='sage'],
+    [data-theme='alabaster'],
+    [data-theme='xcode-light']
+  )
+  .seasonal-composer-decor {
+  --seasonal-snow-color: #ffffff;
+  --seasonal-snow-glow: rgba(96, 124, 162, 0.55);
+  --seasonal-bed-top: #ffffff;
+  --seasonal-bed-bottom: #e4ecf6;
+  --seasonal-bed-shadow: rgba(62, 84, 118, 0.42);
+  --seasonal-frost-tint: 120, 154, 200;
+  --seasonal-frost-line: rgba(112, 146, 192, 0.55);
+  --seasonal-frost-opacity: 0.7;
+  --seasonal-frost-blend: multiply;
+}
+
+:is(
+    [data-theme='light'],
+    [data-theme='mist'],
+    [data-theme='sage'],
+    [data-theme='alabaster'],
+    [data-theme='xcode-light']
+  )
+  .seasonal-frost::before {
+  opacity: 0.18;
+  filter: invert(1);
+}
+
+:is(
+    [data-theme='light'],
+    [data-theme='mist'],
+    [data-theme='sage'],
+    [data-theme='alabaster'],
+    [data-theme='xcode-light']
+  )
+  .seasonal-hide-snow-pill {
+  border-color: rgba(0, 0, 0, 0.08);
+  background: rgba(255, 255, 255, 0.94);
+  color: rgba(28, 30, 36, 0.86);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.08);
+}
+
+/* ---- Accessibility ------------------------------------------------------ */
+
+:root[data-reduce-motion='true'] .seasonal-snowfall {
+  display: none;
+}
+
+:root[data-reduce-motion='true'] .seasonal-composer-decor *,
+:root[data-reduce-motion='true'] .seasonal-frost {
+  animation: none !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .seasonal-snowfall {
+    display: none;
+  }
+
+  .seasonal-composer-decor *,
+  .seasonal-frost {
+    animation: none !important;
+  }
+}
+
+@media (forced-colors: active) {
+  .seasonal-composer-decor {
+    display: none;
+  }
+}

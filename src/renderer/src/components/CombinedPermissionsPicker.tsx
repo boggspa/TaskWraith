@@ -12,11 +12,13 @@ import { createPortal } from 'react-dom'
 import type { ComposerStyle, ProviderId } from '../../../main/store/types'
 import { permissionOptionCanBeSelected } from '../lib/chatPopoutAuthority'
 import {
+  ExclamationShieldIcon,
   PermissionApproveGlyphIcon,
   PermissionAskGlyphIcon,
   PermissionElevatedGlyphIcon,
   PermissionPlanGlyphIcon
 } from './AppChromeSymbols'
+import { isAntigravityComposerStyle } from '../lib/antigravityComposerShell'
 
 /** Codex Desktop's permission chip leads with the selected mode's icon. Only
  * the Codex composer shell renders one; the mapping mirrors its approval menu
@@ -328,7 +330,13 @@ export function CombinedPermissionsPicker({
         title={disabledReason || 'Permission mode'}
         aria-label={disabledReason || 'Choose permission mode'}
       >
-        {composerStyle === 'codex' ? permissionModeGlyph(selectedPermission) : null}
+        {composerStyle === 'codex' ? (
+          permissionModeGlyph(selectedPermission)
+        ) : isAntigravityComposerStyle(composerStyle) ? (
+          <span className="composer-permission-glyph composer-antigravity-shield-glyph" aria-hidden>
+            <ExclamationShieldIcon />
+          </span>
+        ) : null}
         <span className="composer-combined-picker-trigger-primary">
           {displayLabel(selectedOption.label)}
         </span>

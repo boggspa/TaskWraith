@@ -211,6 +211,12 @@ export const COMPOSER_STYLE_OPTIONS: Array<{
     helper: 'Kimi-like dark rounded composer, blue accent, minimal sidebar.'
   },
   {
+    value: 'antigravity',
+    label: 'AntiGravity shell',
+    helper:
+      'AntiGravity-like dark housing with the computer, workspace and branch row, an inset input module and a white voice button.'
+  },
+  {
     value: 'modular',
     label: 'Modular',
     helper: 'Each composer element floats as its own pill — no grouped container.'

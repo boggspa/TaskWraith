@@ -1,5 +1,6 @@
 import React from 'react'
 import {
+  AntigravityWaveformSparkleIcon,
   AppleTerminalIcon,
   ArrowUpSendIcon,
   ClaudeReturnSymbolIcon,
@@ -15,6 +16,14 @@ import { FONT_STACKS, resolveComposerFontFamily } from '../lib/typefaceOptions'
 import { composerGitActionUsesCommitIcon } from '../lib/composerGitActionIcon'
 import { useComposerAboveBarStyleState } from '../hooks/useComposerAboveBarStyleState'
 import { composerVoicePlacementForStyle } from '../lib/composerVoicePlacement'
+import {
+  ANTIGRAVITY_COMPOSER_PREVIEW_META,
+  ANTIGRAVITY_PREVIEW_MODEL_ID,
+  ANTIGRAVITY_PREVIEW_PERMISSION_VALUE,
+  ANTIGRAVITY_PREVIEW_REASONING_OPTIONS,
+  ANTIGRAVITY_PREVIEW_SELECTED_REASONING,
+  isAntigravityComposerStyle
+} from '../lib/antigravityComposerShell'
 import type {
   ComposerStyle,
   ExternalPathGrant,
@@ -40,6 +49,7 @@ import { MultiviewLayoutPicker } from './MultiviewLayoutPicker'
 import { CanvasComposerTrigger } from './CanvasComposerTrigger'
 import { ComposerAboveRowsToggleButton } from './ComposerAboveRowsToggleButton'
 import { ComposerVoiceControls } from './ComposerVoiceControls'
+import { SeasonalComposerDecor } from './SeasonalComposerDecor'
 import {
   KIMI_K28_MODEL_ID,
   KIMI_K28_MODEL_LABEL,
@@ -81,6 +91,9 @@ export interface ComposerPreviewMeta {
  * shell + `modular`/`stub`/`satellite`, which read as TaskWraith-native).
  */
 export function getComposerPreviewMeta(style: ComposerStyle): ComposerPreviewMeta {
+  if (isAntigravityComposerStyle(style)) {
+    return ANTIGRAVITY_COMPOSER_PREVIEW_META
+  }
   switch (style) {
     case 'codex':
       return {
@@ -176,6 +189,9 @@ export function getComposerPreviewMeta(style: ComposerStyle): ComposerPreviewMet
 }
 
 function previewProviderIdForStyle(style: ComposerStyle): ProviderId {
+  if (isAntigravityComposerStyle(style)) {
+    return 'antigravity'
+  }
   switch (style) {
     case 'codex':
       return 'codex'
@@ -197,6 +213,9 @@ function previewProviderIdForStyle(style: ComposerStyle): ProviderId {
 }
 
 function previewModelIdForStyle(style: ComposerStyle): string {
+  if (isAntigravityComposerStyle(style)) {
+    return ANTIGRAVITY_PREVIEW_MODEL_ID
+  }
   switch (style) {
     case 'codex':
       return 'gpt-5.5'
@@ -220,6 +239,7 @@ function previewModelIdForStyle(style: ComposerStyle): string {
 }
 
 function previewPermissionValueForStyle(style: ComposerStyle): string {
+  if (isAntigravityComposerStyle(style)) return ANTIGRAVITY_PREVIEW_PERMISSION_VALUE
   if (style === 'codex') return 'full_access'
   if (style === 'claude') return 'plan'
   if (style === 'kimi') return 'read_only'
@@ -333,6 +353,9 @@ function PreviewSendGlyph({
   hasSendablePromptContent: boolean
 }): React.ReactElement {
   if (composerStyle === 'claude') return <ClaudeReturnSymbolIcon />
+  if (isAntigravityComposerStyle(composerStyle)) {
+    return hasSendablePromptContent ? <ArrowUpSendIcon /> : <AntigravityWaveformSparkleIcon />
+  }
   if (composerStyle === 'codex' && !hasSendablePromptContent) return <WaveformSymbolIcon />
   if (
     composerStyle === 'codex' ||
@@ -532,6 +555,7 @@ export function ComposerShellPreview({
           className={`composer-area settings-composer-preview-area interface-${composerStyle}`}
           aria-label={`${meta.providerLabel} composer preview`}
         >
+          <SeasonalComposerDecor variant="preview" />
           {aboveRowsFloatAboveStack && workspaceAboveRow}
           <div ref={composerAboveBarStackRef} className="composer-above-bar-stack">
             {!aboveRowsFloatAboveStack && workspaceAboveRow}
@@ -593,9 +617,19 @@ export function ComposerShellPreview({
                         providerGroups={previewProviderGroups}
                         onSelectProviderModel={NOOP}
                         reasoningOptions={
-                          composerStyle === 'kimi' ? PREVIEW_KIMI_REASONING_OPTIONS : []
+                          composerStyle === 'kimi'
+                            ? PREVIEW_KIMI_REASONING_OPTIONS
+                            : isAntigravityComposerStyle(composerStyle)
+                              ? ANTIGRAVITY_PREVIEW_REASONING_OPTIONS
+                              : []
                         }
-                        selectedReasoning={composerStyle === 'kimi' ? 'max' : ''}
+                        selectedReasoning={
+                          composerStyle === 'kimi'
+                            ? 'max'
+                            : isAntigravityComposerStyle(composerStyle)
+                              ? ANTIGRAVITY_PREVIEW_SELECTED_REASONING
+                              : ''
+                        }
                         onSelectReasoning={NOOP}
                         kimiThinkingEnabled={composerStyle === 'kimi'}
                         kimiReasoningEffort={composerStyle === 'kimi' ? 'max' : undefined}

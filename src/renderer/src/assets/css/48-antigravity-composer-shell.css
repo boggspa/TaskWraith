@@ -1,0 +1,738 @@
+/* ============================================================
+ * AntiGravity composer shell — double-layered tray + inner card
+ *
+ * Active via [data-composer-style="antigravity"] on <html> (and on
+ * `.settings-composer-preview-card` in Settings → Appearance / onboarding).
+ *
+ * Visual structure (matched to AntiGravity desktop composer):
+ *   1. Outer tray (`.composer-surface`): deep matte obsidian-slate container
+ *      (22px radius, 5px bezel padding, hairline rim, `overflow: visible` so
+ *      seasonal snow beds can rest cleanly along the outer top edge).
+ *   2. Optional top metadata strip (`.composer-telemetry-row` in `.welcome-mode`
+ *      ordered at `-1` inside `.composer-surface`): workspace + branch + tools
+ *      seated cleanly inside the outer frame above the inner card. In active
+ *      threads the telemetry row stays tucked beneath the inner card so the
+ *      outer top bezel wraps tightly around the input card.
+ *   3. Inner card (`.composer-inner-module`): concentrically rounded card
+ *      (17px radius = 22px - 5px padding), subtle dark slate fill, crisp
+ *      hairline border, `overflow: hidden` so seasonal frost corners clip
+ *      cleanly to the inner card without bleeding into the top metadata strip.
+ *   4. Bottom toolbar inside `.composer-inner-module`:
+ *      Left:  [+]  [✦ Model Effort ▾]
+ *      Right: [🛡️ Permission ▾]  [Context]  [🎤]  [(white waveform/send circle)] / [(dark circle red-square stop)]
+ *
+ * Isolation contract:
+ *   - Every selector is guarded by `[data-composer-style="antigravity"]`.
+ *   - Neither `.composer-surface::before/::after` nor `.composer-inner-module::before/::after`
+ *     paints chrome here, leaving pseudo-element layers free for seasonal touches.
+ * ============================================================ */
+
+/* ── Hide TaskWraith-only top toggles; preserve full inline control parity ── */
+[data-composer-style='antigravity'] .composer-top-toggles,
+[data-composer-style='antigravity']
+  .composer-inline-pickers-left
+  > *:not([data-composer-control='custom-model']):not([data-composer-control='attach']):not(
+    [data-composer-control='schedule']
+  ):not([data-composer-control='ensemble-mode']):not([data-composer-control='permission']):not(
+    [data-composer-control='model']
+  ):not([data-composer-control='provider']):not([data-composer-control='workspace']):not(
+    [data-composer-control='guest']
+  ):not([data-composer-control='ollama-tier']):not([data-composer-control='context']):not(
+    [data-composer-control='voice']
+  ) {
+  display: none !important;
+}
+
+/* ── Palette tokens & outer shell (.composer-surface) — Dark themes ── */
+[data-composer-style='antigravity'] .app-transcript .composer-surface {
+  --ag-shell-outer-bg: #0e0f13;
+  --ag-shell-outer-border: rgba(255, 255, 255, 0.085);
+  --ag-shell-outer-shadow: 0 10px 28px rgba(0, 0, 0, 0.36);
+  --ag-shell-outer-radius: 22px;
+  --ag-shell-inner-bg: linear-gradient(180deg, #191a21 0%, #15161c 100%);
+  --ag-shell-inner-bg-solid: #16171d;
+  --ag-shell-inner-border: rgba(255, 255, 255, 0.11);
+  --ag-shell-inner-border-focus: rgba(255, 255, 255, 0.2);
+  --ag-shell-inner-inset: inset 0 1px 0 rgba(255, 255, 255, 0.045);
+  --ag-shell-inner-radius: 17px;
+  --ag-shell-text: rgba(255, 255, 255, 0.92);
+  --ag-shell-text-muted: rgba(255, 255, 255, 0.56);
+  --ag-shell-text-subtle: rgba(255, 255, 255, 0.42);
+  --ag-shell-hover-bg: rgba(255, 255, 255, 0.065);
+  --ag-shell-send-bg: #ffffff;
+  --ag-shell-send-ink: #0f1014;
+  --ag-shell-send-shadow: 0 1px 4px rgba(0, 0, 0, 0.28);
+  --ag-shell-stop-bg: #262830;
+  --ag-shell-stop-border: rgba(255, 255, 255, 0.09);
+  --ag-shell-stop-ink: #e55353;
+
+  position: relative;
+  overflow: visible;
+  background: var(--ag-shell-outer-bg) !important;
+  background-image: none !important;
+  border: 1px solid var(--ag-shell-outer-border) !important;
+  border-radius: var(--ag-shell-outer-radius) !important;
+  box-shadow: var(--ag-shell-outer-shadow) !important;
+  padding: 5px !important;
+  gap: 0 !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+
+[data-composer-style='antigravity'] .app-transcript .composer-surface:focus-within {
+  border-color: var(--ag-shell-outer-border) !important;
+  box-shadow: var(--ag-shell-outer-shadow) !important;
+}
+
+/* ── Light theme family palette overrides ── */
+:is(
+    [data-theme='light'],
+    [data-theme='mist'],
+    [data-theme='sage']
+  )[data-composer-style='antigravity']
+  .app-transcript
+  .composer-surface {
+  --ag-shell-outer-bg: #eef0f4;
+  --ag-shell-outer-border: rgba(15, 23, 42, 0.09);
+  --ag-shell-outer-shadow: 0 6px 20px rgba(15, 23, 42, 0.08);
+  --ag-shell-inner-bg: #ffffff;
+  --ag-shell-inner-bg-solid: #ffffff;
+  --ag-shell-inner-border: rgba(15, 23, 42, 0.12);
+  --ag-shell-inner-border-focus: rgba(15, 23, 42, 0.24);
+  --ag-shell-inner-inset: inset 0 1px 0 rgba(255, 255, 255, 0.85);
+  --ag-shell-text: rgba(17, 24, 39, 0.92);
+  --ag-shell-text-muted: rgba(17, 24, 39, 0.58);
+  --ag-shell-text-subtle: rgba(17, 24, 39, 0.44);
+  --ag-shell-hover-bg: rgba(15, 23, 42, 0.055);
+  --ag-shell-send-bg: #111318;
+  --ag-shell-send-ink: #ffffff;
+  --ag-shell-send-shadow: 0 1px 3px rgba(15, 23, 42, 0.16);
+  --ag-shell-stop-bg: rgba(15, 23, 42, 0.08);
+  --ag-shell-stop-border: rgba(15, 23, 42, 0.12);
+  --ag-shell-stop-ink: #dc2626;
+}
+
+/* Neutralise base vignette / refraction lens / agent-aura rings so the sleek
+ * AntiGravity double shell stays crisp and leaves pseudo-elements clean. */
+[data-composer-style='antigravity'] .app-transcript .composer-surface::before,
+[data-composer-style='antigravity'] .app-transcript .composer-surface.fx-agent-aura::after,
+[data-composer-style='antigravity']
+  .app-transcript
+  .composer-surface.fx-agent-aura.fx-status-running::after,
+[data-composer-style='antigravity']
+  .app-transcript
+  .composer-surface.fx-agent-aura.fx-status-approval::after,
+[data-composer-style='antigravity']
+  .app-transcript
+  .composer-surface.fx-agent-aura.fx-status-failed::after {
+  content: none !important;
+  display: none !important;
+  background: none !important;
+  box-shadow: none !important;
+  animation: none !important;
+}
+
+[data-composer-style='antigravity'] .app-transcript .composer-surface .composer-refraction-lens {
+  display: none !important;
+}
+
+/* ── Inner rounded card (.composer-inner-module) ── */
+[data-composer-style='antigravity'] .app-transcript .composer-surface .composer-inner-module {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  align-self: stretch;
+  width: 100%;
+  box-sizing: border-box;
+  overflow: hidden;
+  padding: 13px 14px 10px;
+  background: var(--ag-shell-inner-bg);
+  border: 1px solid var(--ag-shell-inner-border);
+  border-radius: var(--ag-shell-inner-radius);
+  box-shadow: var(--ag-shell-inner-inset);
+  transition:
+    border-color 150ms ease,
+    box-shadow 150ms ease;
+}
+
+[data-composer-style='antigravity'][data-prompt-surface='solid']
+  .app-transcript
+  .composer-surface
+  .composer-inner-module,
+[data-composer-style='antigravity'][data-reduce-transparency='true']
+  .app-transcript
+  .composer-surface
+  .composer-inner-module {
+  background: var(--ag-shell-inner-bg-solid);
+}
+
+[data-composer-style='antigravity']
+  .app-transcript
+  .composer-surface:focus-within
+  .composer-inner-module {
+  border-color: var(--ag-shell-inner-border-focus);
+}
+
+/* Keep inner children stacked cleanly above any backdrop frost layer */
+[data-composer-style='antigravity'] .app-transcript .composer-surface .composer-inner-module > * {
+  position: relative;
+  z-index: 2;
+}
+
+/* ── Textarea ── */
+[data-composer-style='antigravity'] .app-transcript .composer-surface .composer-textarea {
+  min-height: 38px;
+  padding: 2px 2px 10px;
+  font-size: var(--font-size-md);
+  line-height: 1.48;
+  color: var(--ag-shell-text);
+  background: transparent !important;
+  border: 0 !important;
+  box-shadow: none !important;
+}
+
+[data-composer-style='antigravity']
+  .app-transcript
+  .composer-surface
+  .composer-textarea::placeholder {
+  color: var(--ag-shell-text-muted);
+}
+
+/* ── Bottom toolbar layout inside the inner card ── */
+[data-composer-style='antigravity'] .app-transcript .composer-surface .composer-control-footer {
+  padding: 0;
+}
+
+[data-composer-style='antigravity'] .app-transcript .composer-surface .composer-inline-pickers {
+  margin-top: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+[data-composer-style='antigravity']
+  .app-transcript
+  .composer-surface
+  .composer-inline-pickers-left {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 1;
+  min-width: 0;
+}
+
+/* Control ordering:
+ *   Left:  [+]  [✦ Model Effort ▾]  (optional schedule/ensemble/tier)
+ *   Right: [🛡️ Permission ▾]  (pushed flush right against actions cluster) */
+[data-composer-style='antigravity']
+  .app-transcript
+  .composer-surface
+  [data-composer-control='attach'] {
+  order: 0;
+}
+
+[data-composer-style='antigravity']
+  .app-transcript
+  .composer-surface
+  [data-composer-control='model'] {
+  order: 1;
+  margin-left: 0;
+}
+
+[data-composer-style='antigravity']
+  .app-transcript
+  .composer-surface
+  [data-composer-control='schedule'] {
+  order: 2;
+}
+
+[data-composer-style='antigravity']
+  .app-transcript
+  .composer-surface
+  [data-composer-control='ensemble-mode'] {
+  order: 3;
+}
+
+[data-composer-style='antigravity']
+  .app-transcript
+  .composer-surface
+  [data-composer-control='ollama-tier'] {
+  order: 4;
+}
+
+[data-composer-style='antigravity']
+  .app-transcript
+  .composer-surface
+  [data-composer-control='provider'] {
+  order: 5;
+}
+
+[data-composer-style='antigravity']
+  .app-transcript
+  .composer-surface
+  [data-composer-control='workspace'] {
+  order: 6;
+}
+
+[data-composer-style='antigravity']
+  .app-transcript
+  .composer-surface
+  [data-composer-control='permission'] {
+  order: 8;
+  margin-left: auto;
+}
+
+/* ── `+` Attach button ── */
+[data-composer-style='antigravity'] .app-transcript .composer-surface .composer-image-picker-btn {
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border-radius: 8px;
+  background: transparent !important;
+  border: 0 !important;
+  box-shadow: none !important;
+  color: var(--ag-shell-text-muted);
+}
+
+[data-composer-style='antigravity']
+  .app-transcript
+  .composer-surface
+  .composer-image-picker-btn:hover:not(:disabled) {
+  background: var(--ag-shell-hover-bg) !important;
+  color: var(--ag-shell-text);
+}
+
+/* ── Model selector: [✦ Brand Icon] [Bright Model] [Muted Effort] [▾] ── */
+[data-composer-style='antigravity']
+  .app-transcript
+  .composer-surface
+  [data-composer-control='model'] {
+  min-height: 28px;
+  padding: 0 8px 0 6px;
+  border-radius: 8px;
+  background: transparent !important;
+  border: 0 !important;
+  box-shadow: none !important;
+  color: var(--ag-shell-text);
+  font-size: 13px;
+  font-weight: 500;
+  gap: 6px;
+  display: inline-flex;
+  align-items: center;
+}
+
+[data-composer-style='antigravity']
+  .app-transcript
+  .composer-surface
+  [data-composer-control='model']:hover:not(:disabled) {
+  background: var(--ag-shell-hover-bg) !important;
+}
+
+[data-composer-style='antigravity']
+  .app-transcript
+  .composer-surface
+  [data-composer-control='model']
+  .composer-combined-picker-trigger-provider {
+  display: inline-flex;
+  align-items: center;
+  gap: 0;
+  margin-right: 1px;
+}
+
+[data-composer-style='antigravity']
+  .app-transcript
+  .composer-surface
+  [data-composer-control='model']
+  .composer-combined-picker-trigger-provider-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  flex: 0 0 16px;
+}
+
+[data-composer-style='antigravity']
+  .app-transcript
+  .composer-surface
+  [data-composer-control='model']
+  .composer-combined-picker-trigger-provider-label {
+  display: none;
+}
+
+[data-composer-style='antigravity']
+  .app-transcript
+  .composer-surface
+  [data-composer-control='model']
+  .composer-combined-picker-trigger-primary {
+  color: var(--ag-shell-text);
+  font-weight: 500;
+}
+
+[data-composer-style='antigravity']
+  .app-transcript
+  .composer-surface
+  [data-composer-control='model']
+  .composer-combined-picker-trigger-suffix {
+  color: var(--ag-shell-text-muted);
+  font-weight: 450;
+  margin-left: 4px;
+}
+
+[data-composer-style='antigravity']
+  .app-transcript
+  .composer-surface
+  [data-composer-control='model']::after,
+[data-composer-style='antigravity']
+  .app-transcript
+  .composer-surface
+  [data-composer-control='permission']::after {
+  content: '';
+  display: inline-block;
+  width: 5.5px;
+  height: 5.5px;
+  margin-left: 4px;
+  border-right: 1.35px solid currentColor;
+  border-bottom: 1.35px solid currentColor;
+  opacity: 0.6;
+  transform: translateY(-1.5px) rotate(45deg);
+  flex: 0 0 auto;
+}
+
+/* ── Permission selector: [🛡️ Shield] [Mode] [▾] ── */
+[data-composer-style='antigravity']
+  .app-transcript
+  .composer-surface
+  [data-composer-control='permission'] {
+  min-height: 28px;
+  padding: 0 8px;
+  border-radius: 8px;
+  background: transparent !important;
+  border: 0 !important;
+  box-shadow: none !important;
+  color: var(--ag-shell-text-muted);
+  font-size: 13px;
+  font-weight: 450;
+  gap: 5px;
+  display: inline-flex;
+  align-items: center;
+}
+
+[data-composer-style='antigravity']
+  .app-transcript
+  .composer-surface
+  [data-composer-control='permission']:hover:not(:disabled) {
+  background: var(--ag-shell-hover-bg) !important;
+  color: var(--ag-shell-text);
+}
+
+[data-composer-style='antigravity']
+  .app-transcript
+  .composer-surface
+  [data-composer-control='permission']
+  .composer-antigravity-shield-glyph,
+[data-composer-style='antigravity']
+  .app-transcript
+  .composer-surface
+  [data-composer-control='permission']
+  .composer-antigravity-shield-glyph
+  .chat-corner-symbol,
+[data-composer-style='antigravity']
+  .app-transcript
+  .composer-surface
+  [data-composer-control='permission']
+  .composer-antigravity-shield-glyph
+  svg {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 15px;
+  height: 15px;
+  flex: 0 0 15px;
+  color: inherit;
+}
+
+[data-composer-style='antigravity']
+  .app-transcript
+  .composer-surface
+  [data-composer-control='permission']:not([data-permission-value='workspace_write']):not(
+    [data-permission-value='full_access']
+  )
+  .composer-combined-picker-trigger-primary {
+  color: inherit !important;
+}
+
+/* ── Satellite inline pickers (provider / workspace / ensemble mode) ── */
+[data-composer-style='antigravity']
+  .app-transcript
+  .composer-surface
+  :is([data-composer-control='provider'], [data-composer-control='workspace']) {
+  min-height: 26px;
+  padding: 2px 6px;
+  border-radius: 7px;
+  background: transparent;
+  border: 0;
+  color: var(--ag-shell-text-muted);
+  font-size: 12.5px;
+  font-weight: 450;
+}
+
+[data-composer-style='antigravity']
+  .app-transcript
+  .composer-surface
+  :is([data-composer-control='provider'], [data-composer-control='workspace']):hover:not(
+    :disabled
+  ) {
+  background: var(--ag-shell-hover-bg);
+  color: var(--ag-shell-text);
+}
+
+/* ── Right action cluster: [Context] [🎤 Mic] [White Waveform/Send Circle] [Stop] ── */
+[data-composer-style='antigravity'] .app-transcript .composer-surface .composer-inline-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: 0 0 auto;
+}
+
+[data-composer-style='antigravity'] .app-transcript .composer-surface .composer-send-cluster {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+/* Subtle bare microphone control directly left of the circular primary button */
+[data-composer-style='antigravity']
+  .app-transcript
+  .composer-surface
+  .composer-voice-control
+  .composer-voice-btn {
+  width: 28px;
+  height: 28px;
+  border-radius: 999px;
+  background: transparent !important;
+  border: 0 !important;
+  box-shadow: none !important;
+  color: var(--ag-shell-text-muted);
+}
+
+[data-composer-style='antigravity']
+  .app-transcript
+  .composer-surface
+  .composer-voice-control
+  .composer-voice-btn:hover:not(:disabled) {
+  background: var(--ag-shell-hover-bg) !important;
+  color: var(--ag-shell-text);
+}
+
+/* Circular pure-white primary action button (waveform+sparkle idle, arrow on draft) */
+[data-composer-style='antigravity']
+  .app-transcript
+  .composer-surface
+  .composer-send-cluster
+  .composer-action-btn.run-btn {
+  width: 32px;
+  height: 32px;
+  min-width: 32px;
+  min-height: 32px;
+  padding: 0;
+  border-radius: 999px !important;
+  border: 0 !important;
+  background: var(--ag-shell-send-bg) !important;
+  color: var(--ag-shell-send-ink) !important;
+  box-shadow: var(--ag-shell-send-shadow);
+  opacity: 1;
+  transition:
+    transform 120ms ease,
+    opacity 120ms ease,
+    background-color 120ms ease;
+}
+
+[data-composer-style='antigravity']
+  .app-transcript
+  .composer-surface
+  .composer-send-cluster
+  .composer-action-btn.run-btn:hover:not(:disabled) {
+  transform: scale(1.03);
+}
+
+/* Keep idle waveform-sparkle button at full crisp brightness (matches screenshots) */
+[data-composer-style='antigravity']
+  .app-transcript
+  .composer-surface
+  .composer-send-cluster
+  .composer-action-btn.run-btn:disabled:has(.composer-waveform-glyph) {
+  background: var(--ag-shell-send-bg) !important;
+  color: var(--ag-shell-send-ink) !important;
+  opacity: 1;
+}
+
+/* Dim only when disabled for non-empty reasons (missing workspace / unavailable provider) */
+[data-composer-style='antigravity']
+  .app-transcript
+  .composer-surface
+  .composer-send-cluster
+  .composer-action-btn.run-btn:disabled:not(:has(.composer-waveform-glyph)) {
+  background: color-mix(in srgb, var(--ag-shell-send-bg) 34%, transparent) !important;
+  color: color-mix(in srgb, var(--ag-shell-send-ink) 58%, transparent) !important;
+  opacity: 1;
+}
+
+/* Circular dark stop button with solid coral-red rounded square */
+[data-composer-style='antigravity']
+  .app-transcript
+  .composer-surface
+  .composer-send-cluster
+  .composer-action-btn.stop-btn {
+  width: 32px;
+  height: 32px;
+  min-width: 32px;
+  min-height: 32px;
+  padding: 0;
+  border-radius: 999px !important;
+  background: var(--ag-shell-stop-bg) !important;
+  border: 1px solid var(--ag-shell-stop-border) !important;
+  color: var(--ag-shell-stop-ink) !important;
+  box-shadow: none;
+}
+
+[data-composer-style='antigravity']
+  .app-transcript
+  .composer-surface
+  .composer-send-cluster
+  .composer-action-btn.stop-btn:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--ag-shell-stop-bg) 82%, var(--ag-shell-stop-ink)) !important;
+}
+
+[data-composer-style='antigravity']
+  .app-transcript
+  .composer-surface
+  .composer-send-cluster
+  .composer-action-btn.stop-btn
+  .sf-symbol-icon
+  svg
+  rect {
+  fill: currentColor;
+  stroke: none;
+}
+
+[data-composer-style='antigravity']
+  .app-transcript
+  .composer-surface
+  .composer-send-cluster
+  :is(.composer-action-btn.run-btn, .composer-action-btn.stop-btn)
+  :is(.sf-symbol-icon, .sf-symbol-icon svg) {
+  width: 17px;
+  height: 17px;
+  color: inherit !important;
+  -webkit-text-fill-color: inherit !important;
+}
+
+/* ── Outer tray metadata / telemetry strip (.composer-telemetry-row) ── */
+[data-composer-style='antigravity'] .app-transcript .composer-surface .composer-telemetry-row {
+  position: relative;
+  z-index: 1;
+  background: transparent;
+  border: 0;
+  color: var(--ag-shell-text-muted);
+  gap: 12px;
+  min-height: 26px;
+  padding: 4px 10px 2px;
+}
+
+/* New thread (.welcome-mode): metadata strip sits at the TOP inside the outer
+ * shell tray, directly above the inner card (matching Screenshot 1's
+ * `This Computer ▾  AGBench ▾  master ▾` top bar). */
+[data-composer-style='antigravity']
+  .app-transcript.welcome-mode
+  .composer-surface
+  .composer-telemetry-row {
+  order: -1;
+  padding: 7px 13px 8px;
+  justify-content: flex-start;
+  gap: 14px;
+}
+
+[data-composer-style='antigravity']
+  .app-transcript.welcome-mode
+  .composer-surface
+  .composer-telemetry-row
+  > :empty {
+  display: none;
+}
+
+[data-composer-style='antigravity']
+  .app-transcript.welcome-mode
+  .composer-surface
+  .composer-telemetry-side--left {
+  order: 1;
+  flex: 0 1 auto;
+}
+
+[data-composer-style='antigravity']
+  .app-transcript.welcome-mode
+  .composer-surface
+  .composer-telemetry-side--right {
+  order: 2;
+  flex: 0 1 auto;
+  justify-content: flex-start;
+}
+
+[data-composer-style='antigravity']
+  .app-transcript.welcome-mode
+  .composer-surface
+  .composer-telemetry-cluster {
+  order: 3;
+  margin-left: auto;
+  flex: 0 1 auto;
+  justify-content: flex-end;
+}
+
+[data-composer-style='antigravity']
+  .app-transcript
+  .composer-surface
+  .composer-telemetry-row
+  :is(.composer-workspace-button, .composer-welcome-branch-picker) {
+  font-size: 13px;
+  font-weight: 450;
+  color: var(--ag-shell-text-muted);
+  background: transparent;
+  border: 0;
+  border-radius: 7px;
+  padding: 2px 6px;
+}
+
+[data-composer-style='antigravity']
+  .app-transcript
+  .composer-surface
+  .composer-telemetry-row
+  :is(.composer-workspace-button, .composer-welcome-branch-picker):hover:not(:disabled) {
+  background: var(--ag-shell-hover-bg);
+  color: var(--ag-shell-text);
+}
+
+/* ── Above-bar rows: cohesive matte obsidian / clean light framing ── */
+[data-composer-style='antigravity'] .app-transcript .composer-above-bar-stack {
+  margin-bottom: 6px;
+}
+
+[data-composer-style='antigravity'] .app-transcript .composer-above-bar.style-unified {
+  background: #121318;
+  border: 1px solid rgba(255, 255, 255, 0.085);
+  border-radius: 14px;
+  color: rgba(255, 255, 255, 0.72);
+}
+
+:is(
+    [data-theme='light'],
+    [data-theme='mist'],
+    [data-theme='sage']
+  )[data-composer-style='antigravity']
+  .app-transcript
+  .composer-above-bar.style-unified {
+  background: #f3f5f8;
+  border-color: rgba(15, 23, 42, 0.09);
+  color: rgba(17, 24, 39, 0.72);
+}
