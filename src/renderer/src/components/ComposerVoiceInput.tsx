@@ -299,6 +299,7 @@ export function ComposerVoiceInputButton({
   const [isTranscribing, setIsTranscribing] = useState(false)
   const [isMenuOpen, setIsMenuOpen] = useState(false)
   const [isLoadingDevices, setIsLoadingDevices] = useState(false)
+  const [voiceDevicesActivated, setVoiceDevicesActivated] = useState(false)
   const [devices, setDevices] = useState<ComposerVoiceInputDevice[]>([])
   const [selectedDeviceId, setSelectedDeviceId] = useState(DEFAULT_AUDIO_DEVICE_ID)
   const [menuPosition, setMenuPosition] = useState<{ left: number; top: number } | null>(null)
@@ -325,6 +326,7 @@ export function ComposerVoiceInputButton({
   const recordedSampleRateRef = useRef(0)
   const recordedSampleCountRef = useRef(0)
   const isMountedRef = useRef(true)
+  const hasEnumeratedDevicesRef = useRef(false)
   const isRecordingRef = useRef(false)
   const isStartingRef = useRef(false)
   const selectedDeviceIdRef = useRef(DEFAULT_AUDIO_DEVICE_ID)
@@ -475,9 +477,14 @@ export function ComposerVoiceInputButton({
     })
   }
 
-  const refreshDevices = async (options?: { requestPermission?: boolean }): Promise<void> => {
+  const refreshDevices = async (options?: {
+    requestPermission?: boolean
+    suppressStatusMessage?: boolean
+  }): Promise<void> => {
     if (!navigator.mediaDevices?.enumerateDevices) {
-      publishState({ message: 'Audio input selection is unavailable in this runtime.' })
+      if (!options?.suppressStatusMessage) {
+        publishState({ message: 'Audio input selection is unavailable in this runtime.' })
+      }
       return
     }
     setIsLoadingDevices(true)
@@ -487,6 +494,7 @@ export function ComposerVoiceInputButton({
         probeStream = await navigator.mediaDevices.getUserMedia({ audio: true })
       }
       const mediaDevices = await navigator.mediaDevices.enumerateDevices()
+      hasEnumeratedDevicesRef.current = true
       const inputs = mediaDevices
         .filter((device) => device.kind === 'audioinput')
         .map((device, index) => ({
@@ -502,12 +510,17 @@ export function ComposerVoiceInputButton({
       ) {
         setSelectedDeviceId(DEFAULT_AUDIO_DEVICE_ID)
       }
-      if (inputs.length === 0) publishState({ message: 'No microphone input was available.' })
+      if (inputs.length === 0 && !options?.suppressStatusMessage) {
+        publishState({ message: 'No microphone input was available.' })
+      }
     } catch (error) {
       if (!isMountedRef.current) return
-      publishState({ message: getMediaErrorMessage(error) })
+      if (!options?.suppressStatusMessage) {
+        publishState({ message: getMediaErrorMessage(error) })
+      }
       try {
         const mediaDevices = await navigator.mediaDevices.enumerateDevices()
+        hasEnumeratedDevicesRef.current = true
         if (!isMountedRef.current) return
         setDevices(
           mediaDevices
@@ -602,6 +615,7 @@ export function ComposerVoiceInputButton({
       return
     }
 
+    setVoiceDevicesActivated(true)
     isStartingRef.current = true
     setIsStarting(true)
     publishState({ message: 'Starting microphone...' })
@@ -619,6 +633,9 @@ export function ComposerVoiceInputButton({
         return
       }
       streamRef.current = stream
+      if (!hasEnumeratedDevicesRef.current) {
+        void refreshDevices({ suppressStatusMessage: true })
+      }
 
       const AudioContextCtor = getAudioContextConstructor()
       const useNativeTranscription = canUseNativeComposerTranscription() && Boolean(AudioContextCtor)
@@ -708,7 +725,10 @@ export function ComposerVoiceInputButton({
     if (disabled || state.isRecording || isStarting || isTranscribing) return
     const nextOpen = !isMenuOpen
     setIsMenuOpen(nextOpen)
-    if (nextOpen) void refreshDevices({ requestPermission: true })
+    if (nextOpen) {
+      setVoiceDevicesActivated(true)
+      void refreshDevices({ requestPermission: true })
+    }
   }
 
   useEffect(() => {
@@ -743,16 +763,15 @@ export function ComposerVoiceInputButton({
   }, [isMenuOpen])
 
   useEffect(() => {
-    if (!navigator.mediaDevices?.enumerateDevices) return
-    void refreshDevices()
+    if (!voiceDevicesActivated || !navigator.mediaDevices?.enumerateDevices) return
     const handleDeviceChange = (): void => {
-      void refreshDevices()
+      void refreshDevices({ suppressStatusMessage: isRecordingRef.current })
     }
     navigator.mediaDevices.addEventListener?.('devicechange', handleDeviceChange)
     return () => {
       navigator.mediaDevices.removeEventListener?.('devicechange', handleDeviceChange)
     }
-  }, [])
+  }, [voiceDevicesActivated])
 
   useEffect(() => {
     if (!isMenuOpen) return
