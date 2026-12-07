@@ -101,6 +101,13 @@ interface ProjectsSidebarViewProps {
   /** Pre-select a project's detail panel on mount (host deep-link seam; also
    * how static-render tests reach the selected-only detail UI). */
   initialSelectedProjectId?: string | null
+  /** Rendered as a collapsible section of the Code sidebar (the retired Work
+   * tab's home). The host owns the collapse state and already shows Active
+   * Runs, so the embedded view skips its own copy. */
+  embedded?: {
+    collapsed: boolean
+    onToggleCollapsed: () => void
+  }
 }
 
 interface ProjectNode {
@@ -266,7 +273,8 @@ export function ProjectsSidebarView({
   onAddRunQueueJobToWorkspaceBoard,
   workspaces = [],
   onSearchResultCountChange,
-  initialSelectedProjectId = null
+  initialSelectedProjectId = null,
+  embedded
 }: ProjectsSidebarViewProps): JSX.Element {
   const [projects, setProjects] = useState<Project[]>(() => listProjects())
   const [workProfiles, setWorkProfiles] = useState<ProjectWorkProfile[]>(() =>
@@ -1324,20 +1332,32 @@ export function ProjectsSidebarView({
 
   return (
     <section className="sidebar-projects-view" aria-label="Projects">
-      <ActiveRunsSection
-        chats={activeRunChats || chats}
-        currentChat={currentChat}
-        runningChatIds={runningChatIds}
-        surface="work"
-        workChatIds={workChatIds}
-        onSelectChat={onSelectChat}
-        onOpenChatPopout={onOpenChatPopout}
-        onAddRunQueueJobToWorkspaceBoard={onAddRunQueueJobToWorkspaceBoard}
-      />
+      {!embedded && (
+        <ActiveRunsSection
+          chats={activeRunChats || chats}
+          currentChat={currentChat}
+          runningChatIds={runningChatIds}
+          surface="work"
+          workChatIds={workChatIds}
+          onSelectChat={onSelectChat}
+          onOpenChatPopout={onOpenChatPopout}
+          onAddRunQueueJobToWorkspaceBoard={onAddRunQueueJobToWorkspaceBoard}
+        />
+      )}
       <div className="sidebar-section-header sidebar-projects-header">
-        <button type="button" className="sidebar-section-header-toggle" disabled>
-          <ProjectChevron isExpanded />
+        <button
+          type="button"
+          className="sidebar-section-header-toggle"
+          disabled={!embedded}
+          onClick={embedded?.onToggleCollapsed}
+          aria-expanded={embedded ? !embedded.collapsed : undefined}
+          title={embedded ? (embedded.collapsed ? 'Expand Projects' : 'Collapse Projects') : undefined}
+        >
+          <ProjectChevron isExpanded={!embedded?.collapsed} />
           <h4 className="sidebar-section-title">Projects</h4>
+          {embedded && liveProjects.length > 0 && (
+            <span className="sidebar-section-count">{liveProjects.length}</span>
+          )}
         </button>
         <button
           type="button"
@@ -1350,6 +1370,8 @@ export function ProjectsSidebarView({
         </button>
       </div>
 
+      {embedded?.collapsed && !projectDraft ? null : (
+        <>
       {renderProjectDraftForm()}
 
       {liveProjects.length === 0 && archivedSubtreeRoots.length === 0 ? (
@@ -1410,6 +1432,8 @@ export function ProjectsSidebarView({
             </div>
           )}
         </div>
+      )}
+        </>
       )}
     </section>
   )

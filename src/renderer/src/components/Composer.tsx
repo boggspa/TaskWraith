@@ -2436,8 +2436,8 @@ function ComposerInner(props: ComposerProps): React.JSX.Element {
                 <h1>
                   {isCurrentGlobalChat ? (
                     <>
-                      <span>New {collaborationLabel} chat in </span>
-                      <strong className={workspaceNameClass}>General Chat</strong>
+                      <span>New {collaborationLabel} chat with </span>
+                      <strong className={workspaceNameClass}>No Workspace</strong>
                       <span>.</span>
                     </>
                   ) : (
@@ -5469,9 +5469,10 @@ function ComposerInner(props: ComposerProps): React.JSX.Element {
             </div>
             <div className="composer-telemetry-side composer-telemetry-side--left">
               {/* Workspace switcher — LEFT zone of the telemetry row (the
-                    timecode's old spot). Hidden in global chats. Placed on the
+                    timecode's old spot). Shown in no-workspace threads too —
+                    it is how such a thread picks a folder. Placed on the
                     left via the zone's flex `order` in CSS. */}
-              {!isCurrentGlobalChat && (
+              {(
                 <ComposerWorkspaceSwitcher
                   workspaces={workspaces}
                   currentWorkspace={currentWorkspace}

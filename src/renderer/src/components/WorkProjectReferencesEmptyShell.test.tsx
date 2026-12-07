@@ -9,7 +9,7 @@ describe('WorkProjectReferencesEmptyShell', () => {
 
     expect(html).toContain('aria-label="Project references"')
     expect(html).toContain('References')
-    expect(html).toContain('Select a Project in Work')
+    expect(html).toContain('Select a Project in the sidebar’s Projects section')
     expect(html).not.toContain('project-references-dock-close')
   })
 })

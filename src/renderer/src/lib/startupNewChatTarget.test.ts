@@ -28,7 +28,7 @@ const workspaces = [
 ]
 
 describe('cold-launch New Chat context', () => {
-  it('round-trips the last surface, workspace, and Work project', () => {
+  it('always opens Code (retired Chat/Work memory folds in) and round-trips workspace + project', () => {
     const storage = memoryStorage()
 
     rememberSidebarActiveTab('projects', storage)
@@ -36,7 +36,7 @@ describe('cold-launch New Chat context', () => {
     rememberLastActiveWorkProjectId('project-a', storage)
 
     expect(readColdLaunchNewChatContext(storage)).toEqual({
-      activeTab: 'projects',
+      activeTab: 'threads',
       workspaceId: 'ws-last',
       projectId: 'project-a'
     })
@@ -52,7 +52,7 @@ describe('cold-launch New Chat context', () => {
     rememberLastActiveWorkProjectId(null, storage)
 
     expect(readColdLaunchNewChatContext(storage)).toEqual({
-      activeTab: 'chat',
+      activeTab: 'threads',
       workspaceId: null,
       projectId: null
     })

@@ -21,7 +21,8 @@ const EXPECTED_DEFAULT_ORDER: SidebarHierarchySectionId[] = [
   'shared',
   'workflows',
   'ensembles',
-  'workspace-boards'
+  'workspace-boards',
+  'work-projects'
 ]
 
 const LEGACY_DEFAULT_ORDER: SidebarHierarchySectionId[] = [
@@ -71,7 +72,8 @@ describe('sidebarSectionOrder', () => {
       'shared',
       'workflows',
       'ensembles',
-      'workspace-boards'
+      'workspace-boards',
+      'work-projects'
     ])
   })
 
@@ -101,7 +103,8 @@ describe('sidebarSectionOrder', () => {
     })
 
     // A stored custom order is preserved; sections added after it was saved
-    // ('git') are appended by normalization rather than resetting the order.
-    expect(loadSidebarHierarchyOrder()).toEqual([...customOrder, 'git'])
+    // ('git', the Code-tab Projects section) are appended by normalization
+    // rather than resetting the order.
+    expect(loadSidebarHierarchyOrder()).toEqual([...customOrder, 'git', 'work-projects'])
   })
 })

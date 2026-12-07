@@ -107,7 +107,10 @@ export function readColdLaunchNewChatContext(
   storage: StartupContextStorage | null = browserStorage()
 ): ColdLaunchNewChatContext {
   return {
-    activeTab: readPersistedSidebarActiveTab(storage) ?? 'chat',
+    // Chat and Work folded into Code: every cold launch opens a workspace
+    // thread (or a no-workspace thread when none is registered). Terminal is a
+    // sidebar view, not a draft surface, so it also starts from Code.
+    activeTab: 'threads',
     workspaceId: readId(LAST_ACTIVE_WORKSPACE_STORAGE_KEY, storage),
     projectId: readId(LAST_ACTIVE_WORK_PROJECT_STORAGE_KEY, storage)
   }

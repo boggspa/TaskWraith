@@ -1036,6 +1036,7 @@ import {
   type RendererProviderRates
 } from './lib/providerRateEstimate'
 import { buildWelcomeUsageDashboardData } from './lib/welcomeUsageDashboard'
+import { useIdleWelcomeDashboardData } from './app/hooks/useIdleWelcomeDashboardData'
 import { type AgentAuraProviderKey, type AgentAuraStatus } from './components/FxLayers'
 import { estimateLiveOutputTokensFromChars } from './components/LiveThreadTokenTally'
 import {
@@ -10517,7 +10518,9 @@ function App(): React.JSX.Element {
     }
   }, [chats])
 
-  const handleNewGlobalEnsembleChat = async (): Promise<ChatRecord | null> => {
+  const handleNewGlobalEnsembleChat = async (
+    collaborationMode?: 'team'
+  ): Promise<ChatRecord | null> => {
     setActiveWorkspaceBoardId(null)
     if (settings?.ensembleModeEnabled === false) return null
     // Reuse ≤1 pristine GLOBAL ensemble draft instead of stacking a fresh record
@@ -10528,10 +10531,12 @@ function App(): React.JSX.Element {
     // running drafts are skipped.
     const reusableGlobalEnsembleDraft = findReusablePristineDraft(
       chats,
-      { scope: 'global', chatKind: 'ensemble' },
+      { scope: 'global', chatKind: 'ensemble', collaborationMode },
       { isExcluded: (id) => runningChatIds.has(id) || isChatBusy(id) }
     )
-    const newChat = reusableGlobalEnsembleDraft ?? (await window.api.createEnsembleChat())
+    const newChat =
+      reusableGlobalEnsembleDraft ??
+      (await window.api.createEnsembleChat(collaborationMode ? { collaborationMode } : undefined))
     setChats((prev) => mergeChatRecord(prev, newChat))
     await selectGlobalChat(newChat)
     reapAbandonedChatsAfterCreate(newChat.appChatId)
@@ -10602,9 +10607,12 @@ function App(): React.JSX.Element {
     return newChat
   }
 
+  // New threads default to Team (peers, no fixed Boss/Captain order) so a new
+  // user meets the lighter collaboration mode first; Panel stays one click
+  // away in the composer's mode toggle.
   const handleNewDefaultGlobalChat = async (): Promise<ChatRecord | null> => {
     if (settings?.ensembleModeEnabled !== false) {
-      const ensembleChat = await handleNewGlobalEnsembleChat()
+      const ensembleChat = await handleNewGlobalEnsembleChat('team')
       if (ensembleChat) return ensembleChat
     }
     return handleNewSingleGlobalChat()
@@ -10615,7 +10623,7 @@ function App(): React.JSX.Element {
     wsPath: string
   ): Promise<ChatRecord> => {
     if (settings?.ensembleModeEnabled !== false) {
-      const ensembleChat = await handleNewEnsemble({ id: wsId, path: wsPath })
+      const ensembleChat = await handleNewEnsemble({ id: wsId, path: wsPath }, 'team')
       if (ensembleChat) return ensembleChat
     }
     return handleNewChat(wsId, wsPath)
@@ -24435,7 +24443,7 @@ function App(): React.JSX.Element {
     null
   const sideChatWelcomeWorkspaceLabel = sideChatTypePickerParentChat
     ? isGlobalChat(sideChatTypePickerParentChat)
-      ? 'General Chat'
+      ? 'No Workspace'
       : getWorkspaceForChat(sideChatTypePickerParentChat)?.displayName ||
         sideChatTypePickerParentChat.workspacePath?.split(/[\\/]/).filter(Boolean).pop() ||
         'Workspace'
@@ -26296,27 +26304,22 @@ function App(): React.JSX.Element {
       })
       .join('|')
   }, [shouldBuildWelcomeUsageDashboardDataNow, chats])
-  const welcomeUsageDashboardData = useMemo(() => {
-    if (!shouldBuildWelcomeUsageDashboardDataNow) return undefined
-    return buildWelcomeUsageDashboardData(
-      usageRecords,
-      chats,
-      '30d',
-      undefined,
-      workspaces,
-      dashboardStatResetAt
-    )
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- `chats` is
-    // deliberately represented by welcomeUsageDashboardChatsSignature (see
-    // comment above); adding the raw array would reintroduce the per-flush
-    // rebuild this exists to prevent.
-  }, [
-    shouldBuildWelcomeUsageDashboardDataNow,
-    usageRecords,
-    welcomeUsageDashboardChatsSignature,
-    workspaces,
-    dashboardStatResetAt
-  ])
+  // Built in idle time, throttled, and cached across threads — never inside
+  // this render (see useIdleWelcomeDashboardData for the measured cost).
+  const welcomeUsageDashboardData = useIdleWelcomeDashboardData({
+    enabled: shouldBuildWelcomeUsageDashboardDataNow,
+    build: () =>
+      buildWelcomeUsageDashboardData(
+        usageRecords,
+        chats,
+        '30d',
+        undefined,
+        workspaces,
+        dashboardStatResetAt
+      ),
+    inputs: [usageRecords, welcomeUsageDashboardChatsSignature, workspaces],
+    urgentKey: String(dashboardStatResetAt)
+  })
   // Welcome L6 — the outer guard uses `lifetimeHasActivity` so the
   // dashboard (and its range toggle) stay mounted even when the
   // currently-selected window happens to be empty. The empty-state
@@ -27070,10 +27073,11 @@ function App(): React.JSX.Element {
     () => currentChat?.ensemble?.blackboard || [],
     [currentChat?.ensemble?.blackboard]
   )
-  const activeWorkProject =
-    sidebarActiveTab === 'projects' && activeWorkProjectId
-      ? (listProjects().find((project) => project.id === activeWorkProjectId) ?? null)
-      : null
+  // Projects now lives in a Code-sidebar section, so the selected project
+  // stays the References target on every surface (no Work route gate).
+  const activeWorkProject = activeWorkProjectId
+    ? (listProjects().find((project) => project.id === activeWorkProjectId) ?? null)
+    : null
   const isWorkRouteReferencesPinned = shouldPinProjectReferencesOnWorkRoute({
     activeSidebarTab: sidebarActiveTab
   })
@@ -30261,7 +30265,7 @@ function App(): React.JSX.Element {
       previewMenuTarget?.paneId === viewerPaneId &&
       previewMenuTarget.chatId === viewerChatId
     const viewerWorkspaceName = viewerIsGlobalChat
-      ? 'General Chat'
+      ? 'No Workspace'
       : viewerWorkspace?.displayName ||
         viewerChat.workspacePath?.split(/[\\/]/).filter(Boolean).pop() ||
         'TaskWraith'
@@ -31197,7 +31201,7 @@ function App(): React.JSX.Element {
       const viewerGitPresentationPath =
         viewerWorktreeSelection?.effectiveWorkspacePath || viewerBaseWorkspacePath
       const viewerWorkspaceName = viewerIsGlobalChat
-        ? 'General Chat'
+        ? 'No Workspace'
         : viewerWorkspace?.displayName ||
           viewerChat.workspacePath?.split(/[\\/]/).filter(Boolean).pop() ||
           'TaskWraith'

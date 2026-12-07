@@ -457,24 +457,24 @@ describe('Sidebar primary views', () => {
   })
   const mixedChats = [workspacePinned, workspaceRecent, globalPinned, globalRecent]
 
-  it('renders Chat, Code, and Work in primary-mode order', () => {
+  it('renders only Code and Terminal tabs (Chat and Work folded into Code)', () => {
     stubSidebarStorage({})
 
     const html = renderSidebar([workspaceRecent])
-    const chatTabIndex = html.indexOf('id="sidebar-chat-tab"')
     const codeTabIndex = html.indexOf('id="sidebar-threads-tab"')
-    const projectsTabIndex = html.indexOf('id="sidebar-projects-tab"')
+    const terminalTabIndex = html.indexOf('id="sidebar-terminal-tab"')
 
-    expect(chatTabIndex).toBeGreaterThanOrEqual(0)
-    expect(chatTabIndex).toBeLessThan(codeTabIndex)
-    expect(codeTabIndex).toBeLessThan(projectsTabIndex)
-    expect(html).toContain('>Chat</button>')
+    expect(codeTabIndex).toBeGreaterThanOrEqual(0)
+    expect(codeTabIndex).toBeLessThan(terminalTabIndex)
+    expect(html).not.toContain('id="sidebar-chat-tab"')
+    expect(html).not.toContain('id="sidebar-projects-tab"')
     expect(html).toContain('>Code</button>')
-    // Label is "Work"; the tab id stays 'projects' (see SIDEBAR_ACTIVE_TABS).
-    expect(html).toContain('>Work</button>')
+    expect(html).toContain('>Terminal</button>')
+    expect(html).not.toContain('>Chat</button>')
+    expect(html).not.toContain('>Work</button>')
   })
 
-  it('keeps workspace pinned and recent chats in Code only', () => {
+  it('lists workspace and no-workspace threads together in Code', () => {
     stubSidebarStorage({
       [COLLAPSED_SIDEBAR_SECTIONS_STORAGE_KEY]: collapseSectionsExcept(
         'pinned',
@@ -489,62 +489,53 @@ describe('Sidebar primary views', () => {
     expect(html).toContain('id="sidebar-threads-panel"')
     expect(html).toContain('Workspace pinned')
     expect(html).toContain('Workspace recent')
-    expect(html).not.toContain('Global pinned')
-    expect(html).not.toContain('Global recent')
-    expect(html).not.toContain('sidebar-chats-section')
-  })
-
-  it('gives Chat its own global pinned and recent lists', () => {
-    stubSidebarStorage({
-      [COLLAPSED_SIDEBAR_SECTIONS_STORAGE_KEY]: collapseSectionsExcept(
-        'pinned',
-        'recents',
-        'workspaces',
-        'chats'
-      )
-    })
-
-    const html = renderSidebar(mixedChats, { activeChatId: 'global-recent' })
-
-    expect(html).toContain('id="sidebar-chat-panel"')
     expect(html).toContain('Global pinned')
     expect(html).toContain('Global recent')
-    expect(html).not.toContain('Workspace pinned')
-    expect(html).not.toContain('Workspace recent')
-    expect(html).not.toContain('sidebar-workspace-scroll')
+    expect(html).toContain('sidebar-chats-section')
+    expect(html).toContain('>No Workspace</h4>')
   })
 
-  it('fronts Chat for a selected General chat even when Code was persisted', () => {
-    stubSidebarStorage({ [SIDEBAR_ACTIVE_TAB_STORAGE_KEY]: 'threads' })
+  it('opens Code for a selected no-workspace thread', () => {
+    stubSidebarStorage({ [SIDEBAR_ACTIVE_TAB_STORAGE_KEY]: 'chat' })
 
     const html = renderSidebar(mixedChats, { activeChatId: 'global-recent' })
 
-    expect(html).toContain('id="sidebar-chat-panel"')
-    expect(html).toContain('id="sidebar-chat-tab"')
-    expect(html).toContain('aria-selected="true" aria-controls="sidebar-chat-panel"')
+    expect(html).toContain('id="sidebar-threads-panel"')
+    expect(html).toContain('aria-selected="true" aria-controls="sidebar-threads-panel"')
   })
 
-  it('does not eject a General chat selection from persisted Projects', () => {
+  it('lands retired Work tab memory on Code with Projects as a collapsed section', () => {
     stubSidebarStorage({ [SIDEBAR_ACTIVE_TAB_STORAGE_KEY]: 'projects' })
 
-    const html = renderSidebar(mixedChats, { activeChatId: 'global-recent' })
+    const html = renderSidebar(mixedChats)
 
-    expect(html).toContain('id="sidebar-projects-panel"')
-    expect(html).toContain('aria-selected="true" aria-controls="sidebar-projects-panel"')
+    expect(html).toContain('id="sidebar-threads-panel"')
+    expect(html).not.toContain('id="sidebar-projects-panel"')
+    expect(html).toContain('data-sidebar-section-id="work-projects"')
+    expect(html).toContain('title="Expand Projects"')
+    expect(html).not.toContain('No projects yet')
   })
 
-  it('uses surface-specific stats and search language', () => {
+  it('counts every thread on one surface', () => {
     stubSidebarStorage({})
 
-    const codeHtml = renderSidebar(mixedChats)
-    const chatHtml = renderSidebar(mixedChats, { activeChatId: 'global-recent' })
+    const html = renderSidebar(mixedChats, { activeChatId: 'global-recent' })
 
-    expect(codeHtml).toContain('1 workspace')
-    expect(codeHtml).toContain('2 threads')
-    expect(codeHtml).toContain('placeholder="Search workspaces &amp; threads"')
-    expect(chatHtml).toContain('2 chats')
-    expect(chatHtml).not.toContain('1 workspace')
-    expect(chatHtml).toContain('placeholder="Search chats"')
+    expect(html).toContain('1 workspace')
+    expect(html).toContain('4 threads')
+    expect(html).toContain('placeholder="Search workspaces &amp; threads"')
+  })
+
+  it('makes + New a one-click new thread with the rest behind right-click', () => {
+    stubSidebarStorage({})
+
+    const html = renderSidebar([workspaceRecent])
+    const button = html.slice(html.indexOf('sidebar-primary-action'), html.indexOf('</button>', html.indexOf('sidebar-primary-action')))
+
+    expect(button).toContain('title="New thread in')
+    expect(button).toContain('right-click for more')
+    expect(button).not.toContain('aria-haspopup')
+    expect(html).not.toContain('New General Chat')
   })
 })
 
@@ -1013,7 +1004,8 @@ describe('Sidebar chat row markup', () => {
     expect(html).toContain('Workspace thread')
     expect(html).toContain('Pinned thread')
     expect(html).toContain('Ensemble thread')
-    expect(html).not.toContain('Global thread')
+    // No-workspace threads list on the same Code surface (No Workspace section).
+    expect(html).toContain('Global thread')
     expect(html).toContain('Shared thread')
     expect(html).toContain('Child thread')
 
@@ -1030,7 +1022,7 @@ describe('Sidebar chat row markup', () => {
     const chatHtml = renderSidebar(chats, { activeChatId: 'global-1' })
     expect(chatHtml).toMatch(/<div role="button"[^>]*class="[^"]*sidebar-chat-item/)
     expect(chatHtml).toContain('Global thread')
-    expect(chatHtml).not.toContain('Workspace thread')
+    expect(chatHtml).toContain('Workspace thread')
   })
 })
 
@@ -1721,8 +1713,9 @@ describe('Sidebar ensembles section', () => {
     expect(workspacesSection).toContain('Solo workspace chat')
     expect(workspacesSection).not.toContain('Global ensemble stays global')
     expect(ensemblesSection).toContain('Workspace ensemble under group')
-    // Global ensembles belong on the Chat tab surface, not Code/Workspaces.
-    expect(ensemblesSection).not.toContain('Global ensemble stays global')
+    // One Code surface: no-workspace ensembles list under Teams & Panels too,
+    // while staying out of the Workspaces groups above.
+    expect(ensemblesSection).toContain('Global ensemble stays global')
 
     stubSidebarStorage({
       [SIDEBAR_ACTIVE_TAB_STORAGE_KEY]: 'threads',
@@ -2040,8 +2033,8 @@ describe('Sidebar ensembles section', () => {
   })
 })
 
-describe('Sidebar Chats section', () => {
-  it('keeps the Chats header visible while hiding global chats when collapsed', () => {
+describe('Sidebar No Workspace section', () => {
+  it('keeps the No Workspace header visible while hiding its threads when collapsed', () => {
     stubSidebarStorage({
       [COLLAPSED_SIDEBAR_SECTIONS_STORAGE_KEY]: JSON.stringify(['chats', 'recents'])
     })
@@ -2056,8 +2049,8 @@ describe('Sidebar Chats section', () => {
       })
     ])
 
-    expect(html).toContain('Expand Chats')
-    expect(html).toContain('New general chat')
+    expect(html).toContain('Expand threads with no workspace')
+    expect(html).toContain('New thread without a workspace')
     expect(html).not.toContain('Global thread')
   })
 })

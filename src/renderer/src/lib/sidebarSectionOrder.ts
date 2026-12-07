@@ -10,6 +10,7 @@ export type SidebarHierarchySectionId =
   | 'workspaces'
   | 'chats'
   | 'shared'
+  | 'work-projects'
 
 const LEGACY_SIDEBAR_HIERARCHY_ORDER_V1: readonly SidebarHierarchySectionId[] = [
   'active-runs',
@@ -35,7 +36,8 @@ export const SIDEBAR_HIERARCHY_SECTION_IDS: readonly SidebarHierarchySectionId[]
   'shared',
   'workflows',
   'ensembles',
-  'workspace-boards'
+  'workspace-boards',
+  'work-projects'
 ] as const
 
 export const DEFAULT_SIDEBAR_HIERARCHY_ORDER: readonly SidebarHierarchySectionId[] =
@@ -51,8 +53,9 @@ export const SIDEBAR_HIERARCHY_SECTION_LABELS: Record<SidebarHierarchySectionId,
   git: 'Git',
   ensembles: 'Teams & Panels',
   workspaces: 'Workspaces',
-  chats: 'Chats',
-  shared: 'People'
+  chats: 'No Workspace',
+  shared: 'People',
+  'work-projects': 'Projects'
 }
 
 const STORAGE_KEY = 'taskwraith-sidebar-hierarchy-order'

@@ -14,7 +14,7 @@ export function WorkProjectReferencesEmptyShell(): JSX.Element {
         </div>
       </header>
       <p className="project-references-dock-empty-copy">
-        Select a Project in Work to browse files, folders, links, and URLs in its reusable
+        Select a Project in the sidebar’s Projects section to browse files, folders, links, and URLs in its reusable
         reference library.
       </p>
     </section>

@@ -515,7 +515,7 @@ export function ComposerWorkspaceSwitcher({
 
   const primaryLabel = currentWorkspace
     ? currentWorkspace.displayName || currentWorkspace.path.split('/').pop() || 'Workspace'
-    : 'Pick workspace'
+    : 'No workspace'
   const pendingLabel = pendingWorkspace
     ? pendingWorkspace.displayName || pendingWorkspace.path.split('/').pop() || 'Workspace'
     : null
@@ -531,7 +531,7 @@ export function ComposerWorkspaceSwitcher({
       ? `Workspaces · ${currentWorkspace.displayName || currentWorkspace.path}${
           additionalCount > 0 ? ` (+${additionalCount} attached)` : ''
         }`
-      : 'Manage workspaces'
+      : 'No workspace — pick a folder to work in'
 
   return (
     <>
@@ -699,7 +699,7 @@ export function ComposerWorkspaceSwitcher({
                   ∅
                 </span>
                 <span className="welcome-workspace-popover-row-name">
-                  General chat (no folder)
+                  {currentWorkspace ? 'No workspace (no folder)' : 'No workspace · current'}
                 </span>
               </button>
             </div>

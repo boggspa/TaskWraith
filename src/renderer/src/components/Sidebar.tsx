@@ -466,14 +466,17 @@ const getLinkedChildRouteLabel = (chat: ChatRecord, parentChat: ChatRecord | nul
     : `${parentLabel} side branch to ${childLabel}`
 }
 
-// The third tab presents as "Work" but its id stays 'projects': persisted tab
-// state, the panel/tab DOM ids, and the surface-toggle planner all key on the
-// id, so the label can change (or be A/B'd) without touching the route. The
-// noun inside the panel remains "Projects".
-const SIDEBAR_ACTIVE_TABS: readonly SidebarActiveTab[] = ['chat', 'threads', 'projects', 'terminal']
+// Two primary surfaces: Code (id 'threads') and Terminal. General chats are
+// ordinary threads with no workspace — they list in Code under "No Workspace"
+// and re-scope through the composer's workspace picker — and Projects lives in
+// a collapsed Code section with References reachable from the inspector. The
+// retired 'chat' / 'projects' ids stay in SidebarActiveTab only so persisted
+// tab memory from older builds still parses; normalizeSidebarActiveTab maps
+// them onto Code.
+const SIDEBAR_ACTIVE_TABS: readonly SidebarActiveTab[] = ['threads', 'terminal']
 
-function getChatSidebarTab(chat: ChatRecord): Exclude<SidebarActiveTab, 'projects' | 'terminal'> {
-  return chat.scope === 'global' ? 'chat' : 'threads'
+function getChatSidebarTab(_chat: ChatRecord): Exclude<SidebarActiveTab, 'projects' | 'terminal'> {
+  return 'threads'
 }
 /**
  * Collapsed-section memory for the top-level sidebar lists
@@ -488,7 +491,8 @@ function getChatSidebarTab(chat: ChatRecord): Exclude<SidebarActiveTab, 'project
 const COLLAPSED_SIDEBAR_SECTIONS_STORAGE_KEY = 'taskwraith-sidebar-collapsed-sections'
 const COLLAPSED_SIDEBAR_SECTIONS_DEFAULT_VERSION_KEY =
   'taskwraith-sidebar-collapsed-sections-default-version'
-const COLLAPSED_SIDEBAR_SECTIONS_DEFAULT_VERSION = 'hierarchy-disclosures-v2'
+const COLLAPSED_SIDEBAR_SECTIONS_DEFAULT_VERSION = 'hierarchy-disclosures-v3'
+const V2_COLLAPSED_SIDEBAR_SECTIONS_DEFAULT_VERSION = 'hierarchy-disclosures-v2'
 const PREVIOUS_COLLAPSED_SIDEBAR_SECTIONS_DEFAULT_VERSION = 'recents-open-v1'
 const EXPANDED_WORKSPACE_IDS_STORAGE_KEY = 'taskwraith-sidebar-expanded-workspaces'
 type SidebarSectionId =
@@ -502,6 +506,7 @@ type SidebarSectionId =
   | 'ensembles'
   | 'workspaces'
   | 'chats'
+  | 'work-projects'
   | 'shared'
 const SIDEBAR_SECTION_IDS: readonly SidebarSectionId[] = [
   'active-runs',
@@ -514,6 +519,7 @@ const SIDEBAR_SECTION_IDS: readonly SidebarSectionId[] = [
   'ensembles',
   'workspaces',
   'chats',
+  'work-projects',
   'shared'
 ] as const
 const SIDEBAR_SECTIONS_EXPANDED_BY_DEFAULT = new Set<SidebarSectionId>([
@@ -2982,14 +2988,12 @@ export function Sidebar({
     () => readColdLaunchNewChatContext().projectId
   )
   const [activeSidebarTab, setActiveSidebarTab] = useState<SidebarActiveTab>(() => {
-    const storedTab = readPersistedSidebarActiveTab()
-    if (storedTab === 'projects') return 'projects'
-
+    // A selected chat always opens on Code (it lives there); otherwise only a
+    // remembered Terminal survives — retired Chat/Work memory lands on Code.
     const selectedChat =
       chats.find((chat) => chat.appChatId === activeChatId) || currentChat || null
-    if (selectedChat) return getChatSidebarTab(selectedChat)
-
-    return storedTab === 'chat' ? 'chat' : 'threads'
+    if (selectedChat) return 'threads'
+    return readPersistedSidebarActiveTab() === 'terminal' ? 'terminal' : 'threads'
   })
   const [sidebarSearchByTab, setSidebarSearchByTab] = useState<Record<SidebarActiveTab, string>>({
     chat: '',
@@ -3049,12 +3053,21 @@ export function Sidebar({
         )
         const version = localStorage.getItem(COLLAPSED_SIDEBAR_SECTIONS_DEFAULT_VERSION_KEY)
         if (version !== COLLAPSED_SIDEBAR_SECTIONS_DEFAULT_VERSION) {
+          // v3 adds the Code-tab Projects section (formerly the Work tab). It
+          // starts collapsed for every upgrading install: absence from a saved
+          // set would otherwise read as "expanded".
+          if (version === V2_COLLAPSED_SIDEBAR_SECTIONS_DEFAULT_VERSION) {
+            const migrated = new Set(saved)
+            migrated.add('work-projects')
+            return migrated
+          }
           if (version === PREVIOUS_COLLAPSED_SIDEBAR_SECTIONS_DEFAULT_VERSION) {
             // Preserve every v1 choice, including an intentionally empty set
             // (all sections expanded). Only Local Servers needs its old local
             // default translated into the new shared state.
             const migrated = new Set(saved)
             migrated.add('local-servers')
+            migrated.add('work-projects')
             return migrated
           }
           const migrated = saved.size === 0 ? defaultCollapsedSidebarSections() : new Set(saved)
@@ -3062,6 +3075,7 @@ export function Sidebar({
           // the established Local Servers default and keep the explicitly
           // expanded-by-default sections reachable.
           migrated.add('local-servers')
+          migrated.add('work-projects')
           for (const sectionId of SIDEBAR_SECTIONS_EXPANDED_BY_DEFAULT) {
             migrated.delete(sectionId)
           }
@@ -3396,6 +3410,7 @@ export function Sidebar({
     if (activeChatSurfaceTab === 'chat') {
       for (const chat of visibleGlobalChats) chatIds.add(chat.appChatId)
     } else {
+      for (const chat of visibleGlobalChats) chatIds.add(chat.appChatId)
       for (const workflow of visibleWorkflows) workflowIds.add(workflow.id)
       for (const board of visibleWorkspaceBoards) boardIds.add(board.id)
       for (const entry of visibleWorkspaceEntries) {
@@ -3757,8 +3772,12 @@ export function Sidebar({
     onActiveSidebarTabChange?.(activeSidebarTab)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeSidebarTab])
+  // The Projects view unmounts while its section is collapsed; re-expanding
+  // reopens the project the user last had selected, not the cold-launch one.
+  const lastSelectedWorkProjectIdRef = useRef<string | null>(initialSelectedWorkProjectId)
   const reportSelectedProject = useCallback(
     (projectId: string | null): void => {
+      lastSelectedWorkProjectIdRef.current = projectId
       rememberLastActiveWorkProjectId(projectId)
       onSelectedProjectChange?.(projectId)
     },
@@ -3784,37 +3803,33 @@ export function Sidebar({
           (count, chat) => count + (runningChatIdSet.has(chat.appChatId) ? 1 : 0),
           0
         )
-  const activeSidebarChatCount =
-    activeSidebarTab === 'chat'
-      ? visibleChatCounts.chat
-      : activeSidebarTab === 'projects'
-        ? totalChatCount
-        : visibleChatCounts.threads
-  // The first create-menu item follows the active primary surface: Chat starts
-  // a General chat, while Code starts a workspace chat. Projects remains a
-  // cross-scope organisational view and keeps General chat as its first action.
-  const primaryNewTitle =
-    activeSidebarTab === 'terminal'
-      ? 'New Terminal Session…'
-      : activeSidebarTab === 'threads'
-        ? 'New workspace chat'
-        : 'New general chat'
+  const activeSidebarChatCount = totalChatCount
   const defaultWorkspaceForNewChat =
     currentWorkspace ||
     [...workspaces].sort((a, b) => (b.lastOpenedAt || 0) - (a.lastOpenedAt || 0))[0] ||
     null
+  // `+ New` is one click: a fresh thread in the current (else last-opened)
+  // workspace, or a no-workspace thread before any workspace exists. The
+  // remaining create actions (workflow, templates, board) sit behind a
+  // right-click so the common path never waits on a menu.
+  const primaryNewTitle =
+    activeSidebarTab === 'terminal'
+      ? 'New Terminal Session…'
+      : defaultWorkspaceForNewChat
+        ? `New thread in ${defaultWorkspaceForNewChat.displayName} (right-click for more)`
+        : 'New thread (right-click for more)'
   const defaultWorkflowWorkspace = defaultWorkspaceForNewChat
   const handlePrimaryNewChat = () => {
     setNewMenuOpen(false)
     setNewMenuWorkflowTemplatesOpen(false)
-    if (activeSidebarTab !== 'projects') setActiveSidebarTab('chat')
+    if (activeSidebarTab !== 'threads') setActiveSidebarTab('threads')
     onNewGlobalChat()
   }
   const handleNewWorkspaceChat = () => {
     if (!defaultWorkspaceForNewChat) return
     setNewMenuOpen(false)
     setNewMenuWorkflowTemplatesOpen(false)
-    if (activeSidebarTab !== 'projects') setActiveSidebarTab('threads')
+    if (activeSidebarTab !== 'threads') setActiveSidebarTab('threads')
     onNewChat(defaultWorkspaceForNewChat.id, defaultWorkspaceForNewChat.path)
   }
   const handleNewEnsemble = () => {
@@ -4657,359 +4672,37 @@ export function Sidebar({
     )
   }
 
-  return (
-    <div
-      className={`app-sidebar${animationClassName ? ` ${animationClassName}` : ''}${
-        footerPopoverActive ? ' has-footer-popover' : ''
-      }`}
-      onDragEnterCapture={(event) => {
-        if (!sidebarThreadDragSession.blocksSidebarDrop()) return
-        event.preventDefault()
-        event.stopPropagation()
-        setPinDropActive(false)
-        setThreadDropTarget(null)
-      }}
-      onDragOverCapture={(event) => {
-        if (!sidebarThreadDragSession.blocksSidebarDrop()) return
-        event.preventDefault()
-        event.stopPropagation()
-        event.dataTransfer.dropEffect = 'none'
-      }}
-      onDropCapture={(event) => {
-        if (!sidebarThreadDragSession.blocksSidebarDrop()) return
-        event.preventDefault()
-        event.stopPropagation()
-        sidebarThreadDragSession.end()
-        draggedThreadPayloadRef.current = null
-        setDraggedThreadPayload(null)
-        setDraggedChatId(null)
-        setPinDropActive(false)
-        setThreadDropTarget(null)
-      }}
-    >
-      <div className="sidebar-titlebar-fill" aria-hidden />
-      <div className="sidebar-content">
-        <div className="sidebar-top-chrome">
-        {/* The update pill lives INSIDE the fixed-opacity top-chrome band so the
-            row shares the band's fill — outside it the row sat on the raw
-            slider-opacity sidebar surface and read as a gap in the chrome. */}
-        {isUpdatePillVisible(updateSnapshot) && (onQuickUpdate || onOpenChangelog) ? (
-          <div className="sidebar-update-pill-row">
-            <UpdatePill
-              snapshot={updateSnapshot ?? null}
-              onQuickUpdate={onQuickUpdate}
-              onOpen={onOpenChangelog}
-              variant="sidebar"
-            />
-          </div>
-        ) : null}
-        <div className="sidebar-masthead">
-          <div className="sidebar-masthead-copy">
-            <span className="sidebar-product-label">
-              <span
-                className="sidebar-product-ghost sidebar-product-ghost-monoline"
-                aria-hidden
-                dangerouslySetInnerHTML={taskwraithGhostMonolineHtml}
-              />
-              TaskWraith
-            </span>
-            {/* On the first-launch zero-state `currentScopeTitle` falls
-                back to "TaskWraith" (no workspace, no global chat), which
-                would render "TaskWraith" twice stacked. Suppress the
-                redundant scope title in that single case. */}
-            {currentScopeTitle && currentScopeTitle !== 'TaskWraith' && (
-              <strong title={currentWorkspace?.path || currentScopeTitle}>
-                {currentScopeTitle}
-              </strong>
-            )}
-          </div>
-          <div className="sidebar-new-menu-wrap" ref={newMenuWrapRef}>
-            <button
-              type="button"
-              className="sidebar-primary-action"
-              onClick={() => {
-                if (activeSidebarTab === 'terminal') {
-                  const wsPath = currentWorkspace?.path || defaultWorkspaceForNewChat?.path
-                  if (wsPath) {
-                    void import('../lib/TerminalSidebarStore').then(({ terminalLaunchBus }) => {
-                      terminalLaunchBus.request(wsPath)
-                    })
-                  }
-                  return
-                }
-                setNewMenuOpen((current) => {
-                  const next = !current
-                  if (next) {
-                    setNewMenuWorkflowTemplatesOpen(false)
-                  }
-                  return next
-                })
-              }}
-              title={activeSidebarTab === 'terminal' ? 'New Terminal Session…' : 'Create'}
-              aria-label={activeSidebarTab === 'terminal' ? 'New Terminal Session…' : 'Create'}
-              aria-expanded={activeSidebarTab === 'terminal' ? undefined : newMenuOpen}
-              aria-haspopup={activeSidebarTab === 'terminal' ? undefined : 'menu'}
-            >
-              <PlusSymbolIcon />
-              <span>New</span>
-            </button>
-            {newMenuOpen && (
-              <div className="sidebar-new-menu" role="menu" onKeyDown={moveMenuFocus}>
-                <button
-                  type="button"
-                  role="menuitem"
-                  className="sidebar-new-menu-item"
-                  onClick={
-                    activeSidebarTab === 'threads'
-                      ? handleNewWorkspaceChat
-                      : handlePrimaryNewChat
-                  }
-                  disabled={activeSidebarTab === 'threads' && !defaultWorkspaceForNewChat}
-                  title={primaryNewTitle}
-                >
-                  {activeSidebarTab === 'threads' ? <FolderSymbolIcon /> : <ChatBubbleSymbolIcon />}
-                  <span className="sidebar-new-menu-item-label">
-                    {activeSidebarTab === 'threads' ? 'New Workspace Chat' : 'New Chat'}
-                  </span>
-                </button>
-                <button
-                  type="button"
-                  role="menuitem"
-                  className="sidebar-new-menu-item"
-                  onClick={
-                    activeSidebarTab === 'threads'
-                      ? handlePrimaryNewChat
-                      : handleNewWorkspaceChat
-                  }
-                  disabled={activeSidebarTab !== 'threads' && !defaultWorkspaceForNewChat}
-                  title={
-                    activeSidebarTab === 'threads'
-                      ? 'New general chat'
-                      : defaultWorkspaceForNewChat
-                      ? `New workspace chat in ${defaultWorkspaceForNewChat.displayName}`
-                      : 'Add a workspace first to create a workspace chat'
-                  }
-                >
-                  {activeSidebarTab === 'threads' ? <ChatBubbleSymbolIcon /> : <FolderSymbolIcon />}
-                  <span className="sidebar-new-menu-item-label">
-                    {activeSidebarTab === 'threads' ? 'New General Chat' : 'New Workspace Chat'}
-                  </span>
-                </button>
-                {onCreateWorkflow && (
+  // Projects (formerly the Work tab) as a collapsed Code section. Its
+  // References library opens in the inspector on request instead of being
+  // pinned open by a dedicated route.
+  // Collapsed, it renders only its header: the full view derives over every
+  // chat on each sidebar render (measured +30ms per composer keystroke when it
+  // stayed mounted), and it used to mount only while Work was the active tab.
+  const workProjectsCollapsed = isSectionCollapsed('work-projects')
+  const workProjectsSection = workProjectsCollapsed ? (
+            <div className="sidebar-work-projects-section">
+              <section className="sidebar-projects-view" aria-label="Projects">
+                <div className="sidebar-section-header sidebar-projects-header">
                   <button
                     type="button"
-                    role="menuitem"
-                    className="sidebar-new-menu-item"
-                    onClick={handleNewWorkflow}
-                    disabled={!defaultWorkflowWorkspace}
-                    title={
-                      defaultWorkflowWorkspace
-                        ? `New workflow in ${defaultWorkflowWorkspace.displayName}`
-                        : 'Open a workspace first — workflows run inside a workspace'
-                    }
+                    className="sidebar-section-header-toggle"
+                    onClick={() => toggleSidebarSection('work-projects')}
+                    aria-expanded={false}
+                    title="Expand Projects"
                   >
-                    <WorkflowGlyphIcon />
-                    <span className="sidebar-new-menu-item-label">New Workflow</span>
+                    <ChevronSymbolIcon isExpanded={false} />
+                    <h4 className="sidebar-section-title">Projects</h4>
                   </button>
-                )}
-                {onCreateWorkflowFromPluginTemplate && pluginWorkflowTemplates.length > 0 && (
-                  <>
-                    <button
-                      type="button"
-                      role="menuitem"
-                      className="sidebar-new-menu-item sidebar-new-menu-shared-toggle"
-                      onClick={() => {
-                        setNewMenuWorkflowTemplatesOpen((current) => !current)
-                      }}
-                      aria-expanded={newMenuWorkflowTemplatesOpen}
-                      disabled={!defaultWorkflowWorkspace}
-                      title={
-                        defaultWorkflowWorkspace
-                          ? 'Start from an active plugin workflow template'
-                          : 'Open a workspace first — workflows run inside a workspace'
-                      }
-                    >
-                      <WorkflowGlyphIcon />
-                      <span className="sidebar-new-menu-item-label">Workflow Templates...</span>
-                      <span className="sidebar-new-menu-chevron" aria-hidden>
-                        <ChevronSymbolIcon isExpanded={newMenuWorkflowTemplatesOpen} />
-                      </span>
-                    </button>
-                    {newMenuWorkflowTemplatesOpen &&
-                      pluginWorkflowTemplates.slice(0, 8).map((entry) => (
-                        <button
-                          type="button"
-                          role="menuitem"
-                          key={entry.id}
-                          className="sidebar-new-menu-item sidebar-new-menu-subitem"
-                          onClick={() => handleNewWorkflowFromTemplate(entry.id)}
-                          disabled={!defaultWorkflowWorkspace}
-                          title={
-                            entry.template.description ||
-                            `${entry.plugin.pluginId} workflow template`
-                          }
-                        >
-                          <WorkflowGlyphIcon />
-                          <span className="sidebar-new-menu-item-label">
-                            {entry.template.name}
-                          </span>
-                        </button>
-                      ))}
-                  </>
-                )}
-                {onCreateWorkspaceBoard && (
-                  <button
-                    type="button"
-                    role="menuitem"
-                    className="sidebar-new-menu-item"
-                    onClick={handleNewWorkspaceBoard}
-                    disabled={workspaces.length === 0}
-                    title={
-                      workspaces.length > 0
-                        ? 'New workspace board'
-                        : 'Add a workspace first to create a board'
-                    }
-                  >
-                    <BoardSymbolIcon />
-                    <span className="sidebar-new-menu-item-label">New Workspace Board</span>
-                  </button>
-                )}
-              </div>
-            )}
-          </div>
-        </div>
-        <div className="sidebar-masthead-stats" aria-label="Sidebar summary">
-          {activeSidebarTab !== 'chat' && (
-            <span>
-              {workspaces.length} workspace{workspaces.length === 1 ? '' : 's'}
-            </span>
-          )}
-          {activeSidebarTab !== 'terminal' && (
-            <span>
-              {activeSidebarChatCount} {activeSidebarTab === 'chat' ? 'chat' : 'thread'}
-              {activeSidebarChatCount === 1 ? '' : 's'}
-            </span>
-          )}
-          {runningCount > 0 && <span className="sidebar-stat-live">{runningCount} running</span>}
-        </div>
-
-        <div
-          className="segmented-control sidebar-view-tabs"
-          role="tablist"
-          aria-label="Sidebar view"
-        >
-          {SIDEBAR_ACTIVE_TABS.map((tab) => (
-            <button
-              key={tab}
-              type="button"
-              role="tab"
-              aria-selected={activeSidebarTab === tab}
-              aria-controls={`sidebar-${tab}-panel`}
-              className={`segmented-control-segment sidebar-view-tab ${
-                activeSidebarTab === tab ? 'is-active' : ''
-              }`}
-              id={`sidebar-${tab}-tab`}
-              onClick={() => selectSidebarTab(tab)}
-              onKeyDown={(event) => {
-                if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return
-                event.preventDefault()
-                const direction = event.key === 'ArrowRight' ? 1 : -1
-                const currentIndex = SIDEBAR_ACTIVE_TABS.indexOf(tab)
-                const nextTab =
-                  SIDEBAR_ACTIVE_TABS[
-                    (currentIndex + direction + SIDEBAR_ACTIVE_TABS.length) %
-                      SIDEBAR_ACTIVE_TABS.length
-                  ]
-                selectSidebarTab(nextTab)
-                window.requestAnimationFrame(() => {
-                  document.getElementById(`sidebar-${nextTab}-tab`)?.focus()
-                })
-              }}
-              tabIndex={activeSidebarTab === tab ? 0 : -1}
-            >
-              {tab === 'chat' ? 'Chat' : tab === 'threads' ? 'Code' : tab === 'projects' ? 'Work' : 'Terminal'}
-            </button>
-          ))}
-        </div>
-
-        <div className="sidebar-search-section">
-          <label className="sidebar-search-field">
-            <SearchSymbolIcon />
-            <input
-              ref={searchInputRef}
-              type="search"
-              value={sidebarSearch}
-              onChange={(event) => setActiveSidebarSearch(event.target.value)}
-              onKeyDown={(event) => {
-                // Escape clears a non-empty query, then blurs an
-                // already-empty field — matches the ✕ clear button +
-                // the Finder-style "Escape backs out" expectation.
-                if (event.key === 'Escape') {
-                  event.preventDefault()
-                  if (sidebarSearch) {
-                    setActiveSidebarSearch('')
-                  } else {
-                    event.currentTarget.blur()
-                  }
-                }
-              }}
-              placeholder={
-                activeSidebarTab === 'projects'
-                  ? 'Search projects & members'
-                  : activeSidebarTab === 'terminal'
-                    ? 'Search sessions'
-                    : activeSidebarTab === 'chat'
-                      ? 'Search chats'
-                      : 'Search workspaces & threads'
-              }
-              aria-label={
-                activeSidebarTab === 'projects'
-                  ? 'Search projects and project members'
-                  : activeSidebarTab === 'terminal'
-                    ? 'Search terminal sessions'
-                    : activeSidebarTab === 'chat'
-                      ? 'Search chats'
-                      : 'Search workspaces and chats'
-              }
-              spellCheck={false}
-            />
-            {!isSidebarSearchActive && searchShortcutHint && (
-              <span className="sidebar-search-hint">{searchShortcutHint}</span>
-            )}
-            {isSidebarSearchActive && (
-              <>
-                <span className="sidebar-search-result-count">{activeSidebarSearchResultCount}</span>
-                <button
-                  type="button"
-                  className="sidebar-search-clear"
-                  onClick={() => setActiveSidebarSearch('')}
-                  title="Clear search"
-                  aria-label={
-                    activeSidebarTab === 'projects'
-                      ? 'Clear project search'
-                      : activeSidebarTab === 'terminal'
-                        ? 'Clear session search'
-                        : activeSidebarTab === 'chat'
-                          ? 'Clear chat search'
-                          : 'Clear workspace and thread search'
-                  }
-                >
-                  <XSymbolIcon />
-                </button>
-              </>
-            )}
-          </label>
-        </div>
-        </div>
-
-        <div className="sidebar-hierarchy-scroll">
-          {activeSidebarTab === 'projects' ? (
-            <div
-              id="sidebar-projects-panel"
-              role="tabpanel"
-              aria-labelledby="sidebar-projects-tab"
-            >
+                </div>
+              </section>
+            </div>
+  ) : (
+            <div className="sidebar-work-projects-section">
               <ProjectsSidebarView
+                embedded={{
+                  collapsed: false,
+                  onToggleCollapsed: () => toggleSidebarSection('work-projects')
+                }}
                 chats={projectSidebarChats}
                 activeRunChats={displayChats}
                 currentChat={currentChat}
@@ -5025,7 +4718,7 @@ export function Sidebar({
                 onAddRunQueueJobToWorkspaceBoard={onAddRunQueueJobToWorkspaceBoard}
                 workspaces={workspaces}
                 onSearchResultCountChange={setProjectsSearchResultCount}
-                initialSelectedProjectId={initialSelectedWorkProjectId}
+                initialSelectedProjectId={lastSelectedWorkProjectIdRef.current}
               />
               {onOpenWebSiteLogins && (
                 <section className="sidebar-project-graphs-section" aria-label="Site logins">
@@ -5125,7 +4818,327 @@ export function Sidebar({
                 </section>
               )}
             </div>
-          ) : activeSidebarTab === 'terminal' ? (
+  )
+
+  return (
+    <div
+      className={`app-sidebar${animationClassName ? ` ${animationClassName}` : ''}${
+        footerPopoverActive ? ' has-footer-popover' : ''
+      }`}
+      onDragEnterCapture={(event) => {
+        if (!sidebarThreadDragSession.blocksSidebarDrop()) return
+        event.preventDefault()
+        event.stopPropagation()
+        setPinDropActive(false)
+        setThreadDropTarget(null)
+      }}
+      onDragOverCapture={(event) => {
+        if (!sidebarThreadDragSession.blocksSidebarDrop()) return
+        event.preventDefault()
+        event.stopPropagation()
+        event.dataTransfer.dropEffect = 'none'
+      }}
+      onDropCapture={(event) => {
+        if (!sidebarThreadDragSession.blocksSidebarDrop()) return
+        event.preventDefault()
+        event.stopPropagation()
+        sidebarThreadDragSession.end()
+        draggedThreadPayloadRef.current = null
+        setDraggedThreadPayload(null)
+        setDraggedChatId(null)
+        setPinDropActive(false)
+        setThreadDropTarget(null)
+      }}
+    >
+      <div className="sidebar-titlebar-fill" aria-hidden />
+      <div className="sidebar-content">
+        <div className="sidebar-top-chrome">
+        {/* The update pill lives INSIDE the fixed-opacity top-chrome band so the
+            row shares the band's fill — outside it the row sat on the raw
+            slider-opacity sidebar surface and read as a gap in the chrome. */}
+        {isUpdatePillVisible(updateSnapshot) && (onQuickUpdate || onOpenChangelog) ? (
+          <div className="sidebar-update-pill-row">
+            <UpdatePill
+              snapshot={updateSnapshot ?? null}
+              onQuickUpdate={onQuickUpdate}
+              onOpen={onOpenChangelog}
+              variant="sidebar"
+            />
+          </div>
+        ) : null}
+        <div className="sidebar-masthead">
+          <div className="sidebar-masthead-copy">
+            <span className="sidebar-product-label">
+              <span
+                className="sidebar-product-ghost sidebar-product-ghost-monoline"
+                aria-hidden
+                dangerouslySetInnerHTML={taskwraithGhostMonolineHtml}
+              />
+              TaskWraith
+            </span>
+            {/* On the first-launch zero-state `currentScopeTitle` falls
+                back to "TaskWraith" (no workspace, no global chat), which
+                would render "TaskWraith" twice stacked. Suppress the
+                redundant scope title in that single case. */}
+            {currentScopeTitle && currentScopeTitle !== 'TaskWraith' && (
+              <strong title={currentWorkspace?.path || currentScopeTitle}>
+                {currentScopeTitle}
+              </strong>
+            )}
+          </div>
+          <div className="sidebar-new-menu-wrap" ref={newMenuWrapRef}>
+            <button
+              type="button"
+              className="sidebar-primary-action"
+              onClick={() => {
+                if (activeSidebarTab === 'terminal') {
+                  const wsPath = currentWorkspace?.path || defaultWorkspaceForNewChat?.path
+                  if (wsPath) {
+                    void import('../lib/TerminalSidebarStore').then(({ terminalLaunchBus }) => {
+                      terminalLaunchBus.request(wsPath)
+                    })
+                  }
+                  return
+                }
+                if (defaultWorkspaceForNewChat) handleNewWorkspaceChat()
+                else handlePrimaryNewChat()
+              }}
+              onContextMenu={(event) => {
+                if (activeSidebarTab === 'terminal') return
+                event.preventDefault()
+                setNewMenuOpen((current) => {
+                  const next = !current
+                  if (next) {
+                    setNewMenuWorkflowTemplatesOpen(false)
+                  }
+                  return next
+                })
+              }}
+              title={primaryNewTitle}
+              aria-label={activeSidebarTab === 'terminal' ? 'New Terminal Session…' : 'New thread'}
+              aria-expanded={activeSidebarTab === 'terminal' ? undefined : newMenuOpen}
+            >
+              <PlusSymbolIcon />
+              <span>New</span>
+            </button>
+            {newMenuOpen && (
+              <div className="sidebar-new-menu" role="menu" onKeyDown={moveMenuFocus}>
+                <button
+                  type="button"
+                  role="menuitem"
+                  className="sidebar-new-menu-item"
+                  onClick={handlePrimaryNewChat}
+                  title="New thread without a workspace folder"
+                >
+                  <ChatBubbleSymbolIcon />
+                  <span className="sidebar-new-menu-item-label">New Thread (No Workspace)</span>
+                </button>
+                {onCreateWorkflow && (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className="sidebar-new-menu-item"
+                    onClick={handleNewWorkflow}
+                    disabled={!defaultWorkflowWorkspace}
+                    title={
+                      defaultWorkflowWorkspace
+                        ? `New workflow in ${defaultWorkflowWorkspace.displayName}`
+                        : 'Open a workspace first — workflows run inside a workspace'
+                    }
+                  >
+                    <WorkflowGlyphIcon />
+                    <span className="sidebar-new-menu-item-label">New Workflow</span>
+                  </button>
+                )}
+                {onCreateWorkflowFromPluginTemplate && pluginWorkflowTemplates.length > 0 && (
+                  <>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      className="sidebar-new-menu-item sidebar-new-menu-shared-toggle"
+                      onClick={() => {
+                        setNewMenuWorkflowTemplatesOpen((current) => !current)
+                      }}
+                      aria-expanded={newMenuWorkflowTemplatesOpen}
+                      disabled={!defaultWorkflowWorkspace}
+                      title={
+                        defaultWorkflowWorkspace
+                          ? 'Start from an active plugin workflow template'
+                          : 'Open a workspace first — workflows run inside a workspace'
+                      }
+                    >
+                      <WorkflowGlyphIcon />
+                      <span className="sidebar-new-menu-item-label">Workflow Templates...</span>
+                      <span className="sidebar-new-menu-chevron" aria-hidden>
+                        <ChevronSymbolIcon isExpanded={newMenuWorkflowTemplatesOpen} />
+                      </span>
+                    </button>
+                    {newMenuWorkflowTemplatesOpen &&
+                      pluginWorkflowTemplates.slice(0, 8).map((entry) => (
+                        <button
+                          type="button"
+                          role="menuitem"
+                          key={entry.id}
+                          className="sidebar-new-menu-item sidebar-new-menu-subitem"
+                          onClick={() => handleNewWorkflowFromTemplate(entry.id)}
+                          disabled={!defaultWorkflowWorkspace}
+                          title={
+                            entry.template.description ||
+                            `${entry.plugin.pluginId} workflow template`
+                          }
+                        >
+                          <WorkflowGlyphIcon />
+                          <span className="sidebar-new-menu-item-label">
+                            {entry.template.name}
+                          </span>
+                        </button>
+                      ))}
+                  </>
+                )}
+                {onCreateWorkspaceBoard && (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className="sidebar-new-menu-item"
+                    onClick={handleNewWorkspaceBoard}
+                    disabled={workspaces.length === 0}
+                    title={
+                      workspaces.length > 0
+                        ? 'New workspace board'
+                        : 'Add a workspace first to create a board'
+                    }
+                  >
+                    <BoardSymbolIcon />
+                    <span className="sidebar-new-menu-item-label">New Workspace Board</span>
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
+        </div>
+        <div className="sidebar-masthead-stats" aria-label="Sidebar summary">
+          <span>
+            {workspaces.length} workspace{workspaces.length === 1 ? '' : 's'}
+          </span>
+          {activeSidebarTab !== 'terminal' && (
+            <span>
+              {activeSidebarChatCount} thread{activeSidebarChatCount === 1 ? '' : 's'}
+            </span>
+          )}
+          {runningCount > 0 && <span className="sidebar-stat-live">{runningCount} running</span>}
+        </div>
+
+        <div
+          className="segmented-control sidebar-view-tabs"
+          role="tablist"
+          aria-label="Sidebar view"
+        >
+          {SIDEBAR_ACTIVE_TABS.map((tab) => (
+            <button
+              key={tab}
+              type="button"
+              role="tab"
+              aria-selected={activeSidebarTab === tab}
+              aria-controls={`sidebar-${tab}-panel`}
+              className={`segmented-control-segment sidebar-view-tab ${
+                activeSidebarTab === tab ? 'is-active' : ''
+              }`}
+              id={`sidebar-${tab}-tab`}
+              onClick={() => selectSidebarTab(tab)}
+              onKeyDown={(event) => {
+                if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return
+                event.preventDefault()
+                const direction = event.key === 'ArrowRight' ? 1 : -1
+                const currentIndex = SIDEBAR_ACTIVE_TABS.indexOf(tab)
+                const nextTab =
+                  SIDEBAR_ACTIVE_TABS[
+                    (currentIndex + direction + SIDEBAR_ACTIVE_TABS.length) %
+                      SIDEBAR_ACTIVE_TABS.length
+                  ]
+                selectSidebarTab(nextTab)
+                window.requestAnimationFrame(() => {
+                  document.getElementById(`sidebar-${nextTab}-tab`)?.focus()
+                })
+              }}
+              tabIndex={activeSidebarTab === tab ? 0 : -1}
+            >
+              {tab === 'terminal' ? 'Terminal' : 'Code'}
+            </button>
+          ))}
+        </div>
+
+        <div className="sidebar-search-section">
+          <label className="sidebar-search-field">
+            <SearchSymbolIcon />
+            <input
+              ref={searchInputRef}
+              type="search"
+              value={sidebarSearch}
+              onChange={(event) => setActiveSidebarSearch(event.target.value)}
+              onKeyDown={(event) => {
+                // Escape clears a non-empty query, then blurs an
+                // already-empty field — matches the ✕ clear button +
+                // the Finder-style "Escape backs out" expectation.
+                if (event.key === 'Escape') {
+                  event.preventDefault()
+                  if (sidebarSearch) {
+                    setActiveSidebarSearch('')
+                  } else {
+                    event.currentTarget.blur()
+                  }
+                }
+              }}
+              placeholder={
+                activeSidebarTab === 'projects'
+                  ? 'Search projects & members'
+                  : activeSidebarTab === 'terminal'
+                    ? 'Search sessions'
+                    : activeSidebarTab === 'chat'
+                      ? 'Search chats'
+                      : 'Search workspaces & threads'
+              }
+              aria-label={
+                activeSidebarTab === 'projects'
+                  ? 'Search projects and project members'
+                  : activeSidebarTab === 'terminal'
+                    ? 'Search terminal sessions'
+                    : activeSidebarTab === 'chat'
+                      ? 'Search chats'
+                      : 'Search workspaces and chats'
+              }
+              spellCheck={false}
+            />
+            {!isSidebarSearchActive && searchShortcutHint && (
+              <span className="sidebar-search-hint">{searchShortcutHint}</span>
+            )}
+            {isSidebarSearchActive && (
+              <>
+                <span className="sidebar-search-result-count">{activeSidebarSearchResultCount}</span>
+                <button
+                  type="button"
+                  className="sidebar-search-clear"
+                  onClick={() => setActiveSidebarSearch('')}
+                  title="Clear search"
+                  aria-label={
+                    activeSidebarTab === 'projects'
+                      ? 'Clear project search'
+                      : activeSidebarTab === 'terminal'
+                        ? 'Clear session search'
+                        : activeSidebarTab === 'chat'
+                          ? 'Clear chat search'
+                          : 'Clear workspace and thread search'
+                  }
+                >
+                  <XSymbolIcon />
+                </button>
+              </>
+            )}
+          </label>
+        </div>
+        </div>
+
+        <div className="sidebar-hierarchy-scroll">
+          {activeSidebarTab === 'terminal' ? (
             <div
               id="sidebar-terminal-panel"
               role="tabpanel"
@@ -6370,10 +6383,14 @@ export function Sidebar({
                   className="sidebar-section-header-toggle"
                   onClick={() => toggleSidebarSection('chats')}
                   aria-expanded={!isSectionCollapsed('chats')}
-                  title={isSectionCollapsed('chats') ? 'Expand Chats' : 'Collapse Chats'}
+                  title={
+                    isSectionCollapsed('chats')
+                      ? 'Expand threads with no workspace'
+                      : 'Collapse threads with no workspace'
+                  }
                 >
                   <ChevronSymbolIcon isExpanded={!isSectionCollapsed('chats')} />
-                  <h4 className="sidebar-section-title">Chats</h4>
+                  <h4 className="sidebar-section-title">No Workspace</h4>
                   {visibleGlobalChats.length > 0 && (
                     <span className="sidebar-section-count">{visibleGlobalChats.length}</span>
                   )}
@@ -6381,9 +6398,9 @@ export function Sidebar({
                 <button
                   type="button"
                   className="sidebar-section-header-action sidebar-global-chat-create"
-                  onClick={onNewGlobalChat}
-                  title="New general chat"
-                  aria-label="New general chat"
+                  onClick={handlePrimaryNewChat}
+                  title="New thread without a workspace"
+                  aria-label="New thread without a workspace"
                 >
                   <PlusSymbolIcon />
                 </button>
@@ -6436,12 +6453,12 @@ export function Sidebar({
                     )
                   })}
                   {renderSidebarShowMore('chats', visibleGlobalChats.length)}
-                  {historyLoading && <LoadingSkeleton label="Loading chats" variant="sidebar" rows={3} />}
+                  {historyLoading && <LoadingSkeleton label="Loading threads" variant="sidebar" rows={3} />}
                   {!historyLoading && visibleGlobalChats.length === 0 && !isSidebarSearchActive && (
                     <div className="sidebar-empty-state sidebar-empty-state--ghost">
                       <MascotGhost size={28} />
-                      <strong>No chats yet</strong>
-                      <span>Hit + above to start one.</span>
+                      <strong>No folder-free threads</strong>
+                      <span>Pick “No workspace” in the composer’s workspace picker, or hit +.</span>
                     </div>
                   )}
                   {!historyLoading && visibleGlobalChats.length === 0 && isSidebarSearchActive && (
@@ -6453,8 +6470,9 @@ export function Sidebar({
                 </div>
               )}
             </div>,
-            activeSidebarTab === 'chat'
+            activeSidebarTab === 'threads'
           )}
+          {wrapHierarchySection('work-projects', workProjectsSection)}
           {wrapHierarchySection(
             'shared',
             <div className="sidebar-shared-section">
