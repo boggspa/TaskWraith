@@ -22,7 +22,8 @@ import {
   ANTIGRAVITY_PREVIEW_PERMISSION_VALUE,
   ANTIGRAVITY_PREVIEW_REASONING_OPTIONS,
   ANTIGRAVITY_PREVIEW_SELECTED_REASONING,
-  isAntigravityComposerStyle
+  isAntigravityComposerStyle,
+  type ComposerPreviewMeta
 } from '../lib/antigravityComposerShell'
 import type {
   ComposerStyle,
@@ -77,12 +78,7 @@ import {
  * implementations can render without touching active chat state.
  */
 
-export interface ComposerPreviewMeta {
-  providerLabel: string
-  modelLabel: string
-  permissionLabel: string
-  placeholder: string
-}
+export type { ComposerPreviewMeta }
 
 /**
  * The canonical per-shell preview copy. This is the ONLY copy of this table —

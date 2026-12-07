@@ -1,5 +1,3 @@
-import type { ComposerPreviewMeta } from '../components/ComposerShellPreview'
-
 /**
  * Canonical style identifier and visual helpers for the AntiGravity composer shell.
  *
@@ -18,6 +16,18 @@ export const ANTIGRAVITY_PREVIEW_MODEL_ID = 'gemini-4-neon-xhigh'
 export const ANTIGRAVITY_PREVIEW_PERMISSION_VALUE = 'default'
 export const ANTIGRAVITY_PREVIEW_SELECTED_REASONING = 'xhigh'
 export const ANTIGRAVITY_PREVIEW_REASONING_OPTIONS = [{ value: 'xhigh', label: 'Extra High' }]
+
+/**
+ * Per-shell preview copy. Lives here rather than in `ComposerShellPreview.tsx`
+ * so lib modules reached by the Node typecheck (via `composerChipFormat.ts`)
+ * never pull renderer UI into that program.
+ */
+export interface ComposerPreviewMeta {
+  providerLabel: string
+  modelLabel: string
+  permissionLabel: string
+  placeholder: string
+}
 
 export const ANTIGRAVITY_COMPOSER_PREVIEW_META: ComposerPreviewMeta = {
   providerLabel: 'AntiGravity',
