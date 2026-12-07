@@ -48,6 +48,10 @@ import {
   ANTIGRAVITY_GOAL_COMPLETE_FALLBACK_PREFIX,
   ANTIGRAVITY_GOAL_SET_FALLBACK_PREFIX
 } from '../antigravity/AntigravityGoalLifecycleFallback'
+import { buildClaudeCliArgs, claudeSdkNativeToolOptions } from '../ClaudeCliArgs'
+import { isFullShellAccessGranted } from '../EffectiveRunPermissions'
+import { resolveKimiNativeToolPolicy } from '../kimi/KimiNativeFullAccess'
+import { resolveFullAccessNativeRun } from '../run/FullAccessNativeDecision'
 
 function expectYielded(outcome: EnsembleYieldOutcome): void {
   expect(outcome.kind).toBe('yielded')
@@ -28199,6 +28203,378 @@ describe('locked-writer ergonomics', () => {
           expect.objectContaining({ participantId: 'claude-reviewer', intent: 'read' })
         ])
       })
+    } finally {
+      if (previousWrite === undefined) delete process.env.TASKWRAITH_CONCURRENT_WRITE_LANES
+      else process.env.TASKWRAITH_CONCURRENT_WRITE_LANES = previousWrite
+    }
+  })
+})
+
+describe('shared-checkout locked_writers full_access clamp (P3-2)', () => {
+  function mockAdmittedRunManager(payload: AgentRunPayload) {
+    return {
+      get: (id: string) =>
+        id === payload.appRunId
+          ? {
+              runId: payload.appRunId,
+              status: 'running',
+              state: { effectivePermissions: payload.effectivePermissions }
+            }
+          : undefined
+    }
+  }
+
+  function fullAccessWriterRoster(): EnsembleParticipant[] {
+    return [
+      {
+        id: 'boss',
+        provider: 'claude',
+        enabled: true,
+        role: 'Boss',
+        instructions: 'Coordinate.',
+        order: 1,
+        permissionPresetId: 'full_access'
+      },
+      {
+        id: 'claude-worker',
+        provider: 'claude',
+        enabled: true,
+        role: 'ClaudeBuilder',
+        instructions: 'Build in Claude scope.',
+        order: 2,
+        permissionPresetId: 'full_access'
+      },
+      {
+        id: 'codex-worker',
+        provider: 'codex',
+        enabled: true,
+        role: 'CodexBuilder',
+        instructions: 'Build in Codex scope.',
+        order: 3,
+        permissionPresetId: 'full_access'
+      },
+      {
+        id: 'grok-worker',
+        provider: 'grok',
+        enabled: true,
+        role: 'GrokBuilder',
+        instructions: 'Build in Grok scope.',
+        order: 4,
+        permissionPresetId: 'full_access'
+      },
+      {
+        id: 'kimi-worker',
+        provider: 'kimi',
+        enabled: true,
+        role: 'KimiBuilder',
+        instructions: 'Build in Kimi scope.',
+        order: 5,
+        permissionPresetId: 'full_access'
+      }
+    ]
+  }
+
+  it('clamps full_access to workspace_write for every provider on shared checkout, states the clamp in receipts, and makes native out-of-scope writes impossible', async () => {
+    const previousWrite = process.env.TASKWRAITH_CONCURRENT_WRITE_LANES
+    process.env.TASKWRAITH_CONCURRENT_WRITE_LANES = '1'
+    try {
+      const harness = makeHarness({ isTrustedSessionGranted: () => true })
+      harness.chat.ensemble = {
+        ...harness.chat.ensemble!,
+        fanoutPolicy: 'all',
+        fanoutIsolation: 'off',
+        bossmanParticipantId: 'boss',
+        maxParticipants: 6,
+        participants: fullAccessWriterRoster()
+      }
+      harness.orchestrator.startRound({
+        chatId: 'ensemble-chat',
+        prompt: 'Boss coordinates parallel scoped edits.',
+        event: { sender: {} as Electron.WebContents }
+      })
+      await vi.waitFor(() => expect(harness.dispatched).toHaveLength(1))
+      // Serial Boss turn keeps Full Access unchanged.
+      expect(harness.dispatched[0].effectivePermissions?.presetId).toBe('full_access')
+      expect(isFullShellAccessGranted(harness.dispatched[0].effectivePermissions)).toBe(true)
+
+      const fanoutResult = await harness.orchestrator.fanoutForRun(harness.dispatched[0].appRunId, {
+        targets: ['ClaudeBuilder', 'CodexBuilder', 'GrokBuilder', 'KimiBuilder'],
+        prompt: 'Implement your assigned file.',
+        mode: 'locked_writers',
+        writeScopes: {
+          ClaudeBuilder: ['src/claude-only.ts'],
+          CodexBuilder: ['src/codex-only.ts'],
+          GrokBuilder: ['src/grok-only.ts'],
+          KimiBuilder: ['src/kimi-only.ts']
+        }
+      })
+      expect(fanoutResult.ok).toBe(true)
+      expect(fanoutResult.message).toContain(
+        'Shared-checkout locked_writers lane(s) clamped from full_access to workspace_write to enforce lane writeScopes and workspace write locks: ClaudeBuilder, CodexBuilder, GrokBuilder, KimiBuilder.'
+      )
+
+      const roundStatusTexts = harness.chat.messages
+        .filter((msg) => msg.role === 'system')
+        .map((msg) => msg.content)
+      expect(roundStatusTexts.join('\n')).toContain(
+        'Shared-checkout locked_writers lane(s) clamped from full_access to workspace_write to enforce lane writeScopes and workspace write locks: ClaudeBuilder, CodexBuilder, GrokBuilder, KimiBuilder.'
+      )
+
+      await vi.waitFor(() => expect(harness.dispatched).toHaveLength(5))
+      const workerPayloads = harness.dispatched.slice(1)
+      for (const payload of workerPayloads) {
+        expect(payload.runtimeWorktree).toBeUndefined()
+        expect(payload.effectivePermissions?.presetId).toBe('workspace_write')
+        expect(payload.effectivePermissions?.readOnly).toBe(false)
+        expect(isFullShellAccessGranted(payload.effectivePermissions)).toBe(false)
+        expect(
+          resolveFullAccessNativeRun(mockAdmittedRunManager(payload), payload.appRunId)
+        ).toBeNull()
+      }
+
+      // (a) Native writes outside writeScopes are physically disabled in the clamped lane,
+      // and brokered writes outside writeScopes are rejected while in-scope writes pass.
+      const claudeLane = workerPayloads.find(
+        (payload) => payload.ensembleRun?.participantId === 'claude-worker'
+      )!
+      const claudeNativeAllowed = Boolean(
+        resolveFullAccessNativeRun(mockAdmittedRunManager(claudeLane), claudeLane.appRunId)
+      )
+      expect(claudeNativeAllowed).toBe(false)
+      expect(claudeSdkNativeToolOptions(claudeNativeAllowed)).toEqual({ tools: [] })
+      const claudeCliArgs = buildClaudeCliArgs({
+        prompt: 'Write outside scope',
+        permissionMode: 'acceptEdits',
+        model: 'claude-sonnet-4-6',
+        nativeFullAccess: claudeNativeAllowed
+      })
+      expect(claudeCliArgs[claudeCliArgs.indexOf('--tools') + 1]).toBe('')
+      expect(claudeCliArgs).not.toContain('bypassPermissions')
+      expect(claudeCliArgs).not.toContain('--allow-dangerously-skip-permissions')
+
+      const kimiLane = workerPayloads.find(
+        (payload) => payload.ensembleRun?.participantId === 'kimi-worker'
+      )!
+      expect(
+        resolveKimiNativeToolPolicy({
+          effectivePermissions: kimiLane.effectivePermissions,
+          approvalMode: kimiLane.approvalMode
+        })
+      ).toBe('contained')
+
+      expect(
+        harness.orchestrator.validateLaneWriteScopeForRun(claudeLane.appRunId, {
+          toolName: 'write_file',
+          workspacePath: '/repo',
+          resourcePath: '/repo/src/outside.ts'
+        })
+      ).toEqual({
+        ok: false,
+        reason: expect.stringContaining('not approved to write src/outside.ts')
+      })
+      expect(
+        harness.orchestrator.validateLaneWriteScopeForRun(claudeLane.appRunId, {
+          toolName: 'write_file',
+          workspacePath: '/repo',
+          resourcePath: '/outside-repo/secret.ts'
+        })
+      ).toEqual({
+        ok: false,
+        reason: expect.stringContaining('External path writes are disabled')
+      })
+      expect(
+        harness.orchestrator.validateLaneWriteScopeForRun(claudeLane.appRunId, {
+          toolName: 'write_file',
+          workspacePath: '/repo',
+          resourcePath: '/repo/src/claude-only.ts'
+        })
+      ).toEqual({ ok: true })
+
+      for (let i = 1; i < harness.dispatched.length; i++) {
+        completeDispatchedRun(harness, i)
+      }
+      completeDispatchedRun(harness, 0)
+    } finally {
+      if (previousWrite === undefined) delete process.env.TASKWRAITH_CONCURRENT_WRITE_LANES
+      else process.env.TASKWRAITH_CONCURRENT_WRITE_LANES = previousWrite
+    }
+  })
+
+  it('leaves worktree-isolated locked_writers Full Access unchanged under pinned worktree and any+worktree policies', async () => {
+    const previousWrite = process.env.TASKWRAITH_CONCURRENT_WRITE_LANES
+    process.env.TASKWRAITH_CONCURRENT_WRITE_LANES = '1'
+    try {
+      for (const config of [
+        { fanoutIsolation: 'worktree' as const, callIsolation: undefined },
+        { fanoutIsolation: 'any' as const, callIsolation: 'worktree' as const }
+      ]) {
+        const allocate = vi.fn(async (input: { laneId: string }) => ({
+          baseWorkspacePath: '/repo',
+          effectiveWorkspacePath: `/worktrees/${input.laneId}`,
+          branch: `taskwraith/fanout-${input.laneId}`
+        }))
+        const harness = makeHarness({
+          isTrustedSessionGranted: () => true,
+          allocateFanoutLaneWorktree: allocate as never
+        })
+        harness.chat.ensemble = {
+          ...harness.chat.ensemble!,
+          fanoutPolicy: 'all',
+          fanoutIsolation: config.fanoutIsolation,
+          bossmanParticipantId: 'boss',
+          maxParticipants: 6,
+          participants: fullAccessWriterRoster().slice(0, 3)
+        }
+        harness.orchestrator.startRound({
+          chatId: 'ensemble-chat',
+          prompt: 'Boss launches isolated writers.',
+          event: { sender: {} as Electron.WebContents }
+        })
+        await vi.waitFor(() => expect(harness.dispatched).toHaveLength(1))
+
+        const fanoutResult = await harness.orchestrator.fanoutForRun(
+          harness.dispatched[0].appRunId,
+          {
+            targets: ['ClaudeBuilder', 'CodexBuilder'],
+            prompt: 'Work in your isolated worktree.',
+            mode: 'locked_writers',
+            writeScopes: {
+              ClaudeBuilder: ['workspace'],
+              CodexBuilder: ['workspace']
+            },
+            ...(config.callIsolation ? { isolation: config.callIsolation } : {})
+          }
+        )
+        expect(fanoutResult.ok).toBe(true)
+        expect(fanoutResult.message).not.toContain('clamped from full_access to workspace_write')
+        const statusTexts = harness.chat.messages
+          .filter((msg) => msg.role === 'system')
+          .map((msg) => msg.content)
+          .join('\n')
+        expect(statusTexts).not.toContain('clamped from full_access to workspace_write')
+
+        await vi.waitFor(() => expect(harness.dispatched).toHaveLength(3))
+        for (const payload of harness.dispatched.slice(1)) {
+          expect(payload.runtimeWorktree).toMatchObject({
+            requested: true,
+            source: 'ensembleLane',
+            status: 'selected'
+          })
+          expect(payload.effectivePermissions?.presetId).toBe('full_access')
+          expect(isFullShellAccessGranted(payload.effectivePermissions)).toBe(true)
+          expect(
+            resolveFullAccessNativeRun(mockAdmittedRunManager(payload), payload.appRunId)
+          ).not.toBeNull()
+        }
+        expect(allocate).toHaveBeenCalledTimes(2)
+        completeDispatchedRun(harness, 1)
+        completeDispatchedRun(harness, 2)
+        completeDispatchedRun(harness, 0)
+      }
+    } finally {
+      if (previousWrite === undefined) delete process.env.TASKWRAITH_CONCURRENT_WRITE_LANES
+      else process.env.TASKWRAITH_CONCURRENT_WRITE_LANES = previousWrite
+    }
+  })
+
+  it('clamps full_access when fanoutIsolation is any and isolation is omitted (defaults to shared checkout)', async () => {
+    const previousWrite = process.env.TASKWRAITH_CONCURRENT_WRITE_LANES
+    process.env.TASKWRAITH_CONCURRENT_WRITE_LANES = '1'
+    try {
+      const harness = makeHarness({ isTrustedSessionGranted: () => true })
+      harness.chat.ensemble = {
+        ...harness.chat.ensemble!,
+        fanoutPolicy: 'all',
+        fanoutIsolation: 'any',
+        bossmanParticipantId: 'boss',
+        maxParticipants: 4,
+        participants: fullAccessWriterRoster().slice(0, 2)
+      }
+      harness.orchestrator.startRound({
+        chatId: 'ensemble-chat',
+        prompt: 'Boss omits isolation under Any.',
+        event: { sender: {} as Electron.WebContents }
+      })
+      await vi.waitFor(() => expect(harness.dispatched).toHaveLength(1))
+
+      const fanoutResult = await harness.orchestrator.fanoutForRun(harness.dispatched[0].appRunId, {
+        targets: ['ClaudeBuilder'],
+        prompt: 'Edit scoped file on shared checkout.',
+        mode: 'locked_writers',
+        writeScopes: { ClaudeBuilder: ['src/claude-only.ts'] }
+      })
+      expect(fanoutResult.ok).toBe(true)
+      expect(fanoutResult.message).toContain(
+        'Shared-checkout locked_writers lane(s) clamped from full_access to workspace_write to enforce lane writeScopes and workspace write locks: ClaudeBuilder.'
+      )
+      await vi.waitFor(() => expect(harness.dispatched).toHaveLength(2))
+      expect(harness.dispatched[1].effectivePermissions?.presetId).toBe('workspace_write')
+      expect(isFullShellAccessGranted(harness.dispatched[1].effectivePermissions)).toBe(false)
+      completeDispatchedRun(harness, 1)
+      completeDispatchedRun(harness, 0)
+    } finally {
+      if (previousWrite === undefined) delete process.env.TASKWRAITH_CONCURRENT_WRITE_LANES
+      else process.env.TASKWRAITH_CONCURRENT_WRITE_LANES = previousWrite
+    }
+  })
+
+  it('leaves read_only fan-out Full Access seats unchanged and omits clamp notice for workspace_write locked_writers seats', async () => {
+    const previousWrite = process.env.TASKWRAITH_CONCURRENT_WRITE_LANES
+    process.env.TASKWRAITH_CONCURRENT_WRITE_LANES = '1'
+    try {
+      const harness = makeHarness({ isTrustedSessionGranted: () => true })
+      harness.chat.ensemble = {
+        ...harness.chat.ensemble!,
+        fanoutPolicy: 'all',
+        fanoutIsolation: 'off',
+        bossmanParticipantId: 'boss',
+        maxParticipants: 4,
+        participants: [
+          fullAccessWriterRoster()[0],
+          fullAccessWriterRoster()[1],
+          {
+            id: 'ws-worker',
+            provider: 'codex',
+            enabled: true,
+            role: 'WorkspaceBuilder',
+            instructions: 'Work.',
+            order: 3,
+            permissionPresetId: 'workspace_write'
+          }
+        ]
+      }
+      harness.orchestrator.startRound({
+        chatId: 'ensemble-chat',
+        prompt: 'Boss starts.',
+        event: { sender: {} as Electron.WebContents }
+      })
+      await vi.waitFor(() => expect(harness.dispatched).toHaveLength(1))
+
+      // 1) read_only fan-out leaves Full Access seat untouched.
+      const readFanout = await harness.orchestrator.fanoutForRun(harness.dispatched[0].appRunId, {
+        targets: ['ClaudeBuilder'],
+        prompt: 'Inspect only.',
+        mode: 'read_only'
+      })
+      expect(readFanout.ok).toBe(true)
+      expect(readFanout.message).not.toContain('clamped from full_access to workspace_write')
+      await vi.waitFor(() => expect(harness.dispatched).toHaveLength(2))
+      expect(harness.dispatched[1].effectivePermissions?.presetId).toBe('full_access')
+      completeDispatchedRun(harness, 1)
+
+      // 2) shared-checkout locked_writers for an already-workspace_write seat emits no clamp notice.
+      const wsFanout = await harness.orchestrator.fanoutForRun(harness.dispatched[0].appRunId, {
+        targets: ['WorkspaceBuilder'],
+        prompt: 'Edit scoped file.',
+        mode: 'locked_writers',
+        writeScopes: { WorkspaceBuilder: ['src/ws.ts'] }
+      })
+      expect(wsFanout.ok).toBe(true)
+      expect(wsFanout.message).not.toContain('clamped from full_access to workspace_write')
+      await vi.waitFor(() => expect(harness.dispatched).toHaveLength(3))
+      expect(harness.dispatched[2].effectivePermissions?.presetId).toBe('workspace_write')
+      completeDispatchedRun(harness, 2)
+      completeDispatchedRun(harness, 0)
     } finally {
       if (previousWrite === undefined) delete process.env.TASKWRAITH_CONCURRENT_WRITE_LANES
       else process.env.TASKWRAITH_CONCURRENT_WRITE_LANES = previousWrite

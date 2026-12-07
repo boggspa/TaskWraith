@@ -191,6 +191,11 @@ import {
   type BackgroundDispatchResult
 } from './EnsembleBackgroundDispatch'
 import {
+  didSharedCheckoutLockedWriterClampFullAccess,
+  formatSharedCheckoutLockedWriterClampNotice,
+  shouldClampSharedCheckoutLockedWriter
+} from './LockedWriterFullAccessClamp'
+import {
   classifyDispatchError,
   isExternalPathGrantAuthorityMessage,
   formatAllUnreachableNote,
@@ -757,6 +762,8 @@ interface ActiveParticipantRun {
   steerInterruptResumeCancellation?: Promise<boolean>
   laneId?: string
   laneIntent?: ConcurrentLane['intent']
+  /** Shared-checkout locked_writers lane clamped from full_access to workspace_write. */
+  fullAccessClampedToWorkspaceWrite?: boolean
   /** A host-owned background lane must not consume the seat's ordinary turn state. */
   preserveParticipantRoundStatus?: boolean
   /** Durable dispatch-wave identity for transcript grouping after reload. */
@@ -11518,6 +11525,11 @@ export class EnsembleOrchestrator {
           `${participantDisplayName(acceptedRun.participant)}: ${acceptedRun.laneIntent === 'write' ? 'write' : 'read'}`
         )
         .join(', ')
+      const lockedWriterClampNotice = formatSharedCheckoutLockedWriterClampNotice(
+        acceptedRuns
+          .filter((acceptedRun) => acceptedRun.fullAccessClampedToWorkspaceWrite === true)
+          .map((acceptedRun) => participantDisplayName(acceptedRun.participant))
+      )
       const hostQueuedCount = acceptedRuns.filter(
         (acceptedRun) =>
           acceptedRun.hostAdmissionInitialState === 'queued' ||
@@ -11567,7 +11579,7 @@ export class EnsembleOrchestrator {
         laneIntents,
         participantIds: acceptedTargets.map((participant) => participant.id),
         hostAdmission,
-        message: `${label} accepted by bounded host admission: ${hostAdmission.admitted} lane(s) dispatched now, ${hostAdmission.queued} queued or coordinating local capacity.${laneIntentReceipt ? ` Lane intent receipt: ${laneIntentReceipt}.` : ''}${rejectedCount > 0 ? ` ${rejectedCount} target(s) were not accepted and remain eligible for serial rotation.` : ''}${this.ignoredIsolationOverrideNote(chat, isolation)} Results and any asynchronous setup failures will appear in the transcript; queued lanes start automatically without blocking this tool call.`
+        message: `${label} accepted by bounded host admission: ${hostAdmission.admitted} lane(s) dispatched now, ${hostAdmission.queued} queued or coordinating local capacity.${laneIntentReceipt ? ` Lane intent receipt: ${laneIntentReceipt}.` : ''}${lockedWriterClampNotice ? ` ${lockedWriterClampNotice}` : ''}${rejectedCount > 0 ? ` ${rejectedCount} target(s) were not accepted and remain eligible for serial rotation.` : ''}${this.ignoredIsolationOverrideNote(chat, isolation)} Results and any asynchronous setup failures will appear in the transcript; queued lanes start automatically without blocking this tool call.`
       }
     } catch (error) {
       const message = error instanceof Error ? error.message : 'ensemble_fanout: dispatch failed.'
@@ -18251,6 +18263,18 @@ export class EnsembleOrchestrator {
     // compaction is intentionally deferred until this exact lane owns a host
     // slot; otherwise a 25-seat wave can launch 25 compactions outside the cap.
     const dispatchPlanChat = this.deps.getChat(runtime.chatId) || chat
+    // Worktree isolation applies to WRITE-intent lanes only: read lanes need
+    // the live checkout (and cannot mutate it), while parallel writers are the
+    // stomping hazard. The chat-level Isolate policy is USER AUTHORITY,
+    // live-read at pass time (a mid-round toggle applies from the next pass):
+    // 'off'/'worktree' are pinned regimes a per-call override cannot escape;
+    // only 'any' delegates the choice to the caller, defaulting to the shared
+    // checkout when omitted.
+    const isolationPolicy = resolveEnsembleFanoutIsolationPolicy(
+      dispatchPlanChat.ensemble?.fanoutIsolation
+    )
+    const fanoutIsolation: EnsembleFanoutIsolation =
+      isolationPolicy === 'any' ? (options.isolation ?? 'off') : isolationPolicy
     const forceReadOnlyForParticipant = (participantId: string): boolean =>
       options.forceReadOnlyDispatch ||
       (mode === 'locked_writers' && !options.writeScopesByParticipantId?.has(participantId))
@@ -18263,7 +18287,7 @@ export class EnsembleOrchestrator {
         ? panelRoleForSeat(dispatchPlanChat, configuredParticipant)
         : configuredParticipant
       const forceReadOnly = forceReadOnlyForParticipant(currentParticipant.id)
-      const permissions = forceReadOnly
+      const unclampedPermissions = forceReadOnly
         ? this.resolveForcedReadOnlyFanoutPermissions(
             dispatchPlanChat,
             runtime,
@@ -18275,11 +18299,41 @@ export class EnsembleOrchestrator {
             currentParticipant,
             mode
           )
-      if (forceReadOnly && !permissions.readOnly) {
+      if (forceReadOnly && !unclampedPermissions.readOnly) {
         throw new Error(
           `runParallelFanoutPass: forced read-only dispatch did not clamp participant ${currentParticipant.id}.`
         )
       }
+      const unclampedLaneIntent = resolveEnsembleFanoutLaneIntent({
+        mode,
+        permissionReadOnly: unclampedPermissions.readOnly,
+        deriveLaneIntentFromPermissions: options.deriveLaneIntentFromPermissions
+      })
+      const isolatePlanWriteLane =
+        fanoutIsolation === 'worktree' &&
+        unclampedLaneIntent === 'write' &&
+        dispatchPlanChat.scope !== 'global'
+      const clampSharedLockedWriter =
+        !forceReadOnly &&
+        shouldClampSharedCheckoutLockedWriter({
+          mode,
+          laneIntent: unclampedLaneIntent,
+          isolateWriteLane: isolatePlanWriteLane
+        })
+      const permissions =
+        clampSharedLockedWriter && unclampedPermissions.presetId === 'full_access'
+          ? this.resolveParticipantPermissions(
+              dispatchPlanChat,
+              currentParticipant,
+              runtime.externalPathGrants,
+              { disallowTrustedSession: true }
+            )
+          : unclampedPermissions
+      const fullAccessClampedToWorkspaceWrite = didSharedCheckoutLockedWriterClampFullAccess({
+        clampApplies: clampSharedLockedWriter,
+        unclampedPermissions,
+        clampedPermissions: permissions
+      })
       const laneIntent = resolveEnsembleFanoutLaneIntent({
         mode,
         permissionReadOnly: permissions.readOnly,
@@ -18288,7 +18342,8 @@ export class EnsembleOrchestrator {
       return {
         participant: currentParticipant,
         laneIntent,
-        approvedWriteScopes: options.writeScopesByParticipantId?.get(currentParticipant.id)
+        approvedWriteScopes: options.writeScopesByParticipantId?.get(currentParticipant.id),
+        fullAccessClampedToWorkspaceWrite
       }
     })
     if (mode === 'locked_writers') {
@@ -18304,18 +18359,6 @@ export class EnsembleOrchestrator {
     }
     const readIntentCount = lanePlans.filter((plan) => plan.laneIntent === 'read').length
     const writeIntentCount = lanePlans.length - readIntentCount
-    // Worktree isolation applies to WRITE-intent lanes only: read lanes need
-    // the live checkout (and cannot mutate it), while parallel writers are the
-    // stomping hazard. The chat-level Isolate policy is USER AUTHORITY,
-    // live-read at pass time (a mid-round toggle applies from the next pass):
-    // 'off'/'worktree' are pinned regimes a per-call override cannot escape;
-    // only 'any' delegates the choice to the caller, defaulting to the shared
-    // checkout when omitted.
-    const isolationPolicy = resolveEnsembleFanoutIsolationPolicy(
-      dispatchPlanChat.ensemble?.fanoutIsolation
-    )
-    const fanoutIsolation: EnsembleFanoutIsolation =
-      isolationPolicy === 'any' ? (options.isolation ?? 'off') : isolationPolicy
     // Global-scope chats have no workspace checkout to isolate; write lanes
     // there run as before. Missing allocator/workspace on a workspace-scoped
     // chat is NOT an exemption — those lanes fail closed per-lane below
@@ -18336,15 +18379,21 @@ export class EnsembleOrchestrator {
     const isolationNote = isolateWriteLanes
       ? ' Write lanes run in isolated worktrees (forked from the last commit); results land as candidates to compare and promote.'
       : ''
+    const clampedLockedWriterNotice = formatSharedCheckoutLockedWriterClampNotice(
+      lanePlans
+        .filter((plan) => plan.fullAccessClampedToWorkspaceWrite)
+        .map(({ participant }) => participantDisplayName(participant))
+    )
+    const lockedWriterClampNote = clampedLockedWriterNotice ? ` ${clampedLockedWriterNotice}` : ''
     const fanoutCategory = options.promptAuthority === 'user' ? 'user' : 'orchestrated'
     const fanoutWaveId = this.appendRoundStatus(
       runtime.chatId,
       runtime.roundId,
       writeIntentCount > 0
-        ? `${label} · ${lanePlans.length} participant(s) requested; preparing under bounded host admission (${readIntentCount} read / ${writeIntentCount} write-intent).${isolationNote}${ollamaRamNote}`
+        ? `${label} · ${lanePlans.length} participant(s) requested; preparing under bounded host admission (${readIntentCount} read / ${writeIntentCount} write-intent).${isolationNote}${lockedWriterClampNote}${ollamaRamNote}`
         : options.forceReadOnlyDispatch
-          ? `${label} · ${lanePlans.length} participant(s) requested; preparing under bounded host admission (host-clamped reader lanes).${ollamaRamNote}`
-          : `${label} · ${lanePlans.length} participant(s) requested; preparing under bounded host admission (read-only seat lanes).${ollamaRamNote}`,
+          ? `${label} · ${lanePlans.length} participant(s) requested; preparing under bounded host admission (host-clamped reader lanes).${lockedWriterClampNote}${ollamaRamNote}`
+          : `${label} · ${lanePlans.length} participant(s) requested; preparing under bounded host admission (read-only seat lanes).${lockedWriterClampNote}${ollamaRamNote}`,
       {
         fanoutCategory,
         fanoutLabel: label,
@@ -18384,16 +18433,25 @@ export class EnsembleOrchestrator {
     this.flushChatOverlay = { chatId: runtime.chatId, chat: seedBase }
     let laneRuns: ActiveParticipantRun[]
     try {
-      laneRuns = lanePlans.map(({ participant: freshParticipant, laneIntent, approvedWriteScopes }) =>
-        this.seedParticipantRun(this.flushChatOverlay!.chat, runtime, freshParticipant, {
-          laneId: this.nextLaneId(runtime, freshParticipant),
+      laneRuns = lanePlans.map(
+        ({
+          participant: freshParticipant,
           laneIntent,
-          ...(fanoutWaveId ? { fanoutWaveId } : {}),
-          fanoutLabel: label,
-          fanoutCategory,
-          preserveParticipantRoundStatus: options.preserveParticipantRoundStatus,
-          approvedWriteScopes: laneIntent === 'read' ? undefined : approvedWriteScopes
-        })
+          approvedWriteScopes,
+          fullAccessClampedToWorkspaceWrite
+        }) =>
+          this.seedParticipantRun(this.flushChatOverlay!.chat, runtime, freshParticipant, {
+            laneId: this.nextLaneId(runtime, freshParticipant),
+            laneIntent,
+            ...(fanoutWaveId ? { fanoutWaveId } : {}),
+            fanoutLabel: label,
+            fanoutCategory,
+            preserveParticipantRoundStatus: options.preserveParticipantRoundStatus,
+            approvedWriteScopes: laneIntent === 'read' ? undefined : approvedWriteScopes,
+            ...(fullAccessClampedToWorkspaceWrite
+              ? { fullAccessClampedToWorkspaceWrite: true }
+              : {})
+          })
       )
     } finally {
       const composedSeedChat = this.flushChatOverlay.chat
@@ -18721,6 +18779,20 @@ export class EnsembleOrchestrator {
         ...runScopedExternalPathGrants,
         ...(runtime.externalPathGrants || [])
       ]
+      const liveIsolationPolicy = resolveEnsembleFanoutIsolationPolicy(
+        dispatchChat.ensemble.fanoutIsolation
+      )
+      const liveFanoutIsolation: EnsembleFanoutIsolation =
+        liveIsolationPolicy === 'any' ? (options.isolation ?? 'off') : liveIsolationPolicy
+      const liveWorktreeAllowed =
+        liveFanoutIsolation === 'worktree' && dispatchChat.scope !== 'global'
+      const clampSharedLockedWriter =
+        !forceReadOnly &&
+        shouldClampSharedCheckoutLockedWriter({
+          mode,
+          laneIntent: run.laneIntent === 'write' ? 'write' : 'read',
+          isolateWriteLane: liveWorktreeAllowed
+        })
       const permissions = forceReadOnly
         ? this.resolveForcedReadOnlyFanoutPermissions(
             dispatchChat,
@@ -18732,8 +18804,43 @@ export class EnsembleOrchestrator {
             dispatchChat,
             participant,
             participantExternalPathGrants,
-            isBackgroundParticipant(participant) ? { disallowTrustedSession: true } : {}
+            isBackgroundParticipant(participant) || clampSharedLockedWriter
+              ? { disallowTrustedSession: true }
+              : {}
           )
+      if (
+        clampSharedLockedWriter &&
+        !run.fullAccessClampedToWorkspaceWrite &&
+        !isBackgroundParticipant(participant)
+      ) {
+        const unclampedPermissions = this.resolveParticipantPermissions(
+          dispatchChat,
+          participant,
+          participantExternalPathGrants,
+          {}
+        )
+        if (
+          didSharedCheckoutLockedWriterClampFullAccess({
+            clampApplies: true,
+            unclampedPermissions,
+            clampedPermissions: permissions
+          })
+        ) {
+          run.fullAccessClampedToWorkspaceWrite = true
+          const lateClampNotice = formatSharedCheckoutLockedWriterClampNotice([
+            participantDisplayName(participant)
+          ])
+          if (lateClampNotice && !runtime.cancelled) {
+            this.appendRoundStatus(runtime.chatId, runtime.roundId, lateClampNotice)
+          }
+        }
+      } else if (
+        !clampSharedLockedWriter &&
+        run.fullAccessClampedToWorkspaceWrite &&
+        permissions.presetId === 'full_access'
+      ) {
+        run.fullAccessClampedToWorkspaceWrite = false
+      }
       const revalidatedLaneIntent = resolveEnsembleFanoutLaneIntent({
         mode,
         permissionReadOnly: permissions.readOnly,
@@ -18743,15 +18850,7 @@ export class EnsembleOrchestrator {
         run.laneIntent = 'read'
         run.approvedWriteScopes = undefined
       }
-      const liveIsolationPolicy = resolveEnsembleFanoutIsolationPolicy(
-        dispatchChat.ensemble.fanoutIsolation
-      )
-      const liveFanoutIsolation: EnsembleFanoutIsolation =
-        liveIsolationPolicy === 'any' ? (options.isolation ?? 'off') : liveIsolationPolicy
-      const isolateCurrentWriteLane =
-        liveFanoutIsolation === 'worktree' &&
-        run.laneIntent === 'write' &&
-        dispatchChat.scope !== 'global'
+      const isolateCurrentWriteLane = liveWorktreeAllowed && run.laneIntent === 'write'
       // This lane's own brief, when the Boss addressed one to it. Resolved
       // HERE, inside the per-lane loop — the shared-preparation block above
       // runs once for the whole wave and structurally cannot do this, which is
@@ -19278,6 +19377,7 @@ export class EnsembleOrchestrator {
       fanoutLabel?: string
       fanoutCategory?: 'user' | 'orchestrated'
       approvedWriteScopes?: ConcurrentLaneWriteScope[]
+      fullAccessClampedToWorkspaceWrite?: boolean
       preserveParticipantRoundStatus?: boolean
       synthesisTurn?: boolean
     } = {}
@@ -19345,6 +19445,9 @@ export class EnsembleOrchestrator {
       ...(options.fanoutCategory ? { fanoutCategory: options.fanoutCategory } : {}),
       ...(options.approvedWriteScopes?.length
         ? { approvedWriteScopes: options.approvedWriteScopes }
+        : {}),
+      ...(options.fullAccessClampedToWorkspaceWrite
+        ? { fullAccessClampedToWorkspaceWrite: true }
         : {}),
       ...(options.preserveParticipantRoundStatus
         ? { preserveParticipantRoundStatus: true }
