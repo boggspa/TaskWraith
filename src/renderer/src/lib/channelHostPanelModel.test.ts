@@ -17,8 +17,10 @@ import {
   ChannelHostPanelController,
   CHANNEL_INVITE_PAYLOAD_TYPE,
   CHANNEL_INVITE_PAYLOAD_VERSION,
+  CHANNEL_STARTUP_RETRY_DELAYS_MS,
   buildChannelInvitePayload,
   findChannelForChat,
+  isChannelHandlerNotRegisteredError,
   serializeChannelInvite
 } from './channelHostPanelModel'
 
@@ -571,5 +573,121 @@ describe('ChannelHostPanelController', () => {
       humanReviews: [],
       notice: 'Reviewed message declined.'
     })
+  })
+})
+
+// Electron's exact rejection text when main has not called ipcMain.handle yet.
+const NOT_REGISTERED =
+  "Error invoking remote method 'channels:list': Error: No handler registered for 'channels:list'"
+
+function manualTimers() {
+  const pending = new Map<number, { callback: () => void; ms: number }>()
+  let next = 1
+  return {
+    pending,
+    setTimer: (callback: () => void, ms: number) => {
+      const id = next++
+      pending.set(id, { callback, ms })
+      return id
+    },
+    clearTimer: (handle: unknown) => {
+      pending.delete(handle as number)
+    },
+    async fireNext(): Promise<number> {
+      const [id, entry] = [...pending.entries()][0]
+      pending.delete(id)
+      entry.callback()
+      // Let the queued sync (several awaited IPC calls) settle.
+      await new Promise((resolve) => setTimeout(resolve, 0))
+      return entry.ms
+    }
+  }
+}
+
+describe('ChannelHostPanelController before main registers Channel IPC', () => {
+  it('recognises only the Channel handler-not-registered rejection', () => {
+    expect(isChannelHandlerNotRegisteredError(new Error(NOT_REGISTERED))).toBe(true)
+    expect(isChannelHandlerNotRegisteredError(NOT_REGISTERED)).toBe(true)
+    expect(
+      isChannelHandlerNotRegisteredError(new Error("No handler registered for 'settings:get'"))
+    ).toBe(false)
+    expect(isChannelHandlerNotRegisteredError(new Error('relay down'))).toBe(false)
+    expect(isChannelHandlerNotRegisteredError(undefined)).toBe(false)
+  })
+
+  it('stays loading without an error and asks again until the handlers exist', async () => {
+    let registered = false
+    const list = vi.fn(async () => {
+      if (!registered) throw new Error(NOT_REGISTERED)
+      return ok([channel()])
+    })
+    const timers = manualTimers()
+    const controller = new ChannelHostPanelController({
+      api: createApi({ list }),
+      chatId: 'chat-1',
+      setTimer: timers.setTimer,
+      clearTimer: timers.clearTimer
+    })
+
+    await controller.start()
+    expect(controller.snapshot()).toMatchObject({ loading: true, error: null, channel: null })
+    expect(timers.pending.size).toBe(1)
+
+    expect(await timers.fireNext()).toBe(CHANNEL_STARTUP_RETRY_DELAYS_MS[0])
+    expect(controller.snapshot()).toMatchObject({ loading: true, error: null })
+
+    registered = true
+    expect(await timers.fireNext()).toBe(CHANNEL_STARTUP_RETRY_DELAYS_MS[1])
+    expect(controller.snapshot()).toMatchObject({
+      loading: false,
+      error: null,
+      channel: { channelId: 'channel-1' }
+    })
+    expect(timers.pending.size).toBe(0)
+    expect(list).toHaveBeenCalledTimes(3)
+    controller.dispose()
+  })
+
+  it('reports the error once the startup backoff is exhausted', async () => {
+    const timers = manualTimers()
+    const controller = new ChannelHostPanelController({
+      api: createApi({
+        list: async () => {
+          throw new Error(NOT_REGISTERED)
+        }
+      }),
+      chatId: 'chat-1',
+      setTimer: timers.setTimer,
+      clearTimer: timers.clearTimer
+    })
+
+    await controller.start()
+    const delays: number[] = []
+    while (timers.pending.size > 0) delays.push(await timers.fireNext())
+    expect(delays).toEqual([...CHANNEL_STARTUP_RETRY_DELAYS_MS])
+    expect(controller.snapshot()).toMatchObject({
+      loading: false,
+      error: 'The Channel request could not be completed. Try again.'
+    })
+    controller.dispose()
+  })
+
+  it('cancels a pending startup retry on dispose', async () => {
+    const timers = manualTimers()
+    const list = vi.fn(async () => {
+      throw new Error(NOT_REGISTERED)
+    })
+    const controller = new ChannelHostPanelController({
+      api: createApi({ list }),
+      chatId: 'chat-1',
+      setTimer: timers.setTimer,
+      clearTimer: timers.clearTimer
+    })
+
+    await controller.start()
+    expect(timers.pending.size).toBe(1)
+    controller.dispose()
+    expect(timers.pending.size).toBe(0)
+    expect(list).toHaveBeenCalledOnce()
   })
 })

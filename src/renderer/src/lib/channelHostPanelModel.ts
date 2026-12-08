@@ -55,6 +55,27 @@ export interface ChannelHostPanelControllerOptions {
   chatId: string
   createClientMessageId?: () => string
   copyText?: (text: string) => Promise<void>
+  /** Injectable for tests; defaults to setTimeout/clearTimeout. */
+  setTimer?: (callback: () => void, ms: number) => unknown
+  clearTimer?: (handle: unknown) => void
+}
+
+/**
+ * Main registers the Channel IPC handlers only after its asynchronous Channel
+ * bootstrap (the People migration runs in an isolated helper first), while the
+ * panel mounts with the first chat the window shows. A panel that asks before
+ * then gets Electron's "No handler registered for 'channels:list'" rejection,
+ * which used to park the panel on a generic error until the user pressed Retry.
+ * That rejection means "not started yet", so the controller keeps loading and
+ * asks again on this backoff (about 31 s in total) before reporting an error.
+ */
+export const CHANNEL_STARTUP_RETRY_DELAYS_MS: readonly number[] = [
+  250, 500, 1000, 2000, 4000, 8000, 15000
+]
+
+export function isChannelHandlerNotRegisteredError(error: unknown): boolean {
+  const message = error instanceof Error ? error.message : typeof error === 'string' ? error : ''
+  return message.includes("No handler registered for 'channels:")
 }
 
 export interface ChannelInvitePayload {
@@ -193,6 +214,8 @@ export class ChannelHostPanelController {
   private started = false
   private disposed = false
   private pendingAppend: { content: string; clientMessageId: string } | null = null
+  private startupRetryAttempts = 0
+  private startupRetryTimer: unknown = null
 
   constructor(private readonly options: ChannelHostPanelControllerOptions) {
     if (!options.chatId.trim()) throw new Error('Channel host panel requires a chat id')
@@ -227,6 +250,13 @@ export class ChannelHostPanelController {
   dispose(): void {
     if (this.disposed) return
     this.disposed = true
+    if (this.startupRetryTimer !== null) {
+      const clearTimer =
+        this.options.clearTimer ??
+        ((handle: unknown) => globalThis.clearTimeout(handle as ReturnType<typeof setTimeout>))
+      clearTimer(this.startupRetryTimer)
+      this.startupRetryTimer = null
+    }
     this.removeChangeListener?.()
     this.removeChangeListener = null
     this.listeners.clear()
@@ -567,6 +597,23 @@ export class ChannelHostPanelController {
     return next
   }
 
+  /** Returns false once the startup backoff is exhausted. */
+  private scheduleStartupRetry(): boolean {
+    if (this.disposed) return false
+    if (this.startupRetryTimer !== null) return true
+    const delay = CHANNEL_STARTUP_RETRY_DELAYS_MS[this.startupRetryAttempts]
+    if (delay === undefined) return false
+    this.startupRetryAttempts += 1
+    const setTimer =
+      this.options.setTimer ??
+      ((callback: () => void, ms: number) => globalThis.setTimeout(callback, ms))
+    this.startupRetryTimer = setTimer(() => {
+      this.startupRetryTimer = null
+      if (!this.disposed) void this.enqueueSync(true)
+    }, delay)
+    return true
+  }
+
   private async sync(reset: boolean): Promise<boolean> {
     if (this.disposed) return false
     try {
@@ -688,6 +735,11 @@ export class ChannelHostPanelController {
       })
       return true
     } catch (error) {
+      if (isChannelHandlerNotRegisteredError(error) && this.scheduleStartupRetry()) {
+        // Main has not registered the Channel handlers yet: still loading.
+        this.patch({ loading: true, error: null })
+        return false
+      }
       this.patch({
         loading: false,
         migrationHandoff: null,
