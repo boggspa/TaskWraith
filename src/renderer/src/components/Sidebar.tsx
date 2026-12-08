@@ -1480,6 +1480,7 @@ function SidebarCompactChatRowInner({
     <div
       role="button"
       tabIndex={0}
+      data-chat-id={chat.appChatId}
       className={`${baseClass} provider-${badgeId} ${isSelected ? 'active' : ''}${
         needsInput ? ' needs-input' : ''
       }${toneClass}`}
@@ -1688,6 +1689,7 @@ function SidebarChatRowInner({
     <div
       role="button"
       tabIndex={0}
+      data-chat-id={chat.appChatId}
       className={className}
       onClick={() => onSelect(chat)}
       onKeyDown={(event) => onRowKeyDown(event, chat)}
@@ -4541,6 +4543,7 @@ export function Sidebar({
         role="button"
         tabIndex={0}
         key={subChat.appChatId}
+        data-chat-id={subChat.appChatId}
         className={`sidebar-item sidebar-chat-item sidebar-sub-thread ${
           subIsSideChat ? 'sidebar-side-chat-child' : ''
         } provider-${subChat.provider || 'gemini'} ${
@@ -6001,6 +6004,7 @@ export function Sidebar({
                           <div
                             role="button"
                             tabIndex={0}
+                            data-chat-id={chat.appChatId}
                             className={`sidebar-item sidebar-chat-item sidebar-ensemble-item provider-ensemble ${selectedChatId === chat.appChatId ? 'active' : ''} ${isRunning ? 'running' : ''}${toneClass}`}
                             onClick={() => selectAndAcknowledgeChat(chat)}
                             onKeyDown={(event) => handleChatRowKeyDown(event, chat)}

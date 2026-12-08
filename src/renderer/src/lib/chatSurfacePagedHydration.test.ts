@@ -5,6 +5,7 @@ import type { ChatShell, TranscriptPage } from '../../../shared/transcriptPage'
 import {
   createSurfaceChatHydrator,
   isSurfaceChatHydrated,
+  resolveRevisitChatRecord,
   type SurfaceChatHydratorDeps
 } from './chatSurfacePagedHydration'
 import { ChatTranscriptStore } from './chatTranscriptStore'
@@ -115,6 +116,72 @@ describe('isSurfaceChatHydrated', () => {
     expect(isSurfaceChatHydrated(shell, store)).toBe(false)
     store.ingestPage(tailPage('c1'))
     expect(isSurfaceChatHydrated(shell, store)).toBe(true)
+  })
+})
+
+describe('resolveRevisitChatRecord', () => {
+  it('re-selects a cached full record that is at least as fresh as the row', () => {
+    const store = new ChatTranscriptStore()
+    const cached = fullRecord('c1')
+    const row = summaryRow('c1', 1)
+    expect(
+      resolveRevisitChatRecord({ row, cached, streaming: false, transcriptStore: store })
+    ).toBe(cached)
+  })
+
+  it('re-selects a paged shell while its tail window is loaded (no tail re-read on revisit)', () => {
+    const store = new ChatTranscriptStore()
+    const shell = shellOf('c1', OVER_BUDGET)
+    store.ingestPage(tailPage('c1'))
+    const row = summaryRow('c1', OVER_BUDGET)
+    expect(
+      resolveRevisitChatRecord({ row, cached: shell, streaming: false, transcriptStore: store })
+    ).toBe(shell)
+  })
+
+  it('falls back to the row when the shell lost its window or the row is newer', () => {
+    const store = new ChatTranscriptStore()
+    const shell = shellOf('c1', OVER_BUDGET)
+    const row = summaryRow('c1', OVER_BUDGET)
+    expect(
+      resolveRevisitChatRecord({ row, cached: shell, streaming: false, transcriptStore: store })
+    ).toBe(row)
+    store.ingestPage(tailPage('c1'))
+    const newerRow = { ...row, updatedAt: 99 } as ChatRecord
+    expect(
+      resolveRevisitChatRecord({
+        row: newerRow,
+        cached: shell,
+        streaming: false,
+        transcriptStore: store
+      })
+    ).toBe(newerRow)
+  })
+
+  it('always keeps a presentable cached record for a live-run chat, never a bare summary', () => {
+    const store = new ChatTranscriptStore()
+    const cached = fullRecord('c1')
+    const newerRow = { ...summaryRow('c1', 1), updatedAt: 99 } as ChatRecord
+    expect(
+      resolveRevisitChatRecord({ row: newerRow, cached, streaming: true, transcriptStore: store })
+    ).toBe(cached)
+    const bare = summaryRow('c1', 1)
+    expect(
+      resolveRevisitChatRecord({
+        row: newerRow,
+        cached: bare,
+        streaming: true,
+        transcriptStore: store
+      })
+    ).toBe(newerRow)
+    expect(
+      resolveRevisitChatRecord({
+        row: newerRow,
+        cached: null,
+        streaming: false,
+        transcriptStore: store
+      })
+    ).toBe(newerRow)
   })
 })
 

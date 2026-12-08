@@ -835,7 +835,12 @@ import { ChatUpdateHydrationQueue } from './lib/chatUpdateHydrationQueue'
 import { applyEnsembleParticipantSelection } from './lib/ensembleParticipantSelectionCommit'
 import { commitHydratedChat, resolveChatHydration } from './lib/chatHydrationMerge'
 import { hydratePagedChatShell } from './lib/chatTranscriptPager'
-import { createSurfaceChatHydrator, isSurfaceChatHydrated } from './lib/chatSurfacePagedHydration'
+import {
+  createSurfaceChatHydrator,
+  isSurfaceChatHydrated,
+  resolveRevisitChatRecord
+} from './lib/chatSurfacePagedHydration'
+import { useChatOpenPrefetch } from './hooks/useChatOpenPrefetch'
 import {
   resolveCurrentChatTranscriptWindow,
   useCurrentChatTranscriptWindow
@@ -3477,6 +3482,11 @@ function App(): React.JSX.Element {
   const workspaceTrustGenerationRef = useRef(0)
   const currentChatIdRef = useRef<string | null>(null)
   const chatByIdRef = useRef<Map<string, ChatRecord>>(createRendererChatReferenceMap())
+  const chatOpenPrefetcher = useChatOpenPrefetch({
+    resolveChat: (chatId) => chatByIdRef.current.get(chatId),
+    transcriptStore: chatHydrationRuntime.transcriptStore,
+    isChatRunning: (chatId) => runningChatIds.has(chatId)
+  })
   // This baseline is deliberately separate from chatByIdRef: the latter may
   // contain optimistic or in-flight renderer-only content and is therefore
   // not a safe base for reconstructing main-owned transport patches.
@@ -6059,12 +6069,12 @@ function App(): React.JSX.Element {
           (activeRunChatSnapshotRef.current?.appChatId === chatId
             ? activeRunChatSnapshotRef.current
             : null)
-        const hydrated = await window.api.getChat(chatId)
+        const hydrated = await (chatOpenPrefetcher.takeFull(chatId) ?? window.api.getChat(chatId))
         if (!hydrated) return null
         return applyHydratedChat(hydrated, { localAtRequestStart })
       })
     },
-    [applyHydratedChat]
+    [applyHydratedChat, chatOpenPrefetcher]
   )
 
   // Stage 1b — commit a paged open: shell chrome + the store's tail page,
@@ -6807,7 +6817,7 @@ function App(): React.JSX.Element {
       // Retry the same paged/full chain. A slow successful read has no deadline;
       // only a rejection or missing result consumes the bounded retry budget.
       const resolved = await (shouldPageTranscriptOnOpen(chat)
-        ? hydratePagedChatShell(chatId, chat)
+        ? (chatOpenPrefetcher.takePaged(chatId) ?? hydratePagedChatShell(chatId, chat))
             .catch(() => null)
             .then((paged) =>
               paged ? applyPagedHydratedChat(paged.shell, paged.page) : refreshSingleChat(chatId)
@@ -11085,6 +11095,9 @@ function App(): React.JSX.Element {
   }
 
   const handleSelectChat = async (chat: ChatRecord) => {
+    // Start the open read now so it overlaps the summary render below rather
+    // than waiting for its paint (no-op when hover/pointer-down already did).
+    chatOpenPrefetcher.prefetch(chat.appChatId)
     setThreadHomeOpen(false)
     setActiveWorkspaceBoardId(null)
     // Opening the thread is enough attention — drop the global banner for
@@ -11121,13 +11134,13 @@ function App(): React.JSX.Element {
     const chatIsStreaming =
       activeRunChatIdRef.current === chat.appChatId ||
       Array.from(activeRunsRef.current.values()).some((ctx) => ctx.chatId === chat.appChatId)
-    const incoming =
-      cachedHydratedChat &&
-      !isChatSummaryRecord(cachedHydratedChat) &&
-      (chatIsStreaming ||
-        (isChatSummaryRecord(chat) && (cachedHydratedChat.updatedAt ?? 0) >= (chat.updatedAt ?? 0)))
-        ? cachedHydratedChat
-        : chat
+    // A paged shell whose tail window is still loaded counts as hydrated here.
+    const incoming = resolveRevisitChatRecord({
+      row: chat,
+      cached: cachedHydratedChat,
+      streaming: chatIsStreaming,
+      transcriptStore: chatHydrationRuntime.transcriptStore
+    })
     const selectedChat =
       !isChatSummaryRecord(incoming) &&
       incoming.parentChatRelation === 'sideChat' &&

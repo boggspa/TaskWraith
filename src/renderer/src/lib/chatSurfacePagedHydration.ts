@@ -83,6 +83,34 @@ export function isSurfaceChatHydrated(chat: ChatRecord, store: ChatTranscriptSto
 }
 
 /**
+ * Re-visit fast path for the focused transcript (App's `handleSelectChat`).
+ *
+ * The sidebar hands the select handler a summary ROW. When the renderer
+ * already holds a presentable record for that chat — a full record, or a
+ * paged shell whose tail window is still in the store — that is at least as
+ * fresh as the row, selecting it renders the thread immediately and the
+ * selected-chat hydrate guard short-circuits.
+ *
+ * Paged shells used to fall through to the row because the check was
+ * `!isChatSummaryRecord(cached)`: re-opening a 2,000-message thread then
+ * replaced its shell with the bare row and re-read the whole tail page over
+ * IPC on every visit, which is exactly the repeat-open case. A live-run chat
+ * always prefers the cached record (its rows hold in-flight content the
+ * coalesced list row can lag by a frame).
+ */
+export function resolveRevisitChatRecord(input: {
+  row: ChatRecord
+  cached: ChatRecord | null | undefined
+  streaming: boolean
+  transcriptStore: ChatTranscriptStore
+}): ChatRecord {
+  const { row, cached, streaming, transcriptStore } = input
+  if (!cached || !isSurfaceChatHydrated(cached, transcriptStore)) return row
+  if (streaming) return cached
+  return isChatSummaryRecord(row) && (cached.updatedAt ?? 0) >= (row.updatedAt ?? 0) ? cached : row
+}
+
+/**
  * Build the open-path hydrator shared by secondary chat surfaces.
  *
  * Policy, in order:
