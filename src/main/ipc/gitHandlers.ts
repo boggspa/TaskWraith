@@ -84,7 +84,11 @@ export interface GitHandlersDeps {
   canonicalExternalGrantPath: (value: string) => string | null
   canonicalPath: (value: string) => string
   findRegisteredWorkspace: (workspacePath: string) => unknown
-  gitRepositoryRootForPath: (workspacePath: string) => string | null
+  /**
+   * May answer synchronously or with a promise. Production passes the promise
+   * form: the synchronous one runs Git to completion on the main thread.
+   */
+  gitRepositoryRootForPath: (workspacePath: string) => string | null | Promise<string | null>
   externalGitRepositoryRootIsSelfContained: (repositoryRoot: string) => boolean
   resolvePath: (value: string) => string
   pathSeparator: string
@@ -220,12 +224,12 @@ function gitScopeFailure(scope: GitIpcScope, errorCode: GitScopeErrorCode): GitS
   return { ok: false, error, errorCode }
 }
 
-function gitPayloadPath(
+async function gitPayloadPath(
   deps: GitHandlersDeps,
   event: IpcMainInvokeEvent,
   payload: GitIpcPayload | undefined,
   scope: GitIpcScope
-): GitAuthorizedPath | GitScopeFailure | { ok: false; error: string } {
+): Promise<GitAuthorizedPath | GitScopeFailure | { ok: false; error: string }> {
   const raw =
     typeof payload?.repoPath === 'string' && payload.repoPath.trim()
       ? payload.repoPath
@@ -242,7 +246,7 @@ function gitPayloadPath(
     ...(chatId ? { chatId } : {}),
     workspacePath: normalized
   })
-  const repositoryRoot = deps.gitRepositoryRootForPath(normalized)
+  const repositoryRoot = await deps.gitRepositoryRootForPath(normalized)
   if (
     deps.findRegisteredWorkspace(lexicalNormalized) ||
     deps.findRegisteredWorkspace(normalized)
@@ -433,7 +437,7 @@ function worktreeListContainsPath(list: GitWorktreeList, targetPath: string): bo
 
 export function registerGitHandlers(deps: GitHandlersDeps): void {
   const sharedTarget = async (event: IpcMainInvokeEvent, payload: GitWorkspaceStatsPayload | undefined, write = false) => {
-    const repo = gitPayloadPath(deps, event, payload, write ? 'registered-or-granted-write' : 'registered-or-granted-read')
+    const repo = await gitPayloadPath(deps, event, payload, write ? 'registered-or-granted-write' : 'registered-or-granted-read')
     if (!repo.ok) return repo
     const target = payload?.worktreePath
     if (!target || deps.canonicalPath(target) === deps.canonicalPath(repo.path)) return repo
@@ -473,7 +477,7 @@ export function registerGitHandlers(deps: GitHandlersDeps): void {
   const subscriptionCleanups = new Map<string, SubscriptionCleanup>()
 
   ipcMain.handle('git:snapshot', async (event, payload?: GitIpcPayload) => {
-    const repo = gitPayloadPath(deps, event, payload, 'registered-or-granted-read')
+    const repo = await gitPayloadPath(deps, event, payload, 'registered-or-granted-read')
     return repo.ok
       ? deps.gitSnapshot
         ? deps.gitSnapshot(repo.path)
@@ -487,7 +491,7 @@ export function registerGitHandlers(deps: GitHandlersDeps): void {
       event,
       payload?: GitUnpushedCommitsPayload
     ): Promise<GitResult<GitUnpushedCommitStack> | { ok: false; error: string }> => {
-      const repo = gitPayloadPath(deps, event, payload, 'registered-or-granted-read')
+      const repo = await gitPayloadPath(deps, event, payload, 'registered-or-granted-read')
       return repo.ok ? deps.gitService.unpushedCommits(repo.path, payload?.page) : repo
     }
   )
@@ -498,7 +502,7 @@ export function registerGitHandlers(deps: GitHandlersDeps): void {
       event,
       payload?: GitIpcPayload
     ): Promise<GitResult<GitPullRequestWorkspaceSnapshot> | { ok: false; error: string }> => {
-      const repo = gitPayloadPath(deps, event, payload, 'registered-or-granted-read')
+      const repo = await gitPayloadPath(deps, event, payload, 'registered-or-granted-read')
       return repo.ok ? deps.gitService.pullRequestWorkspace(repo.path) : repo
     }
   )
@@ -514,7 +518,7 @@ export function registerGitHandlers(deps: GitHandlersDeps): void {
     ): Promise<
       GitResult<GitCommitGroupPullRequestResult> | { ok: false; error: string }
     > => {
-      const repo = gitPayloadPath(deps, event, payload, 'registered-or-granted-write')
+      const repo = await gitPayloadPath(deps, event, payload, 'registered-or-granted-write')
       if (!repo.ok) return repo
       const commits = Array.isArray(payload?.commits)
         ? payload.commits.filter((hash): hash is string => typeof hash === 'string')
@@ -576,7 +580,7 @@ export function registerGitHandlers(deps: GitHandlersDeps): void {
         lifecycle?: unknown
       }
     ): Promise<GitResult<GitPullRequestLifecycleResult> | { ok: false; error: string }> => {
-      const repo = gitPayloadPath(deps, event, payload, 'registered-or-granted-write')
+      const repo = await gitPayloadPath(deps, event, payload, 'registered-or-granted-write')
       if (!repo.ok) return repo
       const lifecycle = gitPullRequestLifecycleAction(payload?.lifecycle)
       if (!lifecycle) return { ok: false, error: 'Choose a valid pull request action.' }
@@ -619,7 +623,7 @@ export function registerGitHandlers(deps: GitHandlersDeps): void {
       event,
       payload?: GitWorkspaceStatsPayload
     ): Promise<GitResult<GitWorkspaceStats> | { ok: false; error: string }> => {
-      const repo = gitPayloadPath(deps, event, payload, 'registered-or-granted-read')
+      const repo = await gitPayloadPath(deps, event, payload, 'registered-or-granted-read')
       if (!repo.ok) return repo
       const targetPath = String(payload?.worktreePath || '').trim()
       if (!targetPath || targetPath.replace(/\/+$/, '') === repo.path.replace(/\/+$/, '')) {
@@ -643,7 +647,7 @@ export function registerGitHandlers(deps: GitHandlersDeps): void {
       event,
       payload?: GitWorkspaceStatsPayload
     ): Promise<GitResult<WorkProvenanceSnapshot> | { ok: false; error: string }> => {
-      const repo = gitPayloadPath(deps, event, payload, 'registered-or-granted-read')
+      const repo = await gitPayloadPath(deps, event, payload, 'registered-or-granted-read')
       if (!repo.ok) return repo
       const targetPath = String(payload?.worktreePath || '').trim()
       if (!targetPath || targetPath.replace(/\/+$/, '') === repo.path.replace(/\/+$/, '')) {
@@ -676,7 +680,7 @@ export function registerGitHandlers(deps: GitHandlersDeps): void {
       const subscriptionId =
         typeof payload?.subscriptionId === 'string' ? payload.subscriptionId.trim() : ''
       if (!subscriptionId) return { ok: false, error: 'Subscription id is required.' }
-      const repo = gitPayloadPath(deps, event, payload, 'registered-or-granted-read')
+      const repo = await gitPayloadPath(deps, event, payload, 'registered-or-granted-read')
       if (!repo.ok) return repo
       const sender = event.sender
       const existing = subscriptionCleanups.get(subscriptionId)
@@ -788,14 +792,14 @@ export function registerGitHandlers(deps: GitHandlersDeps): void {
   })
 
   ipcMain.handle('git:invalidate-snapshot', async (event, payload?: GitSnapshotInvalidatePayload) => {
-    const repo = gitPayloadPath(deps, event, payload, 'registered-or-granted-read')
+    const repo = await gitPayloadPath(deps, event, payload, 'registered-or-granted-read')
     if (!repo.ok) return repo
     deps.gitSnapshotPublisher?.invalidatePath(repo.path, gitSnapshotInvalidationReason(payload?.reason))
     return { ok: true }
   })
 
   ipcMain.handle('git:list-branches', async (event, payload?: GitIpcPayload) => {
-    const repo = gitPayloadPath(deps, event, payload, 'registered-or-granted-read')
+    const repo = await gitPayloadPath(deps, event, payload, 'registered-or-granted-read')
     if (!repo.ok) return { ok: false, branches: [], error: repo.error }
     const result = await deps.gitService.listBranches(repo.path)
     return result.ok
@@ -809,7 +813,7 @@ export function registerGitHandlers(deps: GitHandlersDeps): void {
       event,
       payload?: GitIpcPayload & Pick<GitCreateBranchInput, 'branch'>
     ): Promise<{ ok: boolean; snapshot?: GitRepositorySnapshot; error?: string }> => {
-      const repo = gitPayloadPath(deps, event, payload, 'registered-or-granted-write')
+      const repo = await gitPayloadPath(deps, event, payload, 'registered-or-granted-write')
       if (!repo.ok) return { ok: false, error: repo.error }
       const result = await deps.gitService.checkoutBranch({
         repoPath: repo.path,
@@ -826,7 +830,7 @@ export function registerGitHandlers(deps: GitHandlersDeps): void {
       event,
       payload?: GitIpcPayload & Pick<GitCreateBranchInput, 'branch' | 'from'>
     ): Promise<{ ok: boolean; snapshot?: GitRepositorySnapshot; error?: string }> => {
-      const repo = gitPayloadPath(deps, event, payload, 'registered-or-granted-write')
+      const repo = await gitPayloadPath(deps, event, payload, 'registered-or-granted-write')
       if (!repo.ok) return { ok: false, error: repo.error }
       const result = await deps.gitService.createBranch({
         repoPath: repo.path,
@@ -839,7 +843,7 @@ export function registerGitHandlers(deps: GitHandlersDeps): void {
   )
 
   ipcMain.handle('git:list-worktrees', async (event, payload?: GitIpcPayload) => {
-    const repo = gitPayloadPath(deps, event, payload, 'registered-or-granted-read')
+    const repo = await gitPayloadPath(deps, event, payload, 'registered-or-granted-read')
     if (!repo.ok) return { ok: false, worktrees: [], error: repo.error }
     if (repo.source === 'external') {
       return { ok: false, worktrees: [], error: EXTERNAL_WORKTREE_SCOPE_ERROR }
@@ -856,7 +860,7 @@ export function registerGitHandlers(deps: GitHandlersDeps): void {
       event,
       payload?: GitIpcPayload & Pick<GitCreateWorktreeInput, 'name' | 'branch' | 'path'>
     ): Promise<{ ok: boolean; snapshot?: GitRepositorySnapshot; error?: string }> => {
-      const repo = gitPayloadPath(deps, event, payload, 'registered-or-granted-write')
+      const repo = await gitPayloadPath(deps, event, payload, 'registered-or-granted-write')
       if (!repo.ok) return { ok: false, error: repo.error }
       if (repo.source === 'external') return { ok: false, error: EXTERNAL_WORKTREE_SCOPE_ERROR }
       const result = await deps.gitService.createWorktree({
@@ -876,7 +880,7 @@ export function registerGitHandlers(deps: GitHandlersDeps): void {
       event,
       payload?: GitIpcPayload & Pick<GitRemoveWorktreeInput, 'path' | 'force'>
     ): Promise<{ ok: boolean; snapshot?: GitRepositorySnapshot; error?: string }> => {
-      const repo = gitPayloadPath(deps, event, payload, 'registered-or-granted-write')
+      const repo = await gitPayloadPath(deps, event, payload, 'registered-or-granted-write')
       if (!repo.ok) return { ok: false, error: repo.error }
       if (repo.source === 'external') return { ok: false, error: EXTERNAL_WORKTREE_SCOPE_ERROR }
       const result = await deps.gitService.removeWorktree({
@@ -895,7 +899,7 @@ export function registerGitHandlers(deps: GitHandlersDeps): void {
       event,
       payload?: GitIpcPayload & Pick<GitSelectWorktreeInput, 'path'>
     ): Promise<{ ok: boolean; snapshot?: GitRepositorySnapshot; error?: string }> => {
-      const repo = gitPayloadPath(deps, event, payload, 'registered-or-granted-read')
+      const repo = await gitPayloadPath(deps, event, payload, 'registered-or-granted-read')
       if (!repo.ok) return { ok: false, error: repo.error }
       if (repo.source === 'external') return { ok: false, error: EXTERNAL_WORKTREE_SCOPE_ERROR }
       const worktrees = await deps.gitService.listWorktrees(repo.path)
@@ -918,7 +922,7 @@ export function registerGitHandlers(deps: GitHandlersDeps): void {
       event,
       payload?: GitIpcPayload & Pick<GitStageInput, 'paths' | 'all' | 'update' | 'patch'>
     ): Promise<GitResult<GitRepositorySnapshot> | { ok: false; error: string }> => {
-      const repo = gitPayloadPath(deps, event, payload, 'registered-or-granted-write')
+      const repo = await gitPayloadPath(deps, event, payload, 'registered-or-granted-write')
       if (!repo.ok) return repo
       const result = await deps.gitService.stage({
         repoPath: repo.path,
@@ -938,7 +942,7 @@ export function registerGitHandlers(deps: GitHandlersDeps): void {
       event,
       payload?: GitIpcPayload & Pick<GitUnstageInput, 'paths'>
     ): Promise<GitResult<GitRepositorySnapshot> | { ok: false; error: string }> => {
-      const repo = gitPayloadPath(deps, event, payload, 'registered-or-granted-write')
+      const repo = await gitPayloadPath(deps, event, payload, 'registered-or-granted-write')
       if (!repo.ok) return repo
       const result = await deps.gitService.unstage({
         repoPath: repo.path,
@@ -955,7 +959,7 @@ export function registerGitHandlers(deps: GitHandlersDeps): void {
       event,
       payload?: GitIpcPayload & Pick<GitCommitInput, 'message'>
     ): Promise<GitResult<GitRepositorySnapshot> | { ok: false; error: string }> => {
-      const repo = gitPayloadPath(deps, event, payload, 'registered-or-granted-write')
+      const repo = await gitPayloadPath(deps, event, payload, 'registered-or-granted-write')
       if (!repo.ok) return repo
       const result = await deps.gitService.commit({
         repoPath: repo.path,
@@ -972,7 +976,7 @@ export function registerGitHandlers(deps: GitHandlersDeps): void {
       event,
       payload?: GitIpcPayload & Pick<GitPushInput, 'setUpstream' | 'remote'>
     ): Promise<GitResult<GitRepositorySnapshot> | { ok: false; error: string }> => {
-      const repo = gitPayloadPath(deps, event, payload, 'registered-or-granted-write')
+      const repo = await gitPayloadPath(deps, event, payload, 'registered-or-granted-write')
       if (!repo.ok) return repo
       const receipt = await beginDesktopExternalPublishReceipt(deps, {
         action: 'gitPush',
@@ -1000,7 +1004,7 @@ export function registerGitHandlers(deps: GitHandlersDeps): void {
   ipcMain.handle(
     'github:pr-status',
     async (event, payload?: GitIpcPayload): Promise<GitResult<GitPrSummary> | { ok: false; error: string }> => {
-      const repo = gitPayloadPath(deps, event, payload, 'registered-or-granted-read')
+      const repo = await gitPayloadPath(deps, event, payload, 'registered-or-granted-read')
       return repo.ok ? deps.gitService.pullRequestStatus(repo.path) : repo
     }
   )
@@ -1011,7 +1015,7 @@ export function registerGitHandlers(deps: GitHandlersDeps): void {
       event,
       payload?: GitIpcPayload
     ): Promise<GitResult<GitPrReadiness> | { ok: false; error: string }> => {
-      const repo = gitPayloadPath(deps, event, payload, 'registered-or-granted-read')
+      const repo = await gitPayloadPath(deps, event, payload, 'registered-or-granted-read')
       return repo.ok ? deps.gitService.pullRequestReadiness(repo.path) : repo
     }
   )
@@ -1032,7 +1036,7 @@ export function registerGitHandlers(deps: GitHandlersDeps): void {
           | 'maxLogChars'
         >
     ): Promise<GitResult<GitCiStatusSummary> | { ok: false; error: string }> => {
-      const repo = gitPayloadPath(deps, event, payload, 'registered-or-granted-read')
+      const repo = await gitPayloadPath(deps, event, payload, 'registered-or-granted-read')
       if (!repo.ok) return repo
       return deps.gitService.ciStatus({
         repoPath: repo.path,
@@ -1110,7 +1114,7 @@ export function registerGitHandlers(deps: GitHandlersDeps): void {
       payload?: GitIpcPayload &
         Pick<GitCreatePrInput, 'title' | 'body' | 'draft'> & { openInBrowser?: boolean }
     ): Promise<GitResult<GitPrSummary> | ({ ok: true } & GitPrSummary) | { ok: false; error: string }> => {
-      const repo = gitPayloadPath(deps, event, payload, 'registered-or-granted-write')
+      const repo = await gitPayloadPath(deps, event, payload, 'registered-or-granted-write')
       if (!repo.ok) return repo
       const receipt = await beginDesktopExternalPublishReceipt(deps, {
         action: 'githubCreatePr',

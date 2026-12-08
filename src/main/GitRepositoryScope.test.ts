@@ -2,10 +2,12 @@ import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
+  createGitRepositoryRootResolver,
   externalGitRepositoryRootIsSelfContained,
   gitRepositoryRootForPath,
+  gitRepositoryRootForPathAsync,
   registeredWorkspaceGitRootIsAllowed
 } from './GitRepositoryScope'
 
@@ -112,6 +114,92 @@ describe('gitRepositoryRootForPath', () => {
     )
 
     expect(gitRepositoryRootForPath(signedDirectory)).toBeNull()
+  })
+})
+
+describe('gitRepositoryRootForPathAsync', () => {
+  it('applies the same filesystem checks to an injected answer', async () => {
+    const tempRoot = makeTempDir()
+    const repositoryRoot = path.join(tempRoot, 'repository')
+    const subdirectory = path.join(repositoryRoot, 'src')
+    const aliasPath = path.join(tempRoot, 'repository-alias')
+    const symlinkedMarkerRoot = path.join(tempRoot, 'symlinked-marker')
+    fs.mkdirSync(path.join(repositoryRoot, '.git'), { recursive: true })
+    fs.mkdirSync(subdirectory)
+    fs.symlinkSync(subdirectory, aliasPath, 'dir')
+    fs.mkdirSync(symlinkedMarkerRoot)
+    fs.symlinkSync(path.join(repositoryRoot, '.git'), path.join(symlinkedMarkerRoot, '.git'), 'dir')
+    const resolve = createGitRepositoryRootResolver(async (candidate) =>
+      candidate.startsWith(fs.realpathSync.native(repositoryRoot)) ? repositoryRoot : candidate
+    )
+
+    await expect(resolve(repositoryRoot)).resolves.toBe(fs.realpathSync.native(repositoryRoot))
+    await expect(resolve(aliasPath)).resolves.toBe(fs.realpathSync.native(repositoryRoot))
+    await expect(resolve(symlinkedMarkerRoot)).resolves.toBeNull()
+    await expect(resolve(path.join(tempRoot, 'missing'))).resolves.toBeNull()
+    await expect(createGitRepositoryRootResolver(async () => null)(repositoryRoot)).resolves.toBeNull()
+  })
+
+  it('answers exactly as the synchronous form does against real Git', async () => {
+    const tempRoot = makeTempDir()
+    const repository = path.join(tempRoot, 'repository')
+    const subdirectory = path.join(repository, 'packages', 'app')
+    const plainDirectory = path.join(tempRoot, 'plain')
+    const parentOfNested = path.join(tempRoot, 'parent')
+    const init = spawnSync('git', ['init', '--quiet', repository], { encoding: 'utf8' })
+    expect(init.status, init.stderr).toBe(0)
+    fs.mkdirSync(subdirectory, { recursive: true })
+    fs.mkdirSync(plainDirectory)
+    const nested = spawnSync('git', ['init', '--quiet', path.join(parentOfNested, 'nested')], {
+      encoding: 'utf8'
+    })
+    expect(nested.status, nested.stderr).toBe(0)
+
+    for (const candidate of [repository, subdirectory, plainDirectory, parentOfNested]) {
+      await expect(gitRepositoryRootForPathAsync(candidate), candidate).resolves.toBe(
+        gitRepositoryRootForPath(candidate)
+      )
+    }
+    expect(gitRepositoryRootForPath(subdirectory)).toBe(fs.realpathSync.native(repository))
+    expect(gitRepositoryRootForPath(plainDirectory)).toBeNull()
+  })
+
+  it('shares one probe between overlapping requests and probes again afterwards', async () => {
+    const repositoryRoot = makeTempDir()
+    fs.mkdirSync(path.join(repositoryRoot, '.git'))
+    const canonicalRoot = fs.realpathSync.native(repositoryRoot)
+    const releases: Array<(topLevel: string | null) => void> = []
+    const probed: string[] = []
+    const resolve = createGitRepositoryRootResolver((candidate) => {
+      probed.push(candidate)
+      return new Promise((release) => releases.push(release))
+    })
+
+    const first = resolve(repositoryRoot)
+    const second = resolve(repositoryRoot)
+    await vi.waitFor(() => expect(releases).toHaveLength(1))
+    releases[0](canonicalRoot)
+    await expect(Promise.all([first, second])).resolves.toEqual([canonicalRoot, canonicalRoot])
+    expect(probed).toEqual([canonicalRoot])
+
+    // Nothing is remembered: the answer changed, and the next request sees it.
+    const third = resolve(repositoryRoot)
+    await vi.waitFor(() => expect(releases).toHaveLength(2))
+    releases[1](null)
+    await expect(third).resolves.toBeNull()
+    expect(probed).toEqual([canonicalRoot, canonicalRoot])
+  })
+
+  it('turns a probe that throws into an unresolved root', async () => {
+    const repositoryRoot = makeTempDir()
+    fs.mkdirSync(path.join(repositoryRoot, '.git'))
+    const resolve = createGitRepositoryRootResolver(async () => {
+      throw new Error('git is unavailable')
+    })
+
+    await expect(resolve(repositoryRoot)).resolves.toBeNull()
+    // The failed probe is not left behind to answer the next request.
+    await expect(resolve(repositoryRoot)).resolves.toBeNull()
   })
 })
 

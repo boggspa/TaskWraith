@@ -544,6 +544,7 @@ import { resolveCanonicalWorkspaceId } from './WorkspaceIdentity'
 import {
   externalGitRepositoryRootIsSelfContained,
   gitRepositoryRootForPath,
+  gitRepositoryRootForPathAsync,
   registeredWorkspaceGitRootIsAllowed
 } from './GitRepositoryScope'
 import { ExternalPathGrantExecutionRegistry } from './ExternalPathGrantExecutionRegistry'
@@ -61446,7 +61447,7 @@ if (isGeminiMcpBridgeProcess) {
       canonicalExternalGrantPath,
       canonicalPath,
       findRegisteredWorkspace,
-      gitRepositoryRootForPath,
+      gitRepositoryRootForPath: gitRepositoryRootForPathAsync,
       externalGitRepositoryRootIsSelfContained,
       assertSenderScope: assertRendererFilesystemScope,
       resolvePath: (pathValue) => resolve(pathValue),

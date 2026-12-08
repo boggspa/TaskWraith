@@ -899,7 +899,9 @@ describe('registerGitHandlers', () => {
       { sender },
       { repoPath: '/granted/repo', chatId: 'chat-1', subscriptionId: 'sub-revoked' }
     ) as Promise<unknown>
-    expect(deps.gitSnapshotPublisher!.subscribe).toHaveBeenCalledTimes(1)
+    // The repository-root answer may now arrive as a promise, so the handler
+    // reaches the publisher a turn later rather than inside the call.
+    await vi.waitFor(() => expect(deps.gitSnapshotPublisher!.subscribe).toHaveBeenCalledTimes(1))
 
     deps.executableExternalPathGrantsForChat.mockReturnValue([])
     resolveSubscribe({
@@ -1228,6 +1230,50 @@ describe('registerGitHandlers', () => {
     expect(deps.gitService.snapshot).not.toHaveBeenCalled()
     expect(deps.gitService.workspaceStats).not.toHaveBeenCalled()
     expect(deps.workProvenanceService.query).not.toHaveBeenCalled()
+  })
+
+  it('enforces the same registered-root boundary on a repository root that arrives later', async () => {
+    // Production answers this with a promise so Git never runs to completion on
+    // the main thread. The decision must not depend on which form answered.
+    const { deps } = createDeps()
+    deps.findRegisteredWorkspace.mockImplementation((path) =>
+      path === '/repo' || path === '/repo/packages/app' ? { id: 'ws' } : undefined
+    )
+    let release: (repositoryRoot: string | null) => void = () => {}
+    deps.gitRepositoryRootForPath.mockImplementation(
+      () =>
+        new Promise<string | null>((resolve) => {
+          release = resolve
+        })
+    )
+    registerGitHandlers(deps)
+
+    const allowed = handlerFor('git:snapshot')({}, { workspacePath: '/repo' })
+    await vi.waitFor(() => expect(deps.gitRepositoryRootForPath).toHaveBeenCalledTimes(1))
+    // Nothing reaches Git while the root is still unknown.
+    expect(deps.gitService.snapshot).not.toHaveBeenCalled()
+    release('/repo')
+    await allowed
+    expect(deps.gitService.snapshot).toHaveBeenCalledTimes(1)
+
+    const widened = handlerFor('git:snapshot')({}, { workspacePath: '/repo/packages/app' })
+    await vi.waitFor(() => expect(deps.gitRepositoryRootForPath).toHaveBeenCalledTimes(2))
+    release('/repo')
+    await expect(widened).resolves.toEqual({
+      ok: false,
+      error:
+        'Git inspection will not widen this registered workspace to a different repository root.',
+      errorCode: 'git_scope_registered_root_mismatch'
+    })
+
+    const unresolved = handlerFor('git:snapshot')({}, { workspacePath: '/repo' })
+    await vi.waitFor(() => expect(deps.gitRepositoryRootForPath).toHaveBeenCalledTimes(3))
+    release(null)
+    await expect(unresolved).resolves.toMatchObject({
+      ok: false,
+      errorCode: 'git_scope_registered_root_unresolved'
+    })
+    expect(deps.gitService.snapshot).toHaveBeenCalledTimes(1)
   })
 
   it('identifies a failed registered-root probe before running stats or provenance', async () => {
