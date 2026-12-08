@@ -1024,6 +1024,7 @@ import {
 import { normalizeDiffStatColors } from '../shared/diffStatColors'
 import type { GitPrReadiness, GitPrSummary, GitRepositorySnapshot } from './services/GitService'
 import { AppShellStatsService } from './services/AppShellStatsService'
+import { MainWindowInputAttention } from './services/MainWindowInputAttention'
 import { getCachedHostWeather } from './services/HostWeatherService'
 import { getCurrentFxRates, refreshFxRates, startFxRateScheduler } from './services/FxRateService'
 import {
@@ -46849,16 +46850,27 @@ function schedulePersistMainWindowBounds(targetWindow: BrowserWindow): void {
   }, 1000)
 }
 
+// A focused window nobody has touched for 20 s is at rest (ADEMark A6).
+const mainWindowInputAttention = new MainWindowInputAttention({
+  onChange: () => updateAppShellStatsPollingMode()
+})
+
 function isMainWindowStatsActive(): boolean {
   if (!mainWindow || mainWindow.isDestroyed()) return false
-  return mainWindow.isVisible() && !mainWindow.isMinimized() && mainWindow.isFocused()
+  return (
+    mainWindow.isVisible() &&
+    !mainWindow.isMinimized() &&
+    mainWindow.isFocused() &&
+    mainWindowInputAttention.hasRecentInput()
+  )
 }
 
 function updateAppShellStatsPollingMode(): void {
   const active = isMainWindowStatsActive()
   appShellStatsService.setWindowActive(active)
   // LocalServers shares the same active/inactive cadence contract — its 5s
-  // lsof/ps sampling drops to 60s while the window can't be seen.
+  // lsof/ps sampling drops to 60s while the window can't be seen or has had
+  // no input for 20 s, and refreshes at once when either comes back.
   localServersServiceRef?.setWindowActive(active)
 }
 
@@ -47053,6 +47065,7 @@ function createWindow(): BrowserWindow {
 
   desktopWindows.add(window)
   attachSpellcheckContextTracking(window)
+  mainWindowInputAttention.attach(window)
 
   if (initialPlacement.isMaximized) {
     window.maximize()
