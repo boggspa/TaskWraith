@@ -950,6 +950,10 @@ import {
   rememberLastActiveWorkProjectId,
   resolveColdLaunchNewChatTarget
 } from './lib/startupNewChatTarget'
+import {
+  createAbandonedChatReapScheduler,
+  type AbandonedChatReapScheduler
+} from './lib/abandonedChatReapSchedule'
 import { buildWelcomeCopy } from './lib/welcomeCopy'
 import {
   launchWelcomeBackgroundThread,
@@ -10236,16 +10240,34 @@ function App(): React.JSX.Element {
     }
   }
 
+  const sendAbandonedChatReapRef = useRef<(keepChatId: string) => void>(() => {})
+  const abandonedChatReapSchedulerRef = useRef<AbandonedChatReapScheduler | null>(null)
+  // A new thread only ASKS for the reap. Main answers it with a catalogue scan
+  // and, per abandoned draft, a chain of synchronous fsyncs: sent in the same
+  // turn, that stalled main for ~0.5 s exactly while the new thread painted.
+  // The scheduler sends one reap after the requests go quiet, and the ref
+  // makes it read the protections of the render it is sent from.
+  const reapAbandonedChatsAfterCreate = (keepChatId: string): void => {
+    abandonedChatReapSchedulerRef.current ??= createAbandonedChatReapScheduler({
+      run: (id) => sendAbandonedChatReapRef.current(id)
+    })
+    abandonedChatReapSchedulerRef.current.request(keepChatId)
+  }
+  useEffect(() => () => abandonedChatReapSchedulerRef.current?.dispose(), [])
+
   // Best-effort cleanup of abandoned, never-started "New Chat" tombstones,
-  // fired right after a new chat is created (`keepChatId` = the just-created
-  // chat, never reaped). DELETE-ONLY — the create factories always build a
+  // asked for when a new chat is created (`keepChatId` = the just-created
+  // chat, never reaped) and sent once that request has gone quiet. DELETE-ONLY — the create factories always build a
   // fresh record, so no per-type default is ever corrupted (the historical
   // "drafts act weirdly between chat types" bug came from REUSING records,
   // which we never do). The renderer supplies the do-not-reap signals the main
   // process can't see: the active multiview/side selection, an in-flight
   // workflow-compose chat, and chats with unsent composer text.
-  const reapAbandonedChatsAfterCreate = (keepChatId: string): void => {
+  const sendAbandonedChatReap = (keepChatId: string): void => {
     const protectedChatIds = new Set<string>()
+    // This runs after a quiet period, so the chat on screen by now may not be
+    // the one that asked. Protecting it can only over-protect (safe).
+    if (currentChatIdRef.current) protectedChatIds.add(currentChatIdRef.current)
     for (const pane of multiview.panes) {
       if (pane.chatId) protectedChatIds.add(pane.chatId)
     }
@@ -10297,6 +10319,7 @@ function App(): React.JSX.Element {
       })
       .catch(() => {})
   }
+  sendAbandonedChatReapRef.current = sendAbandonedChatReap
 
   const handleNewChat = async (
     wsId: string,
