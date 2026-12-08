@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
 import { SidebarTitleTicker } from './SidebarTitleTicker'
@@ -100,5 +102,33 @@ describe('SidebarTitleTicker shell', () => {
     const html = render()
     expect(html).toContain('aria-hidden')
     expect(html).toContain('class="sidebar-title-ticker-seg sidebar-title-ticker-identity"')
+  })
+
+  it('first paints the title face; the identity face arrives by timer, not on mount', () => {
+    expect(render()).toContain('class="sidebar-title-ticker-strip" data-face="title"')
+  })
+})
+
+describe('SidebarTitleTicker CSS', () => {
+  const css = readFileSync(
+    join(process.cwd(), 'src/renderer/src/assets/css/01-sidebar.css'),
+    'utf8'
+  ).replace(/\r\n/g, '\n')
+  const ruleBody = (selector: string): string => {
+    const start = css.indexOf(`${selector} {`)
+    expect(start, `missing rule ${selector}`).toBeGreaterThanOrEqual(0)
+    return css.slice(start, css.indexOf('}', start))
+  }
+
+  // An infinite animation on a surface visible at rest keeps the compositor
+  // drawing at display rate (ADEMark A6 idle CPU). The slide is a transition.
+  it('slides with a one-shot transition and runs no animation on the strip', () => {
+    const strip = ruleBody('.sidebar-title-ticker-strip')
+    expect(strip).toContain('transition: transform 1.28s ease-in-out')
+    expect(strip).not.toMatch(/animation\s*:/)
+    expect(ruleBody(".sidebar-title-ticker-strip[data-face='identity']")).toContain(
+      'transform: translateX(-100%)'
+    )
+    expect(css).not.toContain('@keyframes sidebar-title-ticker-cycle')
   })
 })

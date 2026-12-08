@@ -1,15 +1,35 @@
-import type { ReactNode } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { decodeSidebarGitIndicators } from '../lib/sidebarGitIndicators'
+import {
+  startSidebarTitleTickerCycle,
+  type SidebarTitleTickerFace
+} from '../lib/sidebarTitleTickerCycle'
+import { WINDOW_IDLE_CLASS } from '../hooks/useWindowActive'
 import { SidebarGitIndicatorStrip } from './SidebarGitIndicatorStrip'
 import { branchTone } from './GitStatusChips'
+
+function tickerPaused(): boolean {
+  if (typeof document === 'undefined') return true
+  return (
+    document.visibilityState === 'hidden' ||
+    document.documentElement.classList.contains(WINDOW_IDLE_CLASS)
+  )
+}
+
+function prefersReducedMotion(): boolean {
+  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return false
+  return window.matchMedia('(prefers-reduced-motion: reduce)').matches
+}
 
 /**
  * Active-row title ticker: the selected row's label slowly slides between the
  * thread title and its workspace/branch identity ("TaskWraith/master"). Pure
- * CSS (see 01-sidebar.css `.sidebar-title-ticker*`): two 100%-width
- * ellipsizing segments in an overflow-hidden strip, ease-in-out holds,
- * disabled under prefers-reduced-motion. Rename editing bypasses the ticker
- * at the call sites so double-click-to-rename keeps working.
+ * layout in CSS (see 01-sidebar.css `.sidebar-title-ticker*`): two 100%-width
+ * ellipsizing segments in an overflow-hidden strip. The slide is a one-shot
+ * transition flipped by lib/sidebarTitleTickerCycle rather than an infinite
+ * keyframe animation, so nothing draws while a face holds. Static under
+ * prefers-reduced-motion. Rename editing bypasses the ticker at the call
+ * sites so double-click-to-rename keeps working.
  */
 export function SidebarTitleTicker({
   identity,
@@ -32,6 +52,11 @@ export function SidebarTitleTicker({
   children: ReactNode
 }): ReactNode {
   const indicators = decodeSidebarGitIndicators(gitIndicators)
+  const [face, setFace] = useState<SidebarTitleTickerFace>('title')
+  useEffect(() => {
+    if (prefersReducedMotion()) return undefined
+    return startSidebarTitleTickerCycle({ setFace, isPaused: tickerPaused })
+  }, [])
   // Only the branch is tinted; the repo/workspace name stays in the row's own
   // ink. The suffix check is belt-and-braces — if the two ever disagree the
   // face renders plain rather than mis-slicing the name.
@@ -41,7 +66,7 @@ export function SidebarTitleTicker({
   const repoHalf = splitsCleanly ? identity.slice(0, identity.length - trimmedBranch.length) : ''
   return (
     <span className={`sidebar-title-ticker ${className}`}>
-      <span className="sidebar-title-ticker-strip">
+      <span className="sidebar-title-ticker-strip" data-face={face}>
         <span className="sidebar-title-ticker-seg">{children}</span>
         <span className="sidebar-title-ticker-seg sidebar-title-ticker-identity" aria-hidden>
           <span className="sidebar-title-ticker-identity-text">

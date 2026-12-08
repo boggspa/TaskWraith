@@ -2066,9 +2066,14 @@ button.sidebar-item {
    Active-row title ticker — the selected row's label slowly slides
    between the thread title and its workspace/branch identity. Two
    100%-width ellipsizing segments in an overflow-hidden strip; the
-   ease-in-out keyframes hold on each face. Only the text moves — the
-   row, icons and trailing chrome stay put. Disabled under
-   prefers-reduced-motion (static title, exactly the non-active look).
+   strip holds a face and SidebarTitleTicker flips `data-face` on a
+   timer, so each slide is a one-shot transition (1.28 s, matching
+   SIDEBAR_TITLE_TICKER_SLIDE_MS). It used to be an infinite keyframe
+   animation, which kept the compositor drawing at display rate even
+   while a face held: never put an infinite animation on a surface that
+   is visible at rest. Only the text moves — the row, icons and
+   trailing chrome stay put. Disabled under prefers-reduced-motion
+   (static title, exactly the non-active look).
    ———————————————————————————————————————————————————————————————— */
 .sidebar-title-ticker {
   display: flex;
@@ -2077,7 +2082,11 @@ button.sidebar-item {
 .sidebar-title-ticker-strip {
   display: flex;
   width: 100%;
-  animation: sidebar-title-ticker-cycle 16s ease-in-out infinite;
+  transform: translateX(0);
+  transition: transform 1.28s ease-in-out;
+}
+.sidebar-title-ticker-strip[data-face='identity'] {
+  transform: translateX(-100%);
 }
 .sidebar-title-ticker-seg {
   flex: 0 0 100%;
@@ -2197,22 +2206,12 @@ button.sidebar-item {
   .sidebar-git-indicator.tone-idle {
   color: #c38b00;
 }
-@keyframes sidebar-title-ticker-cycle {
-  0%,
-  42% {
-    transform: translateX(0);
-  }
-  50%,
-  92% {
-    transform: translateX(-100%);
-  }
-  100% {
-    transform: translateX(0);
-  }
-}
 @media (prefers-reduced-motion: reduce) {
   .sidebar-title-ticker-strip {
-    animation: none;
+    transition: none;
+  }
+  .sidebar-title-ticker-strip[data-face='identity'] {
+    transform: translateX(0);
   }
 }
 
