@@ -6403,7 +6403,13 @@ html:has(
   color: var(--user-bubble-base) !important;
 }
 
-.message-bubble.user::after {
+/* Send confirm: one rim sweep on a message the user JUST sent. Gated on
+ * `is-send-confirm` (lib/userBubbleSendConfirm.ts: the message's own
+ * timestamp is under 2.5 s old) because a CSS animation replays on every
+ * mount — ungated, opening or switching threads and virtualized remounts
+ * swept every visible user bubble again and repainted the transcript for
+ * ~2 s after it had finished loading. */
+.message-bubble.user.is-send-confirm::after {
   content: '';
   position: absolute;
   inset: -1px;

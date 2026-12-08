@@ -56,6 +56,7 @@ import { resolveProviderHueClass } from '../lib/ollamaDisplayBrand'
 import { formatAssistantMessageLabel, mostRecentSoloRunModel } from '../lib/assistantMessageLabel'
 import { transcriptRunModelPresentation } from '../lib/transcriptRunModelPresentation'
 import { formatEnsembleYieldContentForDisplay } from '../lib/EnsembleYieldPresentation'
+import { isFreshUserSend } from '../lib/userBubbleSendConfirm'
 import { readMessageFeedbackVote, type MessageFeedbackDetails } from '../lib/messageFeedback'
 import type { ProjectReferenceCitationOpenTarget } from '../lib/projectReferenceCitations'
 import { shouldSurfaceProposedPlanCard } from '../lib/ensemblePlanPolicy'
@@ -7023,7 +7024,9 @@ export const TranscriptPanel = memo(function TranscriptPanel({
                               <div
                                 className={`message-bubble user${
                                   collapsible ? ' is-collapsible' : ''
-                                }${showCollapsed ? ' is-collapsed' : ''}${editingMessageId === msg.id ? ' is-editing' : ''}`}
+                                }${showCollapsed ? ' is-collapsed' : ''}${editingMessageId === msg.id ? ' is-editing' : ''}${
+                                  isFreshUserSend(msg.timestamp) ? ' is-send-confirm' : ''
+                                }`}
                                 onContextMenu={(event) =>
                                   openMessageContextMenu(event, msg, msg.content, 'user message')
                                 }
