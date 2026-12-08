@@ -247,6 +247,8 @@ import {
   CollapsedTranscriptRow
 } from './CollapsedTranscriptRow'
 import { EnsembleRoundCardHeader } from './EnsembleRoundCardHeader'
+import { LoadingSkeleton } from './LoadingSkeleton'
+import { shouldShowTranscriptLoadingShimmer } from '../lib/transcriptLoadingShimmer'
 import { EnsembleFanoutViewportHeader } from './EnsembleFanoutViewportHeader'
 import { ParallelResultViewportHeader } from './ParallelResultViewportHeader'
 import { EnsembleFanoutResultCard } from './EnsembleFanoutResultCard'
@@ -607,6 +609,8 @@ export type TranscriptPanelProps = {
   endRef: React.RefObject<HTMLDivElement | null>
   messages: ChatMessage[]
   isWelcomeChat: boolean
+  /** Selected thread's saved transcript could not be loaded; suppresses the loading shimmer. */
+  hydrationFailed?: boolean
   isThinking: boolean
   pendingPlanChoice: PlanChoiceState | null
   pendingProposedPlan: ProposedPlanState | null
@@ -2658,6 +2662,7 @@ export const TranscriptPanel = memo(function TranscriptPanel({
   endRef,
   messages,
   isWelcomeChat,
+  hydrationFailed = false,
   isThinking,
   pendingPlanChoice,
   pendingProposedPlan,
@@ -5424,6 +5429,12 @@ export const TranscriptPanel = memo(function TranscriptPanel({
             aria-hidden
           />
         )}
+        {shouldShowTranscriptLoadingShimmer({
+          currentChat,
+          isWelcomeChat,
+          renderedRowCount: renderedRows.length,
+          hydrationFailed
+        }) && <LoadingSkeleton label="Loading transcript" variant="transcript" rows={3} />}
         {renderedRows.map(({ msg, rowKey, index }) => {
           const speakerContinuation = speakerContinuationRowKeys.has(rowKey)
           const seatChangeStackPosition = seatChangeStackPositions.get(msg.id)

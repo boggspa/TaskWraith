@@ -1,4 +1,3 @@
-import { LoadingSkeleton } from './LoadingSkeleton'
 import type { SelectedChatHydrationState } from '../lib/SelectedChatHydrationRecovery'
 
 export function TranscriptHydrationNotice({
@@ -8,10 +7,9 @@ export function TranscriptHydrationNotice({
   state: SelectedChatHydrationState | null
   onRetry: () => void
 }): React.JSX.Element | null {
-  if (!state) return null
-  if (state.phase !== 'failed') {
-    return <LoadingSkeleton label="Loading saved transcript" variant="transcript" rows={3} />
-  }
+  // A pending read shows its shimmer inside TranscriptPanel (see
+  // shouldShowTranscriptLoadingShimmer), so this notice only speaks on failure.
+  if (state?.phase !== 'failed') return null
   return (
     <div
       className="transcript-stall-notice transcript-stall-notice--stalled"

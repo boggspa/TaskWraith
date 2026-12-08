@@ -15,17 +15,15 @@ describe('TranscriptHydrationNotice', () => {
     ).toBe('')
   })
 
-  it('distinguishes a pending read from an empty conversation', () => {
-    const markup = renderToStaticMarkup(
-      createElement(TranscriptHydrationNotice, {
-        state: { chatId: 'a', phase: 'loading' },
-        onRetry: vi.fn()
-      })
-    )
-    expect(markup).toContain('aria-label="Loading saved transcript"')
-    expect(markup).toContain('loading-skeleton--transcript')
-    expect(markup).toContain('role="status"')
-    expect(markup).not.toContain('<button')
+  it('stays silent while a read is pending; TranscriptPanel owns that shimmer', () => {
+    expect(
+      renderToStaticMarkup(
+        createElement(TranscriptHydrationNotice, {
+          state: { chatId: 'a', phase: 'loading' },
+          onRetry: vi.fn()
+        })
+      )
+    ).toBe('')
   })
 
   it('exposes an accessible Retry button when automatic recovery is exhausted', () => {

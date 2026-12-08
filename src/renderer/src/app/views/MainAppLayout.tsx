@@ -2420,6 +2420,7 @@ export function MainAppLayout(props: MainAppLayoutProps): ReactNode {
                           scrollRef={transcriptScrollRef}
                           contentRef={transcriptContentRef}
                           externalRestoreAnchorMessageId={mainExternalRestoreAnchorMessageId}
+                          hydrationFailed={selectedChatHydrationState?.phase === 'failed'}
                           endRef={logsEndRef}
                           messages={transcriptMessages}
                           isWelcomeChat={isWelcomeChat}
