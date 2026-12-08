@@ -481,6 +481,7 @@ describe('registerChatHandlers', () => {
     // discarded create promise turned a Host fault into a dead "New Workspace
     // Chat" menu item. Creation must survive; EnsembleOrchestrator's
     // persistChatBarrier is the hard durability gate before a round dispatches.
+    const reported = vi.spyOn(console, 'error').mockImplementation(() => {})
     const deps = createDeps({
       awaitChatRecordPersisted: vi.fn(async () => {
         throw new Error('Host persistence failed.')
@@ -488,28 +489,77 @@ describe('registerChatHandlers', () => {
     })
     registerChatHandlers(deps)
 
-    await expect(handlerFor('create-ensemble-chat')({} as any, undefined)).resolves.toEqual(
-      chat('ensemble', { chatKind: 'ensemble' })
-    )
-    expect(deps.awaitChatRecordPersisted).toHaveBeenCalledWith('ensemble')
-    expect(deps.broadcastThreadUpdate).toHaveBeenCalledWith('ensemble')
+    try {
+      await expect(handlerFor('create-ensemble-chat')({} as any, undefined)).resolves.toEqual(
+        chat('ensemble', { chatKind: 'ensemble' })
+      )
+      expect(deps.awaitChatRecordPersisted).toHaveBeenCalledWith('ensemble')
+      expect(deps.broadcastThreadUpdate).toHaveBeenCalledWith('ensemble')
+      // The failure is still reported, after the reply rather than before it.
+      await vi.waitFor(() =>
+        expect(reported).toHaveBeenCalledWith(
+          expect.stringContaining('Host record persist failed for chat ensemble'),
+          expect.any(Error)
+        )
+      )
+    } finally {
+      reported.mockRestore()
+    }
   })
 
-  it('does not block ensemble chat creation on a Host that never confirms the record', async () => {
+  it('returns a created ensemble chat without waiting for the Host to confirm it', async () => {
+    // The reply used to wait for the barrier, whose outcome nothing read: every
+    // Team "New thread" paid a Host round trip before the renderer could show
+    // it. No timer is advanced here, so a handler that still waits cannot pass.
     vi.useFakeTimers()
+    const reported = vi.spyOn(console, 'error').mockImplementation(() => {})
     try {
       const deps = createDeps({
         awaitChatRecordPersisted: vi.fn(() => new Promise<void>(() => {}))
       })
       registerChatHandlers(deps)
 
-      const pending = handlerFor('create-ensemble-chat')({} as any, undefined)
-      await vi.advanceTimersByTimeAsync(ENSEMBLE_CREATE_PERSIST_BARRIER_TIMEOUT_MS + 1)
-
-      await expect(pending).resolves.toEqual(chat('ensemble', { chatKind: 'ensemble' }))
+      await expect(handlerFor('create-ensemble-chat')({} as any, undefined)).resolves.toEqual(
+        chat('ensemble', { chatKind: 'ensemble' })
+      )
+      expect(deps.awaitChatRecordPersisted).toHaveBeenCalledWith('ensemble')
       expect(deps.broadcastThreadUpdate).toHaveBeenCalledWith('ensemble')
+      expect(reported).not.toHaveBeenCalled()
+
+      // A Host that never confirms is still named once the watch expires.
+      await vi.advanceTimersByTimeAsync(ENSEMBLE_CREATE_PERSIST_BARRIER_TIMEOUT_MS + 1)
+      expect(reported).toHaveBeenCalledWith(
+        expect.stringContaining('Host record persist did not confirm chat ensemble')
+      )
     } finally {
+      reported.mockRestore()
       vi.useRealTimers()
+    }
+  })
+
+  it('keeps a created ensemble chat when the persist barrier throws before it starts', async () => {
+    // The barrier promise is no longer awaited, so a synchronous throw would
+    // otherwise surface as an unhandled rejection in main.
+    const reported = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const deps = createDeps({
+      awaitChatRecordPersisted: vi.fn(() => {
+        throw new Error('Host client unavailable.')
+      })
+    })
+    registerChatHandlers(deps)
+
+    try {
+      await expect(handlerFor('create-ensemble-chat')({} as any, undefined)).resolves.toEqual(
+        chat('ensemble', { chatKind: 'ensemble' })
+      )
+      await vi.waitFor(() =>
+        expect(reported).toHaveBeenCalledWith(
+          expect.stringContaining('Host record persist could not start for chat ensemble'),
+          expect.any(Error)
+        )
+      )
+    } finally {
+      reported.mockRestore()
     }
   })
 

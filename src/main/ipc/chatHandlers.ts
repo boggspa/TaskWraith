@@ -83,10 +83,10 @@ export interface ChatHandlerDeps {
   >
   /**
    * Host-routed chat-persistence durability barrier (AppStore.saveChat's
-   * Host-owned-gate branch enqueues; this drains). Awaited after ensemble-chat
-   * creation, but only for a bounded window and never fatally — see
-   * `settleEnsembleCreatePersistBarrier`. Optional so unit-test harnesses can
-   * omit it.
+   * Host-owned-gate branch enqueues; this drains). Started after ensemble-chat
+   * creation and watched for a bounded window, never fatally and never ahead
+   * of the reply — see `watchEnsembleCreatePersistBarrier`. Optional so
+   * unit-test harnesses can omit it.
    */
   awaitChatRecordPersisted?: (chatId: string) => Promise<void>
   /**
@@ -348,10 +348,9 @@ function assertReadableWorkspace(
 }
 
 /**
- * How long chat creation waits for the Host to confirm a new ensemble record
- * before giving up on the confirmation and returning the chat anyway. The
- * shutdown drain bounds itself for the same reason
- * (`HOST_PERSIST_SHUTDOWN_DRAIN_TIMEOUT_MS`); the create path never did.
+ * How long chat creation watches for the Host to confirm a new ensemble record
+ * before reporting that the confirmation never arrived. The shutdown drain
+ * bounds itself for the same reason (`HOST_PERSIST_SHUTDOWN_DRAIN_TIMEOUT_MS`).
  */
 export const ENSEMBLE_CREATE_PERSIST_BARRIER_TIMEOUT_MS = 5_000
 
@@ -402,6 +401,39 @@ async function settleEnsembleCreatePersistBarrier(
   } finally {
     if (timer) clearTimeout(timer)
   }
+}
+
+/**
+ * Start the create-time persist barrier and report its outcome, without making
+ * the caller wait for it.
+ *
+ * The reply to `create-ensemble-chat` used to wait here. Nothing read the
+ * answer: a failure and a timeout were both logged and the chat returned
+ * regardless, so the wait bought no durability and cost the whole Host round
+ * trip before the renderer could show the thread. Measured 2026-12-08 on a
+ * 400-chat profile, that was 53–179 ms per Team thread against 2–4 ms for
+ * `create-chat`, which has never waited. New threads default to Team, so every
+ * "New thread" paid it.
+ *
+ * The record is persisted exactly as before: `saveChat` has already queued it
+ * for the Host, and starting the barrier here keeps the drain and the loud
+ * report. `EnsembleOrchestrator.persistChatBarrier` remains the gate that
+ * stops an unconfirmed record from starting work.
+ */
+function watchEnsembleCreatePersistBarrier(
+  awaitChatRecordPersisted: ((chatId: string) => Promise<void>) | undefined,
+  chatId: string
+): void {
+  // The settle function reports a rejected or silent barrier itself. This
+  // handler is for a barrier that throws before it returns a promise, which
+  // would otherwise leave the discarded promise rejected with no handler.
+  void settleEnsembleCreatePersistBarrier(awaitChatRecordPersisted, chatId).catch((error) => {
+    console.error(
+      `[create-ensemble-chat] Host record persist could not start for chat ${chatId}; ` +
+        'the chat was created but is not yet durable.',
+      error
+    )
+  })
 }
 
 /**
@@ -623,10 +655,10 @@ export function registerChatHandlers(deps: ChatHandlerDeps): void {
       const configuredProviders = await deps.detectConfiguredProviders(deps.getSettings())
       await deps.beforeChatInventoryWrite?.()
       const chat = deps.chatService.createEnsembleChat(args, configuredProviders)
-      // Durability barrier: bounded and non-fatal. A slow or failing Host must
-      // not destroy the create — see settleEnsembleCreatePersistBarrier.
-      if (chat)
-        await settleEnsembleCreatePersistBarrier(deps.awaitChatRecordPersisted, chat.appChatId)
+      // Durability barrier: started, bounded, reported, and not waited on. A
+      // slow or failing Host must neither destroy the create nor delay it —
+      // see watchEnsembleCreatePersistBarrier.
+      if (chat) watchEnsembleCreatePersistBarrier(deps.awaitChatRecordPersisted, chat.appChatId)
       observeNoHistoryChat(chat)
       deps.broadcastThreadUpdate(chat?.appChatId)
       return chat
