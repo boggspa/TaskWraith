@@ -133,6 +133,13 @@ export class HostProjectionStore {
   private syncTimer: ReturnType<typeof setTimeout> | null = null
   private syncGeneration = 0
   private syncNow: () => number = () => Date.now()
+  /**
+   * The exact inputs of the projection currently published in `state`: the
+   * source snapshot object and the freshness label it was projected with.
+   * Lets a delta poll that changed nothing skip re-publishing an identical
+   * state (see `catchUp`).
+   */
+  private publishedFrom: { snapshot: HostSnapshot; label: 'live' | 'cached' } | null = null
 
   constructor(transport: HostProjectionTransport) {
     if (!transport || typeof transport.fetchSnapshot !== 'function') {
@@ -220,17 +227,34 @@ export class HostProjectionStore {
         return
       }
 
+      const label = applied.snapshot.freshness === 'live' ? 'live' : 'cached'
+      // An idle poll (empty or all-duplicate batch) returns the SAME snapshot
+      // object. Re-projecting it would publish a new-but-identical state every
+      // poll (1 s), and each publish re-rendered the whole App tree while the
+      // app sat idle — measured as App's only idle commit origin. Skip only
+      // when every published field would be identical.
+      if (
+        applied.outcome === 'unchanged' &&
+        applied.snapshot === base &&
+        this.state.status === 'live' &&
+        this.publishedFrom?.snapshot === base &&
+        this.publishedFrom.label === label &&
+        (this.state.liveBaselineContinuity === true) === liveBaselineContinuity &&
+        this.state.lastCursor === applied.cursor &&
+        this.state.lastGeneration === applied.generation
+      ) {
+        return
+      }
+
       this.sourceSnapshot = applied.snapshot
       this.setState({
         status: 'live',
-        projection: projectHostSnapshot(
-          applied.snapshot,
-          applied.snapshot.freshness === 'live' ? 'live' : 'cached'
-        ),
+        projection: projectHostSnapshot(applied.snapshot, label),
         liveBaselineContinuity,
         lastCursor: applied.cursor,
         lastGeneration: applied.generation
       })
+      this.publishedFrom = { snapshot: applied.snapshot, label }
     })
   }
 
@@ -275,6 +299,21 @@ export class HostProjectionStore {
 
   private async performFullRefresh(): Promise<void> {
     const snapshot = await this.transport.fetchSnapshot()
+    const previous = this.publishedFrom
+    if (
+      this.state.status === 'live' &&
+      previous?.label === 'live' &&
+      this.state.liveBaselineContinuity === (snapshot.freshness === 'live') &&
+      sameHostSnapshotContent(previous.snapshot, snapshot)
+    ) {
+      // The periodic reconcile (every 5 s) found nothing new: keep the fresh
+      // source for deltas/correlation but do not re-publish an identical
+      // projection (it re-rendered the whole App tree at idle).
+      this.sourceSnapshot = snapshot
+      this.lastFullRefreshAt = this.syncNow()
+      this.publishedFrom = { snapshot, label: 'live' }
+      return
+    }
     const projection = projectHostSnapshot(snapshot, 'live')
     this.sourceSnapshot = snapshot
     this.lastFullRefreshAt = this.syncNow()
@@ -285,6 +324,7 @@ export class HostProjectionStore {
       lastCursor: snapshot.cursor,
       lastGeneration: snapshot.generation
     })
+    this.publishedFrom = { snapshot, label: 'live' }
   }
 
   private runExclusive(operation: () => Promise<void>): Promise<HostProjectionState> {
@@ -341,4 +381,22 @@ function positiveDelay(value: number | undefined, fallback: number): number {
   return typeof value === 'number' && Number.isFinite(value) && value > 0
     ? Math.floor(value)
     : fallback
+}
+
+/**
+ * Same Host content, ignoring only the per-fetch `generatedAt` stamp (no
+ * renderer surface reads it from the projection). Any serialisation
+ * difference — including key order — reads as changed, so the fallback is
+ * always to publish.
+ */
+function sameHostSnapshotContent(a: HostSnapshot, b: HostSnapshot): boolean {
+  if (a === b) return true
+  if (a.generation !== b.generation || a.cursor !== b.cursor || a.freshness !== b.freshness) {
+    return false
+  }
+  try {
+    return JSON.stringify({ ...a, generatedAt: '' }) === JSON.stringify({ ...b, generatedAt: '' })
+  } catch {
+    return false
+  }
 }

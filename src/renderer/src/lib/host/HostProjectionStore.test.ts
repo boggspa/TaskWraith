@@ -353,6 +353,154 @@ describe('HostProjectionStore · delta continuity', () => {
       vi.useRealTimers()
     }
   })
+
+  function idleDeltas() {
+    return vi.fn(async () => ({
+      kind: 'deltas' as const,
+      generation: 3,
+      fromCursor: 42,
+      toCursor: 42,
+      deltas: [] as HostDeltaEnvelope[]
+    }))
+  }
+
+  it('does not re-publish an identical state when an idle delta poll changes nothing', async () => {
+    const fetchDeltas = idleDeltas()
+    const store = new HostProjectionStore({ fetchSnapshot: async () => snapshot(), fetchDeltas })
+    await store.refresh()
+    const published = store.getState()
+    const listener = vi.fn()
+    store.subscribe(listener)
+
+    for (let i = 0; i < 5; i += 1) await store.catchUp()
+
+    expect(fetchDeltas).toHaveBeenCalledTimes(5)
+    expect(listener).not.toHaveBeenCalled()
+    expect(store.getState()).toBe(published)
+  })
+
+  it('still publishes once when an unchanged poll re-labels a Host-served cache', async () => {
+    const store = new HostProjectionStore({
+      fetchSnapshot: async () => snapshot({ freshness: 'cached' }),
+      fetchDeltas: idleDeltas()
+    })
+    await store.refresh()
+    const listener = vi.fn()
+    store.subscribe(listener)
+
+    await store.catchUp()
+    await store.catchUp()
+    await store.catchUp()
+
+    // Exactly the transition today's loop made (full-refresh label -> delta
+    // label), and nothing after it.
+    expect(listener).toHaveBeenCalledTimes(1)
+    expect(store.getState().projection?.freshness).toBe('cached')
+  })
+
+  it('publishes the recovery when an unchanged poll follows an unavailable state', async () => {
+    let fail = false
+    const fetchDeltas = vi.fn(async () => {
+      if (fail) throw new Error('Host socket closed')
+      return {
+        kind: 'deltas' as const,
+        generation: 3,
+        fromCursor: 42,
+        toCursor: 42,
+        deltas: [] as HostDeltaEnvelope[]
+      }
+    })
+    const store = new HostProjectionStore({ fetchSnapshot: async () => snapshot(), fetchDeltas })
+    await store.refresh()
+    fail = true
+    expect((await store.catchUp()).status).toBe('unavailable')
+    fail = false
+    const listener = vi.fn()
+    store.subscribe(listener)
+
+    const state = await store.catchUp()
+
+    expect(state.status).toBe('live')
+    expect(listener).toHaveBeenCalledTimes(1)
+  })
+
+  it('publishes every poll that actually applies deltas', async () => {
+    const store = new HostProjectionStore({
+      fetchSnapshot: async () => snapshot(),
+      fetchDeltas: async () => ({
+        kind: 'deltas',
+        generation: 3,
+        fromCursor: 42,
+        toCursor: 43,
+        deltas: [threadDelta()]
+      })
+    })
+    await store.refresh()
+    const listener = vi.fn()
+    store.subscribe(listener)
+
+    await store.catchUp()
+
+    expect(listener).toHaveBeenCalledTimes(1)
+    expect(store.getState().lastCursor).toBe(43)
+  })
+
+  it('does not re-publish a periodic full snapshot whose content is unchanged', async () => {
+    let stamp = 0
+    const fetchSnapshot = vi.fn(async () =>
+      snapshot({ generatedAt: `2026-08-06T12:00:0${stamp++}.000Z` })
+    )
+    const store = new HostProjectionStore({ fetchSnapshot, fetchDeltas: idleDeltas() })
+    await store.refresh()
+    const published = store.getState()
+    const listener = vi.fn()
+    store.subscribe(listener)
+    vi.useFakeTimers()
+    try {
+      const stop = store.startSync({ deltaPollMs: 10, fullRefreshMs: 15 })
+      await vi.advanceTimersByTimeAsync(65)
+      stop()
+    } finally {
+      vi.useRealTimers()
+    }
+
+    expect(fetchSnapshot.mock.calls.length).toBeGreaterThan(1)
+    expect(listener).not.toHaveBeenCalled()
+    expect(store.getState()).toBe(published)
+    // The retained wire source still advances for correlation.
+    expect(store.getSourceSnapshot()?.generatedAt).not.toBe(published.projection?.generatedAt)
+  })
+
+  it('publishes a periodic full snapshot that carries real changes at the same cursor', async () => {
+    const fetchSnapshot = vi
+      .fn<() => Promise<HostSnapshot>>()
+      .mockResolvedValueOnce(snapshot())
+      .mockResolvedValueOnce(
+        snapshot({
+          threads: [
+            {
+              id: 't1',
+              workspaceId: 'w1',
+              title: 'Renamed by a legacy shadow',
+              chatKind: 'single',
+              archived: false,
+              pinned: false,
+              updatedAt: 1,
+              messageCount: 2
+            }
+          ] as HostSnapshot['threads']
+        })
+      )
+    const store = new HostProjectionStore({ fetchSnapshot })
+    await store.refresh()
+    const listener = vi.fn()
+    store.subscribe(listener)
+
+    await store.refresh()
+
+    expect(listener).toHaveBeenCalled()
+    expect(store.getState().projection?.threads[0]?.title).toBe('Renamed by a legacy shadow')
+  })
 })
 
 describe('HostProjectionStore · renderer restart continuity (design pin)', () => {
