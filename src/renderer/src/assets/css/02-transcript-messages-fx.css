@@ -61,7 +61,7 @@
   );
   --composer-content-max-width: 850px;
   --welcome-usage-top: clamp(112px, 17vh, 220px);
-  --chat-side-gutter: clamp(24px, 4.4vw, 72px);
+  --chat-side-gutter: clamp(24px, 3vw, 48px);
   --agent-accent-rgb: 52 110 236;
   --agent-accent-strong: rgb(var(--agent-accent-rgb) / 0.72);
   --agent-accent-mid: rgb(var(--agent-accent-rgb) / 0.34);
@@ -233,7 +233,7 @@
  * .app-transcript.chat-scope-global beats the single-class per-provider rules
  * without !important. */
 .app-transcript.chat-scope-global:not(.welcome-mode) {
-  --chat-side-gutter: clamp(32px, 6vw, 96px);
+  --chat-side-gutter: clamp(24px, 4vw, 64px);
 }
 .app-transcript.chat-scope-global:not(.welcome-mode) .transcript-inner {
   /* Keep the legacy General Chat reading column narrow without shrinking the
@@ -4855,7 +4855,10 @@ html:has(
   margin-inline: auto;
   display: flex;
   flex-direction: column;
-  gap: var(--space-lg);
+  /* Between CONTRIBUTIONS, not within one: a message and its activity rows
+   * sit tight (see .transcript-message-block), so the larger gap here is what
+   * marks the start of the next speaker's contribution. */
+  gap: var(--space-xl);
 }
 
 /* ============================================================
@@ -4888,8 +4891,9 @@ html:has(
    * message-navigation rail its lane. The rail is `position: fixed`, 34px wide,
    * placed at `contentRect.left - 34`, i.e. inside that padding; it hides itself
    * when the gap falls under 34px or the scroller under 720px, and
-   * `clamp(24px, 4.4vw, 72px)` only drops below 34px under a ~773px viewport,
-   * where the 720px gate has already hidden it. No explicit reserve is needed
+   * `clamp(24px, 3vw, 48px)` only drops below 34px under a ~1133px viewport,
+   * where the rail's own 34px gap gate has already hidden it. No explicit
+   * reserve is needed
    * and none is taken: subtracting one here would narrow the column — and move
    * the measured bucket — at every width.
    *
@@ -5096,7 +5100,7 @@ html:has(
     [data-seat-change-stack='middle'],
     [data-seat-change-stack='end']
   ) {
-  margin-top: calc(-1 * var(--space-lg));
+  margin-top: calc(-1 * var(--space-xl));
 }
 /* Outrank the generic virtual-row margin declared below. */
 .transcript-inner.transcript-virtualized
@@ -5175,7 +5179,7 @@ html:has(
   gap: 0;
 }
 .transcript-inner.transcript-virtualized > *:not(.vlist-spacer-top):not(.vlist-spacer-bottom) {
-  margin-bottom: var(--space-lg);
+  margin-bottom: var(--space-xl);
 }
 .transcript-inner.transcript-virtualized > .vlist-spacer-top,
 .transcript-inner.transcript-virtualized > .vlist-spacer-bottom {
@@ -6336,7 +6340,7 @@ html:has(
 }
 
 .message-bubble {
-  padding: var(--space-md) var(--space-lg);
+  padding: var(--space-sm) var(--space-lg);
   border-radius: calc(var(--radius-md) * 3);
   font-family: var(--transcript-font-family);
   font-size: var(--font-size-md);

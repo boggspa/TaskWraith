@@ -12917,7 +12917,9 @@ button.diff-file-row {
   display: flex;
   flex-direction: column;
   gap: 1px;
-  margin: 6px 0;
+  /* Tight against the message it belongs to — the between-contribution gap
+   * on .transcript-inner is what marks the next speaker, not this margin. */
+  margin: 2px 0;
   /* Phase L4 slice 4 follow-up — gutter padding tightened from
    * 24px to 16px so the status dot sits just to the left of the
    * provider-coloured border instead of being separated from it
@@ -13360,13 +13362,14 @@ button.diff-file-row {
   font: inherit;
   /* The summary IS the message for a folded stack — set it in the app's
    * configured transcript typeface (Avenir Next by default; button chrome
-   * otherwise inherits the body's SF Pro stack) at demi-bold so the line
+   * otherwise inherits the body's SF Pro stack) at medium weight so the line
    * reads as a deliberate summary, not leftover tool chrome. */
   font-family: var(--transcript-font-family);
-  font-weight: 600;
-  /* Body-text size (assistant-message parity) — the summary IS the message
-   * for a folded stack, not a caption under one. */
-  font-size: var(--font-size-md);
+  font-weight: 500;
+  /* One step below body text: the summary is operational metadata beside
+   * the prose, not prose itself. At body size + demi-bold it competed with
+   * the message it belongs to in every density mode. */
+  font-size: var(--font-size-sm);
   color: var(--text-secondary);
   text-align: left;
 }
@@ -13481,7 +13484,7 @@ button.diff-file-row {
 .activity-summary-verb,
 .collapsed-activity-stack-verb {
   color: color-mix(in srgb, var(--accent) 88%, white 10%);
-  font-weight: 650;
+  font-weight: 600;
   font-style: normal;
 }
 .collapsed-activity-stack.is-expanded .collapsed-activity-stack-summary {
@@ -13518,7 +13521,7 @@ button.diff-file-row {
   align-items: flex-start;
   gap: var(--space-sm);
   width: 100%;
-  padding: var(--space-sm) var(--space-lg);
+  padding: var(--space-xs) var(--space-lg);
   padding-left: 8px;
   border: 0;
   border-radius: 0;

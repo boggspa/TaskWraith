@@ -775,8 +775,8 @@
    * native Claude / Codex composers where status + actions span the bubble. */
   width: 100%;
   box-sizing: border-box;
-  padding: 6px 12px 6px 14px;
-  margin: 0 0 6px;
+  padding: 4px 10px 4px 12px;
+  margin: 0 0 4px;
   border-radius: calc(var(--radius-lg) * 1.6);
   background: var(--composer-bg);
   border: 1px solid var(--composer-border);
@@ -837,7 +837,7 @@
  * scope instead of per-element overrides. */
 .composer-above-bar.style-unified {
   border-radius: calc(var(--radius-lg) * 1.6);
-  padding: 8px 16px;
+  padding: 6px 12px;
   background: var(--composer-bg);
   border-color: var(--composer-border);
   box-shadow: var(--composer-shadow);
@@ -860,7 +860,7 @@
  * above the composer-surface rect. */
 .composer-above-bar.style-default {
   border-radius: calc(var(--radius-lg) * 1.6);
-  padding: 8px 16px;
+  padding: 6px 12px;
   background: var(--composer-bg);
   border-color: var(--composer-border);
   box-shadow: var(--composer-shadow);
