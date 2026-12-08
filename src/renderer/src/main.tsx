@@ -4,6 +4,7 @@ import { StrictMode } from 'react'
 import App from './App'
 import { ErrorBoundary } from './components/ErrorBoundary'
 import { HostProjectionProvider } from './components/HostProjectionProvider'
+import { installInputIdlePause } from './hooks/installInputIdlePause'
 import { installWindowIdlePause } from './hooks/installWindowIdlePause'
 import {
   loadWithoutReactPerformanceTracks,
@@ -17,6 +18,9 @@ import { CanvasPopoutApp } from './CanvasPopoutApp'
 // full display rate. Class sync is documentElement-side; CSS pauses play-state
 // only (no transition:none — see useRailFrameRemeasure).
 installWindowIdlePause()
+// The same for a window left in front untouched: ambient decor (only) freezes
+// after 20 s without input and resumes on the next input.
+installInputIdlePause()
 
 const params = new URLSearchParams(window.location.search)
 const popoutKind = params.get('popout')

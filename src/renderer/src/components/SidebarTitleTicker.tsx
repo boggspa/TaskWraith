@@ -5,14 +5,17 @@ import {
   type SidebarTitleTickerFace
 } from '../lib/sidebarTitleTickerCycle'
 import { WINDOW_IDLE_CLASS } from '../hooks/useWindowActive'
+import { INPUT_IDLE_CLASS } from '../hooks/installInputIdlePause'
 import { SidebarGitIndicatorStrip } from './SidebarGitIndicatorStrip'
 import { branchTone } from './GitStatusChips'
 
 function tickerPaused(): boolean {
   if (typeof document === 'undefined') return true
+  const root = document.documentElement.classList
   return (
     document.visibilityState === 'hidden' ||
-    document.documentElement.classList.contains(WINDOW_IDLE_CLASS)
+    root.contains(WINDOW_IDLE_CLASS) ||
+    root.contains(INPUT_IDLE_CLASS)
   )
 }
 

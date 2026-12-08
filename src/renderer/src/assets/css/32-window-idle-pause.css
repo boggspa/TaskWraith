@@ -89,3 +89,27 @@
 .is-window-idle .composer-permission-card--overlay {
   animation-play-state: running !important;
 }
+
+/*
+ * Input-idle ambient pause — the window can sit in front with nobody touching
+ * it (and ADEMark A6 samples exactly that). After 20 s without input,
+ * installInputIdlePause marks the root `is-input-idle` and only AMBIENT decor
+ * freezes on its current frame: sky FX, the ghost companion and the
+ * living-workspace layers. Run-status motion (activity rows, agent aura, run
+ * data viz, spinners) is deliberately absent so a run being watched without
+ * typing never looks stalled.
+ */
+.is-input-idle .sky-visual-fx,
+.is-input-idle .sky-visual-fx *,
+.is-input-idle .sky-visual-fx *::before,
+.is-input-idle .sky-visual-fx *::after,
+.is-input-idle .ghost-companion,
+.is-input-idle .ghost-companion *,
+.is-input-idle .ghost-companion *::before,
+.is-input-idle .ghost-companion *::after,
+.is-input-idle .living-workspace-layer,
+.is-input-idle .living-workspace-layer *,
+.is-input-idle .living-workspace-layer *::before,
+.is-input-idle .living-workspace-layer *::after {
+  animation-play-state: paused !important;
+}
