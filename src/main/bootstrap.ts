@@ -5,7 +5,7 @@ import './devAppName'
 import * as fs from 'node:fs'
 import os from 'node:os'
 import { basename, isAbsolute, parse, resolve } from 'node:path'
-import { app, protocol } from 'electron'
+import { app, protocol, systemPreferences } from 'electron'
 import type { Event } from 'electron'
 import { isPeopleMigrationHelper } from './startup/PeopleMigrationHelperProtocol'
 import {
@@ -38,10 +38,20 @@ import type { HostProfileAuthorityLease } from '../host-runtime/HostProfileAutho
 import { TWEMU_PRIVILEGE } from './emulator/EmulatorAssetProtocol'
 import { TW_MEDIA_PRIVILEGE } from './media/TwMediaProtocol'
 import { MESH_ASSET_PRIVILEGE } from './mesh/MeshAssetProtocol'
+import { ensureSteadyTextCaret } from './startup/SteadyTextCaret'
 
 function configureElectronBeforeReady(): void {
   app.commandLine.appendSwitch('enable-gpu-rasterization')
   app.commandLine.appendSwitch('enable-zero-copy')
+  // Chromium reads the caret blink period as it starts, so this takes effect
+  // from the next launch; see SteadyTextCaret for why it is persisted.
+  ensureSteadyTextCaret({
+    platform: process.platform,
+    packaged: app.isPackaged,
+    getUserDefault: (key) => systemPreferences.getUserDefault(key, 'integer'),
+    setUserDefault: (key, value) => systemPreferences.setUserDefault(key, 'integer', value),
+    log: (line) => console.warn(line)
+  })
   const rendererHeapCeilingMaxMb = 8_192
   const rendererHeapCeilingMinMb = 4_096
   const hostMemoryMb = Math.floor(os.totalmem() / (1024 * 1024))
