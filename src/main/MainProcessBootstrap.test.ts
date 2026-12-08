@@ -173,8 +173,15 @@ describe('main process bootstrap', () => {
     expect(entrySource).toContain('new HostExternalSupervisor')
     expect(entrySource).toContain('resolveHostExternalLaunch({')
     expect(entrySource.indexOf('prepareMainProcess:')).toBeLessThan(
-      entrySource.indexOf("loadMainProcess: () => import('./index')")
+      entrySource.indexOf('loadMainProcess:')
     )
+    const loadMainProcessSource = entrySource.slice(entrySource.indexOf('loadMainProcess:'))
+    expect(loadMainProcessSource).toContain(": import('./index')")
+    // The stdio MCP bridge helper loads only its own runtime, still lazily.
+    expect(loadMainProcessSource.indexOf("import('./mcp/McpBridgeChildMain')")).toBeLessThan(
+      loadMainProcessSource.indexOf(": import('./index')")
+    )
+    expect(entrySource).not.toMatch(/^import .*McpBridgeChildMain/m)
     expect(entrySource).toContain('cleanupPreparedMainProcess:')
     expect(entrySource).toContain('const packaged = app.isPackaged')
     expect(entrySource).toContain('resourcesPath: process.resourcesPath')
@@ -185,7 +192,6 @@ describe('main process bootstrap', () => {
     expect(entrySource).not.toContain('process.execPath')
     expect(entrySource).not.toContain('ELECTRON_RUN_AS_NODE')
     expect(entrySource).not.toMatch(/from ['"]\.\/index['"]|AppStore/)
-    expect(entrySource).toContain("loadMainProcess: () => import('./index')")
     expect(viteConfigSource).toContain("index: resolve('src/main/bootstrap.ts')")
     expect(viteConfigSource).toContain("chunkFileNames: '[name]-[hash].js'")
     expect(packageJson.scripts.dev).toContain('host:build')

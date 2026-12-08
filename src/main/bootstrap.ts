@@ -53,6 +53,11 @@ function configureElectronBeforeReady(): void {
 }
 
 const peopleMigrationHelper = isPeopleMigrationHelper()
+// Every other helper launch is the stdio MCP bridge child (index.ts treated
+// isTaskWraithHelperProcess as bridge mode). It needs only the bridge runtime,
+// so it skips the full main graph: see mcp/McpBridgeChildMain.ts.
+const mcpBridgeChild =
+  !peopleMigrationHelper && isTaskWraithHelperProcess(process.argv, process.env)
 if (!peopleMigrationHelper) configureElectronBeforeReady()
 
 function subscribeSecondInstance(
@@ -262,7 +267,13 @@ void (
           await externalHostPreparation?.cleanup()
           releaseInProcessHostLease()
         },
-        loadMainProcess: () => import('./index'),
+        // A helper goes straight here (no singleton, no Host preparation).
+        loadMainProcess: () =>
+          mcpBridgeChild
+            ? import('./mcp/McpBridgeChildMain').then((module) =>
+                module.startMcpBridgeChildProcess()
+              )
+            : import('./index'),
         subscribeSecondInstance,
         replaySecondInstance: ([event, argv, workingDirectory, additionalData]) => {
           app.emit('second-instance', event as Event, argv, workingDirectory, additionalData)
