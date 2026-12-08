@@ -3,7 +3,6 @@ import { createPortal } from 'react-dom'
 import { MascotGhost } from './AppChromeSymbols'
 import { ApprovalTimeoutField } from './ApprovalTimeoutField'
 import { ComposerShellPreview } from './ComposerShellPreview'
-import { SeasonalTouchesSettingRow } from './SeasonalTouchesSettingRow'
 import { SettingsDiffStatColorControl } from './SettingsDiffStatColorControl'
 import { SettingsDiffStatPreview } from './SettingsDiffStatPreview'
 import { SettingsProviderAuthCard } from './SettingsProviderAuthCard'
@@ -4817,11 +4816,6 @@ export function SettingsPanel({
                         </button>
                       ))}
                     </div>
-                  </section>
-
-                  <section className="settings-effects-card">
-                    <span className="settings-field-label">Seasonal</span>
-                    <SeasonalTouchesSettingRow />
                   </section>
 
                   <section className="settings-effects-card">
