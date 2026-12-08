@@ -615,6 +615,79 @@ describe('useTranscriptScrollState', () => {
     expect(chatScrollStateByIdRef.current.has('chat-b')).toBe(false)
   })
 
+  it('keeps the clean prepareChatSwitch capture instead of re-reading the incoming chat at commit', () => {
+    const autoFollowRef = { current: false }
+    const chatScrollStateByIdRef = { current: new Map() }
+    const state = useTranscriptScrollState({
+      chatId: 'chat-a',
+      messages: [],
+      runCompleteNotice: null,
+      transcriptScrollRef: { current: hookHarness.scroller as HTMLDivElement },
+      transcriptContentRef: { current: null },
+      autoFollowRef,
+      setAutoFollowRef: (next) => {
+        autoFollowRef.current = next
+      },
+      chatScrollStateByIdRef
+    })
+    const cleanup = hookHarness.layoutEffectFactories[1]?.()
+
+    // Navigation captures the outgoing chat synchronously, on clean DOM.
+    state.prepareChatSwitch('chat-b')
+    expect(chatScrollStateByIdRef.current.get('chat-a')).toMatchObject({
+      autoFollow: false,
+      scrollState: { scrollTop: 500, scrollHeight: 1_000 }
+    })
+
+    // React then mutates the shared scroller to chat-b BEFORE running the
+    // outgoing layout cleanup. Any read now would measure chat-b.
+    const scroller = hookHarness.scroller as unknown as Record<string, number>
+    scroller.scrollTop = 0
+    scroller.scrollHeight = 9_000
+    const reads = vi.fn()
+    Object.defineProperty(hookHarness.scroller, 'scrollHeight', {
+      configurable: true,
+      get: () => {
+        reads()
+        return 9_000
+      }
+    })
+    cleanup?.()
+
+    expect(reads).not.toHaveBeenCalled()
+    expect(chatScrollStateByIdRef.current.get('chat-a')).toMatchObject({
+      scrollState: { scrollTop: 500, scrollHeight: 1_000 }
+    })
+  })
+
+  it('falls back to the commit-time capture when the prepared capture is stale', () => {
+    const autoFollowRef = { current: false }
+    const chatScrollStateByIdRef = { current: new Map() }
+    const now = vi.spyOn(Date, 'now').mockReturnValue(10_000)
+    const state = useTranscriptScrollState({
+      chatId: 'chat-a',
+      messages: [],
+      runCompleteNotice: null,
+      transcriptScrollRef: { current: hookHarness.scroller as HTMLDivElement },
+      transcriptContentRef: { current: null },
+      autoFollowRef,
+      setAutoFollowRef: (next) => {
+        autoFollowRef.current = next
+      },
+      chatScrollStateByIdRef
+    })
+    const cleanup = hookHarness.layoutEffectFactories[1]?.()
+    state.prepareChatSwitch('chat-b')
+    ;(hookHarness.scroller as unknown as Record<string, number>).scrollTop = 300
+    now.mockReturnValue(10_000 + 60_000)
+    cleanup?.()
+    now.mockRestore()
+
+    expect(chatScrollStateByIdRef.current.get('chat-a')).toMatchObject({
+      scrollState: { scrollTop: 300 }
+    })
+  })
+
   it('streaming messages pass reads each scroller geometry getter once, re-reading only the clamped landed scrollTop', () => {
     // Read-budget regression (perf-transcript-geometry-fix): the follow-mode
     // messages layout pass used to invoke disengage twice and re-read

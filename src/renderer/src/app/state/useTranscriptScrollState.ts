@@ -35,6 +35,13 @@ import {
 } from '../../lib/TranscriptGeometryReadBatch'
 
 /**
+ * How long a prepareChatSwitch capture stands in for the commit-time capture.
+ * A switch normally commits within one or two frames; past this bound (an
+ * abandoned or very slow transition) the commit-time capture runs as before.
+ */
+export const PREPARED_SWITCH_CAPTURE_MAX_AGE_MS = 5_000
+
+/**
  * Same-pass state a pre-paint pin caller hands to the coalesced follow-pin
  * apply. Valid ONLY for the synchronous pass that created it — the scheduler
  * never forwards it into the trailing frame.
@@ -211,6 +218,9 @@ export function useTranscriptScrollState({
   const ownedChatScrollStateByIdRef = useRef<Map<string, CachedChatScrollState>>(new Map())
   const chatScrollStateByIdRef = providedChatScrollStateByIdRef ?? ownedChatScrollStateByIdRef
   const committedChatIdRef = useRef(chatId)
+  // Set by prepareChatSwitch's synchronous, clean-DOM capture of the outgoing
+  // chat. See the commit-time capture below for why it must win.
+  const preparedSwitchCaptureRef = useRef<{ sourceChatId: string; at: number } | null>(null)
   const externalRestoreGenerationRef = useRef(0)
   const pendingExternalRestoreRef = useRef<{
     generation: number
@@ -238,10 +248,25 @@ export function useTranscriptScrollState({
   // Capture the outgoing chat before this transcript DOM is rebound or removed.
   // Main navigation also calls prepareChatSwitch synchronously; this cleanup is
   // what gives independently-mounted Multiview panes the same guarantee.
+  //
+  // React runs a component's layout-effect cleanups only AFTER its subtree's
+  // DOM mutations for the commit, so by now the scroller already holds the
+  // incoming chat's rows. Re-reading here when prepareChatSwitch has just
+  // captured this source would (a) force a synchronous layout of the new
+  // transcript (~15 ms per switch, profiled) and (b) overwrite the clean
+  // pre-switch capture with the incoming chat's geometry and anchor, so a
+  // reader scrolled up in A came back to a position measured from B. Keep the
+  // prepared capture; panes that never call prepareChatSwitch still capture
+  // here exactly as before.
   useLayoutEffect(() => {
     const sourceChatId = chatId
     return () => {
       if (!sourceChatId) return
+      const prepared = preparedSwitchCaptureRef.current
+      if (prepared && prepared.sourceChatId === sourceChatId) {
+        preparedSwitchCaptureRef.current = null
+        if (Date.now() - prepared.at <= PREPARED_SWITCH_CAPTURE_MAX_AGE_MS) return
+      }
       const scrollState = captureScrollState()
       if (!scrollState) return
       chatScrollStateByIdRef.current.set(sourceChatId, {
@@ -615,6 +640,7 @@ export function useTranscriptScrollState({
         scrollState,
         autoFollow: autoFollowRef.current
       })
+      preparedSwitchCaptureRef.current = { sourceChatId, at: Date.now() }
     },
     [cancelPendingExternalRestore, captureScrollState]
   )
