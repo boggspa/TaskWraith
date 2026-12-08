@@ -137,9 +137,13 @@ export class WorkKeepAwakeAssertion {
   }
 }
 
-/** Default cadence. Work starting a second late costs nothing; the assertion
- *  only has to beat the system idle-sleep timer, measured in minutes. */
-export const WORK_KEEP_AWAKE_POLL_INTERVAL_MS = 1_000
+/** Default cadence. Work starting a few seconds late costs nothing; the
+ *  assertion only has to beat the system idle-sleep timer, measured in
+ *  minutes. 5 s rather than 1 s: the tick runs for the whole life of the app,
+ *  idle included, and each one wakes the main process (ADEMark A6 counts
+ *  rest CPU and wakeups). Releasing up to 5 s after work ends is equally
+ *  harmless. */
+export const WORK_KEEP_AWAKE_POLL_INTERVAL_MS = 5_000
 
 export interface WorkKeepAwakeMonitorDeps {
   /** True while any local run/round is in flight. */

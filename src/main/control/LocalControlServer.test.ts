@@ -557,6 +557,86 @@ const unusedFacadeStubs = {
 }
 
 describe('LocalControlServer subscriber gating and push backpressure', () => {
+  it('runs its poll timer only while a client is owed polls', async () => {
+    const userDataPath = await mkdtemp(join(tmpdir(), 'taskwraith-tui-control-timer-'))
+    const demo = createTaskWraithTuiDemoState(1_000)
+    if (!demo.snapshot || !demo.thread) throw new Error('Demo projection is incomplete.')
+    // An interval no other code here uses, so its calls are the server's own.
+    const pollMs = 37
+    const setIntervalSpy = vi.spyOn(globalThis, 'setInterval')
+    const clearIntervalSpy = vi.spyOn(globalThis, 'clearInterval')
+    cleanup.push(() => {
+      setIntervalSpy.mockRestore()
+      clearIntervalSpy.mockRestore()
+    })
+    const pollTimers = () =>
+      setIntervalSpy.mock.results
+        .filter((_, index) => setIntervalSpy.mock.calls[index]?.[1] === pollMs)
+        .map((result) => result.value)
+    const snapshot = vi.fn(() => demo.snapshot!)
+    const server = new LocalControlServer({
+      userDataPath,
+      hostVersion: '1.9.8-test',
+      pollIntervalMs: pollMs,
+      facade: { ...unusedFacadeStubs, snapshot, selectThread: () => demo.thread! }
+    })
+    await server.start()
+    cleanup.push(() => server.stop())
+    const token = (await readFile(server.tokenPath, 'utf8')).trim()
+
+    // Listening with nobody attached: no timer at all.
+    expect(pollTimers()).toHaveLength(0)
+
+    // A compose-only client is owed nothing, so it arms nothing either.
+    const sender = await connectRaw(server.socketPath)
+    cleanup.push(() => {
+      sender.destroy()
+    })
+    const senderFrames = collectFrames(sender).frames
+    sender.write(helloWith(token, ['compose']))
+    await vi.waitFor(() =>
+      expect(senderFrames).toContainEqual(expect.objectContaining({ type: 'welcome' }))
+    )
+    expect(pollTimers()).toHaveLength(0)
+
+    // A snapshot subscriber arms exactly one timer, and is polled on it.
+    const subscriber = await connectRaw(server.socketPath)
+    const subscriberFrames = collectFrames(subscriber).frames
+    subscriber.write(helloWith(token, ['snapshot']))
+    await vi.waitFor(() =>
+      expect(subscriberFrames).toContainEqual(expect.objectContaining({ type: 'welcome' }))
+    )
+    expect(pollTimers()).toHaveLength(1)
+    await vi.waitFor(() => expect(snapshot).toHaveBeenCalled())
+
+    // When it leaves, the timer goes with it; the sender alone keeps none.
+    const [timer] = pollTimers()
+    subscriber.destroy()
+    await vi.waitFor(() => expect(clearIntervalSpy).toHaveBeenCalledWith(timer))
+    const callsAfterLeave = snapshot.mock.calls.length
+    await sleep(4 * pollMs)
+    expect(snapshot).toHaveBeenCalledTimes(callsAfterLeave)
+
+    // A transcript watcher is owed polls only once it has selected a thread.
+    const watcher = await connectRaw(server.socketPath)
+    cleanup.push(() => {
+      watcher.destroy()
+    })
+    const watcherFrames = collectFrames(watcher).frames
+    watcher.write(helloWith(token, ['transcript']))
+    await vi.waitFor(() =>
+      expect(watcherFrames).toContainEqual(expect.objectContaining({ type: 'welcome' }))
+    )
+    expect(pollTimers()).toHaveLength(1)
+    watcher.write(request('select-1', 'thread.select', { threadId: 'demo-thread', limit: 5 }))
+    await vi.waitFor(() =>
+      expect(watcherFrames).toContainEqual(
+        expect.objectContaining({ type: 'response', id: 'select-1', ok: true })
+      )
+    )
+    expect(pollTimers()).toHaveLength(2)
+  })
+
   it('never polls the facade for a client that did not subscribe to snapshots', async () => {
     const userDataPath = await mkdtemp(join(tmpdir(), 'taskwraith-tui-control-gating-'))
     const demo = createTaskWraithTuiDemoState(1_000)

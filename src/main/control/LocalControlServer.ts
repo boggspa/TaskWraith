@@ -231,8 +231,7 @@ export class LocalControlServer {
       await chmod(this.discoveryPath, 0o600).catch(() => {})
 
       await this.poll()
-      this.pollTimer = setInterval(() => void this.poll(), this.options.pollIntervalMs)
-      this.pollTimer.unref?.()
+      this.syncPollTimer()
       this.options.log?.(`[local-control] listening at ${this.socketPath}`)
     } catch (error) {
       this.server = null
@@ -315,6 +314,36 @@ export class LocalControlServer {
     this.pollTimer = null
   }
 
+  /**
+   * poll() owes work only to an authenticated client that subscribed to
+   * snapshots or is watching a thread, and returns at once otherwise. With no
+   * such client the interval only woke the main process about twice a second
+   * for nothing (most of the app's life: the TUI is rarely attached), which is
+   * rest CPU and wakeups (ADEMark A6). So the timer runs only while someone is
+   * owed a poll: started when a client subscribes or selects a thread, stopped
+   * when the last one goes. A client that subscribes is served on the next tick,
+   * as before.
+   */
+  private syncPollTimer(): void {
+    const wanted = this.server !== null && this.hasPollSubscribers()
+    if (!wanted) {
+      this.stopPolling()
+      return
+    }
+    if (this.pollTimer) return
+    this.pollTimer = setInterval(() => void this.poll(), this.options.pollIntervalMs)
+    this.pollTimer.unref?.()
+  }
+
+  private hasPollSubscribers(): boolean {
+    for (const client of this.clients) {
+      if (!client.authenticated) continue
+      if (client.capabilities.has('snapshot')) return true
+      if (client.capabilities.has('transcript') && client.selectedThreadId) return true
+    }
+    return false
+  }
+
   private disconnectClients(): void {
     for (const client of this.clients) {
       const event: TaskWraithControlEvent = {
@@ -358,6 +387,7 @@ export class LocalControlServer {
   private drop(state: ClientState): void {
     clearTimeout(state.handshakeTimer)
     this.clients.delete(state)
+    this.syncPollTimer()
   }
 
   private onData(state: ClientState, chunk: string): void {
@@ -430,6 +460,7 @@ export class LocalControlServer {
     // ask for, exactly as before per-client digests existed.
     state.lastSnapshotDigest = this.lastSnapshotDigest
     clearTimeout(state.handshakeTimer)
+    this.syncPollTimer()
     const welcome: TaskWraithControlWelcome = {
       type: 'welcome',
       protocolVersion: TASKWRAITH_CONTROL_PROTOCOL_VERSION,
@@ -453,6 +484,7 @@ export class LocalControlServer {
         case 'thread.select': {
           state.selectedThreadId = request.params.threadId
           state.selectedThreadLimit = request.params.limit ?? 80
+          this.syncPollTimer()
           const snapshot = await this.options.facade.selectThread(
             state.selectedThreadId,
             state.selectedThreadLimit
@@ -586,6 +618,7 @@ export class LocalControlServer {
         } catch {
           client.selectedThreadId = null
           client.lastThreadDigest = ''
+          this.syncPollTimer()
         }
       }
     } catch (error) {
