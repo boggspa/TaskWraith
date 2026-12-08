@@ -50,7 +50,6 @@ import { MultiviewLayoutPicker } from './MultiviewLayoutPicker'
 import { CanvasComposerTrigger } from './CanvasComposerTrigger'
 import { ComposerAboveRowsToggleButton } from './ComposerAboveRowsToggleButton'
 import { ComposerVoiceControls } from './ComposerVoiceControls'
-import { SeasonalComposerDecor } from './SeasonalComposerDecor'
 import {
   KIMI_K28_MODEL_ID,
   KIMI_K28_MODEL_LABEL,
@@ -551,7 +550,6 @@ export function ComposerShellPreview({
           className={`composer-area settings-composer-preview-area interface-${composerStyle}`}
           aria-label={`${meta.providerLabel} composer preview`}
         >
-          <SeasonalComposerDecor variant="preview" />
           {aboveRowsFloatAboveStack && workspaceAboveRow}
           <div ref={composerAboveBarStackRef} className="composer-above-bar-stack">
             {!aboveRowsFloatAboveStack && workspaceAboveRow}

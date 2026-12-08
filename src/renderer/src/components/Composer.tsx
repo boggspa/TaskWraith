@@ -261,7 +261,6 @@ import {
   withSavedCustomModelRows as spliceSavedCustomModelRows
 } from '../lib/customModelPickerRows'
 import { createPortal } from 'react-dom'
-import { SeasonalComposerDecor } from './SeasonalComposerDecor'
 
 /**
  * Composer — the chat composer, lifted verbatim from App.tsx's inline
@@ -2381,7 +2380,6 @@ function ComposerInner(props: ComposerProps): React.JSX.Element {
       }`}
       ref={composerAreaRef}
     >
-      <SeasonalComposerDecor />
       {shouldShowGhostCompanion && <GhostCompanion />}
       {/*
               Phase K-followup — Removed `provider-shell-status-row`.

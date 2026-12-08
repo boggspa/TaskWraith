@@ -81,7 +81,7 @@ describe('AntiGravity composer shell CSS & component parity', () => {
     }
   })
 
-  it('establishes the concentric double-layer geometry and seasonal-touches hooks', () => {
+  it('establishes the concentric double-layer geometry', () => {
     const css = readCss('css/48-antigravity-composer-shell.css')
     expect(css).toContain('--ag-shell-outer-radius: 22px;')
     expect(css).toContain('--ag-shell-inner-radius: 17px;')

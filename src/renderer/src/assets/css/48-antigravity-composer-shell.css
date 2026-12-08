@@ -6,8 +6,7 @@
  *
  * Visual structure (matched to AntiGravity desktop composer):
  *   1. Outer tray (`.composer-surface`): deep matte obsidian-slate container
- *      (22px radius, 5px bezel padding, hairline rim, `overflow: visible` so
- *      seasonal snow beds can rest cleanly along the outer top edge).
+ *      (22px radius, 5px bezel padding, hairline rim, `overflow: visible`).
  *   2. Optional top metadata strip (`.composer-telemetry-row` in `.welcome-mode`
  *      ordered at `-1` inside `.composer-surface`): workspace + branch + tools
  *      seated cleanly inside the outer frame above the inner card. In active
@@ -15,8 +14,8 @@
  *      outer top bezel wraps tightly around the input card.
  *   3. Inner card (`.composer-inner-module`): concentrically rounded card
  *      (17px radius = 22px - 5px padding), subtle dark slate fill, crisp
- *      hairline border, `overflow: hidden` so seasonal frost corners clip
- *      cleanly to the inner card without bleeding into the top metadata strip.
+ *      hairline border, `overflow: hidden` so inner layers clip cleanly to
+ *      the inner card without bleeding into the top metadata strip.
  *   4. Bottom toolbar inside `.composer-inner-module`:
  *      Left:  [+]  [✦ Model Effort ▾]
  *      Right: [🛡️ Permission ▾]  [Context]  [🎤]  [(white waveform/send circle)] / [(dark circle red-square stop)]
@@ -24,7 +23,7 @@
  * Isolation contract:
  *   - Every selector is guarded by `[data-composer-style="antigravity"]`.
  *   - Neither `.composer-surface::before/::after` nor `.composer-inner-module::before/::after`
- *     paints chrome here, leaving pseudo-element layers free for seasonal touches.
+ *     paints chrome here, leaving pseudo-element layers free.
  * ============================================================ */
 
 /* ── Hide TaskWraith-only top toggles; preserve full inline control parity ── */
