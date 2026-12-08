@@ -199,6 +199,11 @@ import {
   SerializedChatPersistence,
   type CanonicalChatSaveResult
 } from './SerializedChatPersistence'
+import { installMainReadyIpcGate } from './mainReadyIpcGate'
+
+// Before anything below can reach main: a window created while main is still
+// starting holds its IPC until main is ready (src/shared/mainReadyGate.ts).
+installMainReadyIpcGate(ipcRenderer, process.argv)
 
 type ComposerImageAttachment = {
   id?: string

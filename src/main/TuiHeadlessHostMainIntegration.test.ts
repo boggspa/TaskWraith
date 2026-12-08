@@ -8,7 +8,11 @@ describe('TUI headless Host main integration', () => {
     expect(indexSource).toContain('const tuiHeadlessHostSession = new TuiHeadlessHostSession()')
     expect(indexSource).toContain('tuiHeadlessHostSession.shouldSuppressMacPresentation')
     expect(indexSource).toContain(
-      'if (!openedForDeferredSecondInstance && !tuiHeadlessHostSession.isHeadless) createWindow()'
+      'if (!openedForDeferredSecondInstance && !tuiHeadlessHostSession.isHeadless) ensureMainWindow()'
+    )
+    // A headless Host must not get the early start-up window either.
+    expect(indexSource).toContain(
+      'if (isEarlyMainWindowEnabled() && !tuiHeadlessHostSession.isHeadless) createWindow()'
     )
     expect(indexSource).toContain('if (tuiHeadlessHostSession.isHeadless) return')
     expect(indexSource).toContain('tuiHeadlessHostSession.promoteToDesktop()')

@@ -4,6 +4,7 @@ import type { IpcMain, IpcMainInvokeEvent } from 'electron'
 import { describe, expect, it, vi } from 'vitest'
 import { installIpcValidation, validateIpcArgs, IPC_ARGUMENT_SCHEMAS } from './IpcValidation'
 import { HOST_CLI_TOOL_IDS } from '../shared/hostCliToolCatalog'
+import { MAIN_READY_CHANNEL } from '../shared/mainReadyGate'
 
 describe('IpcValidation', () => {
   it('shape-gates optional transcript export scopes while preserving legacy calls', () => {
@@ -139,6 +140,14 @@ describe('IpcValidation', () => {
     }
     const missing = [...handled].filter((channel) => !(channel in IPC_ARGUMENT_SCHEMAS)).sort()
     expect(missing).toEqual([])
+  })
+
+  // The early main window's preload holds all of its IPC on this one answer.
+  // The scan above only proves that the literal in index.ts has a schema; this
+  // proves it is the channel the preload actually waits on.
+  it('registers the argument-free main-ready wait the early window depends on', () => {
+    expect(MAIN_READY_CHANNEL).toBe('startup:await-main-ready')
+    expect(() => validateIpcArgs(MAIN_READY_CHANNEL, [])).not.toThrow()
   })
 
   it('shape-gates the Host projection bridge', () => {

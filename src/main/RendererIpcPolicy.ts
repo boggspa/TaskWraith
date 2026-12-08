@@ -388,6 +388,9 @@ export const SECONDARY_RENDERER_SAFE_IPC_CHANNELS = new Set<string>([
  * catalogue changes.
  */
 export const MAIN_RENDERER_ONLY_IPC_CHANNELS = new Set<string>([
+  // Only a main window created while main is still starting is told to wait
+  // on this (src/shared/mainReadyGate.ts); no secondary renderer exists then.
+  'startup:await-main-ready',
   // Opens a native picker and creates a process-global archived transcript.
   // Secondary chat/workspace windows receive no arbitrary local-file import.
   'import-external-provider-thread',

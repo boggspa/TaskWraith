@@ -144,7 +144,7 @@ describe('window-all-closed headless continuity', () => {
       'function clearDeletedChatUpdateState(chatId: string): void {'
     )
     const browserWindowLifecycle = sourceBetween(
-      "app.on('browser-window-created', (_, window) => {",
+      'const adoptBrowserWindow = (window: BrowserWindow): void => {',
       '    // Phase E3: Bridge Networking'
     )
 
@@ -184,7 +184,7 @@ describe('window-all-closed headless continuity', () => {
 
   it('contains only the lost renderer canvas cohort before recovery can paint', () => {
     const browserWindowLifecycle = sourceBetween(
-      "app.on('browser-window-created', (_, window) => {",
+      'const adoptBrowserWindow = (window: BrowserWindow): void => {',
       '    // Phase E3: Bridge Networking'
     )
     const renderGoneHandler = browserWindowLifecycle.indexOf(
@@ -227,8 +227,16 @@ describe('window-all-closed headless continuity', () => {
     expect(headlessSender).toContain('id: -1')
 
     const lifecycle = sourceBetween(
-      "app.on('browser-window-created', (_, window) => {",
+      'const adoptBrowserWindow = (window: BrowserWindow): void => {',
       '    // Phase E3: Bridge Networking'
+    )
+    // Every window gets these handlers: later ones from the event, and the main
+    // window created at the start of whenReady by being adopted afterwards.
+    expect(lifecycle).toContain(
+      "app.on('browser-window-created', (_, window) => adoptBrowserWindow(window))"
+    )
+    expect(lifecycle).toContain(
+      'for (const window of BrowserWindow.getAllWindows()) adoptBrowserWindow(window)'
     )
     expect(lifecycle).toContain("details.reason === 'clean-exit'")
     expect(lifecycle).toContain('recordProductCrash')

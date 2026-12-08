@@ -2724,6 +2724,8 @@ import {
 } from './startup/StartupAuthorityRecovery'
 import { resolveWorkspaceLockAuthorityRoot } from './startup/WorkspaceLockAuthorityRootOverride'
 import { startupMilestones } from './startup/StartupMilestones'
+import { isEarlyMainWindowEnabled, mainReadyGate } from './startup/MainReadyGate'
+import { AWAIT_MAIN_READY_ARG } from '../shared/mainReadyGate'
 import { runSlicesSerially, scheduleDeferredBootSweeps } from './startup/DeferredBootSweeps'
 import { recoverWorkspaceLock } from './WorkspaceLockRecovery'
 import { providerRunRequiresCoarseWorkspaceLock } from './WorkspaceLockProviderPolicy'
@@ -3272,6 +3274,8 @@ const CHAT_RUN_RECONCILER_INTERVAL_MS = 2 * 60 * 1000
 const CHAT_RUN_RECONCILER_PERIODIC_MIN_AGE_MS = 30_000
 /** Backstop for the deferred post-paint boot sweeps when first paint never signals. */
 const DEFERRED_BOOT_SWEEP_PAINT_TIMEOUT_MS = 60_000
+/** Lets a window that loaded before start-up finished drain its held IPC first. */
+const DEFERRED_BOOT_SWEEP_AFTER_LOAD_GRACE_MS = 500
 /** Ticks between whole-corpus re-seeds of the store's open-run list. The list
  * is maintained incrementally by every read and save, so this only has to
  * catch records changed by something that never passed through this process
@@ -47033,7 +47037,12 @@ function createWindow(): BrowserWindow {
     ...(process.platform === 'linux' ? { icon } : {}),
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
-      additionalArguments: [encodeBootUiSnapshotArg(extractBootUiSnapshot(settings))],
+      additionalArguments: [
+        encodeBootUiSnapshotArg(extractBootUiSnapshot(settings)),
+        // Created while main is still starting: this window's preload holds
+        // its IPC until mainReadyGate is released (src/shared/mainReadyGate.ts).
+        ...(mainReadyGate.released ? [] : [AWAIT_MAIN_READY_ARG])
+      ],
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,
@@ -47051,19 +47060,23 @@ function createWindow(): BrowserWindow {
 
   window.on('ready-to-show', () => {
     startupMilestones.mark('ready-to-show')
-    startupMilestones.report()
     window?.show()
-    deferredProjectReferenceReconciler?.scheduleAfterFirstPaint()
-    managedRunConfiguredProviderDiscovery.start(AppStore.getSettings())
-    emitDueScheduledTasks()
-    appShellStatsService.start(isMainWindowStatsActive())
-    noteFirstPaintForExternalUsagePrewarm()
-    // Both of these are deliberately post-window. Retrying a degraded authority
-    // must never delay first paint, and the first WAL compaction still has to
-    // read the whole journal once.
-    broadcastStartupAuthorityState?.()
-    startupAuthorityRecoveryRef?.startAutomaticRetries()
-    scheduleWorkspaceLockHistoryCompaction()
+    // The rest assumes main has finished starting. A window created early can
+    // paint before that, so it waits for the gate; a later window runs it now.
+    mainReadyGate.runWhenReleased(() => {
+      startupMilestones.report()
+      deferredProjectReferenceReconciler?.scheduleAfterFirstPaint()
+      managedRunConfiguredProviderDiscovery.start(AppStore.getSettings())
+      emitDueScheduledTasks()
+      appShellStatsService.start(isMainWindowStatsActive())
+      noteFirstPaintForExternalUsagePrewarm()
+      // Both of these are deliberately post-window. Retrying a degraded
+      // authority must never delay first paint, and the first WAL compaction
+      // still has to read the whole journal once.
+      broadcastStartupAuthorityState?.()
+      startupAuthorityRecoveryRef?.startAutomaticRetries()
+      scheduleWorkspaceLockHistoryCompaction()
+    })
   })
   window.on('resize', () => schedulePersistMainWindowBounds(window))
   window.on('move', () => schedulePersistMainWindowBounds(window))
@@ -47537,6 +47550,14 @@ if (isGeminiMcpBridgeProcess) {
     }
   })
   app.whenReady().then(async () => {
+    startupMilestones.mark('when-ready')
+    // The main window starts loading now, so the renderer's own start-up
+    // overlaps the rest of this block instead of waiting behind it. Its preload
+    // holds every IPC call on this one answer until mainReadyGate is released
+    // below, where the window used to be created. The channel is spelled out
+    // (it is MAIN_READY_CHANNEL) so the IPC schema invariant test can see it.
+    ipcMain.handle('startup:await-main-ready', () => mainReadyGate.whenReleased())
+    if (isEarlyMainWindowEnabled() && !tuiHeadlessHostSession.isHeadless) createWindow()
     try {
       const recovered = await recoverInterruptedAntigravityPermissionLease(
         antigravityCliSettingsPath()
@@ -47550,9 +47571,19 @@ if (isGeminiMcpBridgeProcess) {
       // unavailable.
       console.warn('[antigravity] temporary permission overlay recovery was not verified', error)
     }
-    await installTaskWraithLocalControl(app, () => createBridgeActionExecutor(), {
-      getThreadProjection: createCatalogueControlProjection(() => AppStore.getThreadCatalogue())
-    })
+    await installTaskWraithLocalControl(
+      app,
+      () => createBridgeActionExecutor(),
+      {
+        getThreadProjection: createCatalogueControlProjection(() => AppStore.getThreadCatalogue())
+      },
+      // The main window may already exist (created above), so the window alone
+      // no longer says that start-up has finished.
+      {
+        hasWindow: () => BrowserWindow.getAllWindows().length > 0,
+        whenHostReady: (start) => mainReadyGate.runWhenReleased(start)
+      }
+    )
     try {
       await regenerableHistoryByteStore.initializeStrict(
         AppStore.getPendingHistoryDeletion()?.operationId
@@ -57622,7 +57653,7 @@ if (isGeminiMcpBridgeProcess) {
       )
     })
 
-    app.on('browser-window-created', (_, window) => {
+    const adoptBrowserWindow = (window: BrowserWindow): void => {
       optimizer.watchWindowShortcuts(window)
       const webContentsId = window.webContents.id
       const rendererCrashRecovery = new RendererCrashRecovery(window, {
@@ -57736,7 +57767,11 @@ if (isGeminiMcpBridgeProcess) {
           })
         }
       })
-    })
+    }
+    app.on('browser-window-created', (_, window) => adoptBrowserWindow(window))
+    // The main window created at the top of this block predates the listener
+    // above, so it is adopted here instead of going without these handlers.
+    for (const window of BrowserWindow.getAllWindows()) adoptBrowserWindow(window)
 
     // Phase E3: Bridge Networking — detection + status for the Settings panel.
     // Available Tailscale results are cached for 5 seconds; unavailable results
@@ -65091,8 +65126,15 @@ if (isGeminiMcpBridgeProcess) {
       restartHost: () => void restartHostFromMenu(),
       getKeyBindings: () => AppStore.getSettings().keyCommandBindings
     })
-    const openedForDeferredSecondInstance = startupWindowGate.release(createWindow)
-    if (!openedForDeferredSecondInstance && !tuiHeadlessHostSession.isHeadless) createWindow()
+    // Every handler the renderer can reach is registered: let a window that
+    // was created early talk to main, and create one only if none exists yet.
+    startupMilestones.mark('main-ready')
+    mainReadyGate.release()
+    const ensureMainWindow = (): void => {
+      if (desktopWindows.all().length === 0) createWindow()
+    }
+    const openedForDeferredSecondInstance = startupWindowGate.release(ensureMainWindow)
+    if (!openedForDeferredSecondInstance && !tuiHeadlessHostSession.isHeadless) ensureMainWindow()
     // The pre-window recovery above settled only the most recent candidates so
     // this window could paint in seconds. Complete the same sweeps over the
     // full candidate set once the first frame is up (immediately when
@@ -65177,7 +65219,14 @@ if (isGeminiMcpBridgeProcess) {
     })
     scheduleDeferredBootSweeps({
       headless: tuiHeadlessHostSession.isHeadless,
-      onFirstPaint: (onPaint) => mainWindow?.webContents.once('did-finish-load', onPaint),
+      onFirstPaint: (onPaint) => {
+        const contents = mainWindow?.webContents
+        if (!contents) return
+        // A window created early may already have loaded; `once` would then
+        // never fire and the sweeps would sit on the paint-timeout backstop.
+        if (contents.isLoading()) contents.once('did-finish-load', onPaint)
+        else setTimeout(onPaint, DEFERRED_BOOT_SWEEP_AFTER_LOAD_GRACE_MS)
+      },
       paintTimeoutMs: DEFERRED_BOOT_SWEEP_PAINT_TIMEOUT_MS,
       runFullSweeps: runDeferredBootSweeps
     })

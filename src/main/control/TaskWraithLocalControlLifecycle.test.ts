@@ -177,6 +177,69 @@ describe('TaskWraith local-control bootstrap lifecycle', () => {
     expect(stopSync).toHaveBeenCalledTimes(1)
   })
 
+  it('waits for the host when the first window was created before installation', async () => {
+    const userDataPath = await createTemporaryUserDataPath('early-window-')
+    const app = createApp(userDataPath)
+    const stopSync = vi.fn()
+    startTaskWraithLocalControl.mockResolvedValue({ stopSync } as unknown as LocalControlServer)
+    let releaseHost: () => void = () => undefined
+    const whenHostReady = vi.fn((start: () => void) => {
+      releaseHost = start
+    })
+
+    await installTaskWraithLocalControl(
+      app as never,
+      executorFactory,
+      {},
+      {
+        hasWindow: () => true,
+        whenHostReady
+      }
+    )
+    await new Promise((resolve) => setImmediate(resolve))
+    // The window exists, but bootstrap still owns the main loop.
+    expect(whenHostReady).toHaveBeenCalledOnce()
+    expect(startTaskWraithLocalControl).not.toHaveBeenCalled()
+    // No listener is left for a later window to start a second time.
+    expect(app.listenerCount('browser-window-created')).toBe(0)
+
+    releaseHost()
+    await vi.waitFor(() => expect(startTaskWraithLocalControl).toHaveBeenCalledTimes(1))
+    releaseHost()
+    app.emit('browser-window-created')
+    await new Promise((resolve) => setImmediate(resolve))
+    expect(startTaskWraithLocalControl).toHaveBeenCalledTimes(1)
+  })
+
+  it('still needs a window when the host is ready first, and never starts after quit', async () => {
+    const userDataPath = await createTemporaryUserDataPath('late-window-')
+    const app = createApp(userDataPath)
+    const stopSync = vi.fn()
+    startTaskWraithLocalControl.mockResolvedValue({ stopSync } as unknown as LocalControlServer)
+    const pending: Array<() => void> = []
+
+    await installTaskWraithLocalControl(
+      app as never,
+      executorFactory,
+      {},
+      {
+        hasWindow: () => false,
+        whenHostReady: (start) => void pending.push(start)
+      }
+    )
+    await new Promise((resolve) => setImmediate(resolve))
+    // A headless host has no window: nothing asks for readiness yet.
+    expect(pending).toHaveLength(0)
+    expect(startTaskWraithLocalControl).not.toHaveBeenCalled()
+
+    app.emit('browser-window-created')
+    expect(pending).toHaveLength(1)
+    app.emit('will-quit')
+    pending[0]()
+    await new Promise((resolve) => setImmediate(resolve))
+    expect(startTaskWraithLocalControl).not.toHaveBeenCalled()
+  })
+
   it('logs one startup failure and does not retry on later windows', async () => {
     const userDataPath = await createTemporaryUserDataPath('failure-')
     const app = createApp(userDataPath)

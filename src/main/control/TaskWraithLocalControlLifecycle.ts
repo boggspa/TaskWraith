@@ -18,6 +18,20 @@ type TaskWraithLocalControlExecutorFactory = () => TaskWraithLocalControlExecuto
 type TaskWraithLocalControlApp = Pick<App, 'getPath' | 'getVersion' | 'once' | 'removeListener'>
 
 /**
+ * Where the composition root says the host can serve a client. The first
+ * window used to be created only after `whenReady` had finished, so the window
+ * alone marked that point. The main window is now created at the start of
+ * `whenReady` (see `src/shared/mainReadyGate.ts`), possibly before this module
+ * is installed, so the root supplies both halves explicitly.
+ */
+export interface TaskWraithLocalControlReadiness {
+  /** True when the first window was created before installation. */
+  hasWindow: () => boolean
+  /** Runs `start` once start-up has finished: at once when it already has. */
+  whenHostReady: (start: () => void) => void
+}
+
+/**
  * Owns the Electron lifecycle seam for the TUI host. Keeping this here leaves
  * main/index.ts as composition wiring while the local-control implementation,
  * shutdown guarantees, and action adaptation remain independently testable.
@@ -28,11 +42,16 @@ type TaskWraithLocalControlApp = Pick<App, 'getPath' | 'getVersion' | 'once' | '
  * that socket but the host cannot consume even its first frame until bootstrap
  * finishes. Install the listeners synchronously, then start in a microtask
  * after `browser-window-created` so discovery describes a serviceable host.
+ *
+ * With `readiness`, a window is still required, and the start additionally
+ * waits for `whenHostReady`: a window that exists while bootstrap is still
+ * running must not publish discovery either.
  */
 export function installTaskWraithLocalControl(
   app: TaskWraithLocalControlApp,
   executor: TaskWraithLocalControlExecutorFactory,
-  history: Pick<TaskWraithControlFacadeOptions, 'getThreadProjection' | 'store'> = {}
+  history: Pick<TaskWraithControlFacadeOptions, 'getThreadProjection' | 'store'> = {},
+  readiness?: TaskWraithLocalControlReadiness
 ): Promise<void> {
   let server: LocalControlServer | null = null
   let startPromise: Promise<LocalControlServer | null> | null = null
@@ -78,10 +97,15 @@ export function installTaskWraithLocalControl(
       })
   }
 
+  const startWhenHostReady = () => {
+    if (readiness) readiness.whenHostReady(start)
+    else start()
+  }
+
   const stop = () => {
     if (stopped) return
     stopped = true
-    app.removeListener('browser-window-created', start)
+    app.removeListener('browser-window-created', startWhenHostReady)
     process.removeListener('exit', stop)
     const startedServer = server
     server = null
@@ -93,7 +117,8 @@ export function installTaskWraithLocalControl(
     }
   }
 
-  app.once('browser-window-created', start)
+  if (readiness?.hasWindow()) startWhenHostReady()
+  else app.once('browser-window-created', startWhenHostReady)
   app.once('will-quit', stop)
   process.once('exit', stop)
   return Promise.resolve()

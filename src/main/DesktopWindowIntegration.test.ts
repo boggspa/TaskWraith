@@ -4,7 +4,9 @@ import { join } from 'node:path'
 import { runInNewContext } from 'node:vm'
 import ts from 'typescript'
 import { describe, expect, it, vi } from 'vitest'
+import { AWAIT_MAIN_READY_ARG } from '../shared/mainReadyGate'
 import { DesktopWindowRegistry } from './DesktopWindowRegistry'
+import { MainReadyGate } from './startup/MainReadyGate'
 
 // Execute the real composition-root factory with Electron's lifecycle replaced
 // by controllable windows. Importing index.ts would boot providers and stores.
@@ -16,11 +18,19 @@ const factory = ts.transpileModule(
   { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS } }
 ).outputText
 
-function setup() {
+function setup(options: { mainReady?: boolean } = {}) {
   let nextId = 0
+  // Synchronous deferral: release() then flushes its queued work in the test.
+  const mainReadyGate = new MainReadyGate({ defer: (run) => run() })
+  if (options.mainReady !== false) mainReadyGate.release()
   class FakeWindow extends EventEmitter {
     id = ++nextId
     destroyed = false
+    additionalArguments: string[]
+    constructor(config: { webPreferences: { additionalArguments: string[] } }) {
+      super()
+      this.additionalArguments = config.webPreferences.additionalArguments
+    }
     show = vi.fn()
     maximize = vi.fn()
     isDestroyed = () => this.destroyed
@@ -53,6 +63,10 @@ function setup() {
     URL,
     console,
     startupMilestones: { mark: noop, report: noop },
+    mainReadyGate,
+    AWAIT_MAIN_READY_ARG,
+    encodeBootUiSnapshotArg: () => '--taskwraith-boot-ui=e30',
+    extractBootUiSnapshot: () => ({}),
     tuiHeadlessHostSession: { isHeadless: false },
     AppStore: { getSettings: () => ({}) },
     resolveNativeVibrancy: () => undefined,
@@ -62,7 +76,7 @@ function setup() {
     attachSpellcheckContextTracking: noop,
     deferredProjectReferenceReconciler: null,
     managedRunConfiguredProviderDiscovery: { start: noop },
-    emitDueScheduledTasks: noop,
+    emitDueScheduledTasks: vi.fn(),
     appShellStatsService: { start: vi.fn(), stop: vi.fn() },
     isMainWindowStatsActive: () => true,
     noteFirstPaintForExternalUsagePrewarm: noop,
@@ -104,6 +118,31 @@ describe('desktop window composition', () => {
     expect(deps.teardownCanvasSurfacesForWindowClose).not.toHaveBeenCalled()
     second.close()
     expect(deps.appShellStatsService.stop).toHaveBeenCalledOnce()
+  })
+
+  it('shows a window created during start-up at once and holds post-start work for the gate', () => {
+    const deps = setup({ mainReady: false })
+    const early = deps.create()
+    expect(early.additionalArguments).toEqual(['--taskwraith-boot-ui=e30', AWAIT_MAIN_READY_ARG])
+
+    early.emit('ready-to-show')
+    expect(early.show).toHaveBeenCalledOnce()
+    expect(deps.appShellStatsService.start).not.toHaveBeenCalled()
+    expect(deps.emitDueScheduledTasks).not.toHaveBeenCalled()
+
+    deps.mainReadyGate.release()
+    expect(deps.appShellStatsService.start).toHaveBeenCalledOnce()
+    expect(deps.emitDueScheduledTasks).toHaveBeenCalledOnce()
+  })
+
+  it('leaves a window created after start-up ungated and runs its post-paint work at once', () => {
+    const deps = setup()
+    const late = deps.create()
+    expect(late.additionalArguments).toEqual(['--taskwraith-boot-ui=e30'])
+    late.emit('ready-to-show')
+    expect(late.show).toHaveBeenCalledOnce()
+    expect(deps.appShellStatsService.start).toHaveBeenCalledOnce()
+    expect(deps.emitDueScheduledTasks).toHaveBeenCalledOnce()
   })
 
   it('persists bounds and applies appearance to the window that emitted the event', () => {

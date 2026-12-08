@@ -601,6 +601,11 @@ export const IPC_ARGUMENT_SCHEMAS: Record<string, ArgSpec[]> = {
   // takes no renderer-supplied parameters so it cannot be steered.
   'startup-authority:get': [],
   'startup-authority:retry': [],
+  // Argument-free: a window created while main is still starting waits on this
+  // one answer before its preload forwards any other IPC
+  // (src/shared/mainReadyGate.ts). Without this entry the wait is rejected and
+  // that window reaches handlers that are not registered yet.
+  'startup:await-main-ready': [],
   'git:stage': ['optionalObject'],
   'git:unstage': ['optionalObject'],
   'git:commit': ['optionalObject'],
