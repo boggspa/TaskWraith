@@ -23,6 +23,41 @@ function parseMessageTimestampMs(timestamp: string | undefined): number {
   return Number.isFinite(ms) ? ms : 0
 }
 
+interface LastUserMessageMsEntry {
+  length: number
+  last: ChatMessage | undefined
+  ms: number
+}
+
+/**
+ * Memo for the O(messages) scan below, keyed by the messages ARRAY.
+ *
+ * The sidebar sorts every workspace list on every render, and its comparator
+ * asks for this key twice per comparison. Unmemoized, each call re-ran
+ * `Date.parse` over every message of every hydrated chat: profiled at ~40 ms
+ * of a ~90 ms warm thread switch with just two 400-message threads hydrated,
+ * and it recurs on every streamed update that re-renders the sidebar.
+ *
+ * Renderer updaters replace the array instead of mutating it (copy-on-write),
+ * so identity is the key. Length + last element are re-checked anyway, so an
+ * in-place append can never serve a stale key.
+ */
+const lastUserMessageMsByArray = new WeakMap<readonly ChatMessage[], LastUserMessageMsEntry>()
+
+function lastGenuineUserMessageMs(messages: readonly ChatMessage[]): number {
+  const last = messages[messages.length - 1]
+  const cached = lastUserMessageMsByArray.get(messages)
+  if (cached && cached.length === messages.length && cached.last === last) return cached.ms
+  let lastUserMs = 0
+  for (const message of messages) {
+    if (!isUserRecencyMessage(message)) continue
+    const ms = parseMessageTimestampMs(message.timestamp)
+    if (ms > lastUserMs) lastUserMs = ms
+  }
+  lastUserMessageMsByArray.set(messages, { length: messages.length, last, ms: lastUserMs })
+  return lastUserMs
+}
+
 /**
  * Recents rank key: last genuine user compose time, not live write recency.
  *
@@ -33,12 +68,9 @@ function parseMessageTimestampMs(timestamp: string | undefined): number {
  * actually sends.
  */
 export function chatRecentsSortKeyMs(chat: ChatRecord): number {
-  let lastUserMs = 0
-  for (const message of chat.messages || []) {
-    if (!isUserRecencyMessage(message)) continue
-    const ms = parseMessageTimestampMs(message.timestamp)
-    if (ms > lastUserMs) lastUserMs = ms
-  }
+  const messages = chat.messages
+  const lastUserMs =
+    Array.isArray(messages) && messages.length > 0 ? lastGenuineUserMessageMs(messages) : 0
   if (lastUserMs > 0) return lastUserMs
 
   // Prefer createdAt over updatedAt so empty/new chats do not reshuffle while

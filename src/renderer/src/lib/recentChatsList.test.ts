@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { ChatMessage, ChatRecord } from '../../../main/store/types'
 import { chatRecentsSortKeyMs, selectRecentChats } from './recentChatsList'
 
@@ -229,6 +229,10 @@ describe('selectRecentChats', () => {
 })
 
 describe('chatRecentsSortKeyMs', () => {
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
+
   it('uses the latest genuine user message timestamp', () => {
     const key = chatRecentsSortKeyMs(
       chat({
@@ -242,5 +246,46 @@ describe('chatRecentsSortKeyMs', () => {
       })
     )
     expect(key).toBe(Date.parse('1970-01-01T00:00:00.400Z'))
+  })
+
+  it('memoizes the transcript scan per messages array (no re-parse on repeat sorts)', () => {
+    const messages = Array.from({ length: 200 }, (_, index) =>
+      index % 2 === 0
+        ? userMessage(new Date(1_000 + index).toISOString(), { id: `u-${index}` })
+        : assistantMessage(new Date(1_000 + index).toISOString())
+    )
+    const record = chat({ messages })
+    const expected = Date.parse(new Date(1_000 + 198).toISOString())
+    expect(chatRecentsSortKeyMs(record)).toBe(expected)
+
+    const parse = vi.spyOn(Date, 'parse')
+    for (let i = 0; i < 50; i += 1) {
+      expect(chatRecentsSortKeyMs(record)).toBe(expected)
+      // A new record object sharing the same transcript array is still a hit.
+      expect(chatRecentsSortKeyMs({ ...record, updatedAt: 9_000 + i })).toBe(expected)
+    }
+    expect(parse).not.toHaveBeenCalled()
+  })
+
+  it('recomputes for a copy-on-write append that adds a newer user message', () => {
+    const first = [userMessage('1970-01-01T00:00:00.100Z')]
+    const record = chat({ messages: first })
+    expect(chatRecentsSortKeyMs(record)).toBe(100)
+    const appended = [...first, userMessage('1970-01-01T00:00:00.700Z')]
+    expect(chatRecentsSortKeyMs({ ...record, messages: appended })).toBe(700)
+    // The original array keeps its own key.
+    expect(chatRecentsSortKeyMs(record)).toBe(100)
+  })
+
+  it('never serves a stale key after an in-place append to the same array', () => {
+    const messages = [userMessage('1970-01-01T00:00:00.100Z')]
+    const record = chat({ messages })
+    expect(chatRecentsSortKeyMs(record)).toBe(100)
+    messages.push(userMessage('1970-01-01T00:00:00.900Z'))
+    expect(chatRecentsSortKeyMs(record)).toBe(900)
+  })
+
+  it('falls back to createdAt for summary rows with no transcript', () => {
+    expect(chatRecentsSortKeyMs(chat({ createdAt: 42, updatedAt: 99, messages: [] }))).toBe(42)
   })
 })
