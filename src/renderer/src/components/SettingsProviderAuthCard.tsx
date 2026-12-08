@@ -13,6 +13,12 @@ export interface SettingsProviderAuthCardProps {
   summary: ProviderAuthSummary
   description: string
   optional?: boolean
+  /**
+   * Rendered inside a Settings → Providers row, which already shows the logo,
+   * name and status line: drop that header and status so they are not shown
+   * twice. The card keeps its classes and data-provider for styling and tests.
+   */
+  embedded?: boolean
   children?: React.ReactNode
 }
 
@@ -22,6 +28,7 @@ export function SettingsProviderAuthCard({
   summary,
   description,
   optional,
+  embedded,
   children
 }: SettingsProviderAuthCardProps): React.JSX.Element {
   // The status dot has CSS for signed-in / partial / not-available only.
@@ -37,6 +44,18 @@ export function SettingsProviderAuthCard({
       : (provider === 'cursor' || provider === 'grok') && summary.variant === 'partial'
         ? 'signed-in'
         : summary.variant
+  if (embedded) {
+    return (
+      <article
+        className={`settings-provider-auth-card settings-provider-auth-card-embedded settings-provider-auth-card-${summary.variant} provider-${provider}`}
+        data-provider={provider}
+      >
+        <p className="settings-provider-auth-description">{description}</p>
+        {summary.hint && <p className="settings-provider-auth-hint">{summary.hint}</p>}
+        {children && <div className="settings-provider-auth-body">{children}</div>}
+      </article>
+    )
+  }
   return (
     <article
       className={`settings-provider-auth-card settings-provider-auth-card-${summary.variant} provider-${provider}`}

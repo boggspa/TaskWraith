@@ -8,16 +8,29 @@ import { SettingsDiffStatColorControl } from './SettingsDiffStatColorControl'
 import { SettingsDiffStatPreview } from './SettingsDiffStatPreview'
 import { SettingsProviderAuthCard } from './SettingsProviderAuthCard'
 import {
-  SETTINGS_PROVIDER_RAIL_ORDER,
-  SettingsProviderRail,
-  readSettingsProviderRailBrowserStorage,
-  rememberSettingsProviderRailSelection,
-  resolveInitialSettingsProviderRailSelection,
-  settingsProviderRailPaneId,
-  settingsProviderRailTabId,
-  type SettingsProviderRailEntry,
-  type SettingsProviderRailId
-} from './SettingsProviderRail'
+  SETTINGS_PROVIDER_LIST_ORDER,
+  SETTINGS_PROVIDERS_ROW_IDS,
+  isSettingsProviderConnected,
+  isSettingsProviderPaused,
+  partitionSettingsProviderEntries,
+  readSettingsProvidersBrowserStorage,
+  rememberSettingsProvidersOpenRow,
+  resolveInitialSettingsProvidersOpenRow,
+  settingsProviderLightVariant,
+  settingsProviderSetupLabel,
+  settingsRowMatchesQuery,
+  type SettingsProviderListEntry,
+  type SettingsProvidersRowId
+} from './settings/settingsProviderList'
+import {
+  SettingsDisclosureGlyph,
+  SettingsDisclosureGroup,
+  SettingsDisclosureRow,
+  SettingsDisclosureSectionLabel,
+  SettingsDisclosureToolbar
+} from './settings/SettingsDisclosureRows'
+import { ProviderBrandLogoIcon } from './icons/ProviderBrandLogo'
+import { ApiKeyRequiredIcon } from './icons/ApiKeyRequiredIcon'
 import { SettingsSharedAccentControl } from './SettingsSharedAccentControl'
 import { ThemeAppearancePreviewStack } from './ThemeAppearancePreviewStack'
 import type {
@@ -340,8 +353,8 @@ export type { RuntimeProfileFormState } from './settings/runtimeProfileForm'
 type ProviderCliUpgradeState = 'idle' | 'opening' | 'opened' | 'error'
 type AuditBundleExportScope = 'all' | 'workspace' | 'chat' | 'run'
 
-/** Element-id prefix joining the Providers rail tabs to their pane. */
-const PROVIDER_RAIL_ID_PREFIX = 'settings-provider-rail'
+/** Element-id prefix joining each Providers row header to its body. */
+const PROVIDERS_ROW_ID_PREFIX = 'settings-providers-row'
 
 interface SettingsPanelProps {
   mode: AppearanceMode
@@ -486,9 +499,9 @@ interface SettingsPanelProps {
   cursorProviderAvailable?: boolean
   grokProviderAvailable?: boolean
   /**
-   * Which Providers-tab rail entry is selected on first render, when it names
-   * a live rail entry. Wins over the per-viewer remembered tab; omitted, the
-   * rail opens on the remembered tab or its first entry.
+   * Which Providers-tab row is open on first render, when it names a provider
+   * or page section row. Wins over the per-viewer remembered row; omitted, the
+   * page opens the remembered row or none. (Name kept from the old icon rail.)
    */
   defaultProviderRailSelection?: string
   claudeLoginState?: 'idle' | 'loading' | 'success' | 'error'
@@ -1135,20 +1148,21 @@ export function SettingsPanel({
   const usageSummary = useUsageSummary(usageSummaryFallback)
   const [claudeKeyInput, setClaudeKeyInput] = useState('')
   const [kimiKeyInput, setKimiKeyInput] = useState('')
-  // Providers tab: which rail entry's pane is open. Seeded once — an explicit
-  // default, else the per-viewer remembered tab, else the first entry (which
+  // Providers tab: which row is open (one at a time, or none). Seeded once —
+  // an explicit default, else the per-viewer remembered row, else none (which
   // is also what SSR renders, since there is no storage there).
-  const [providerRailSelection, setProviderRailSelection] = useState<SettingsProviderRailId>(
-    () =>
-      resolveInitialSettingsProviderRailSelection(
-        SETTINGS_PROVIDER_RAIL_ORDER.map((entry) => entry.id),
-        defaultProviderRailSelection,
-        readSettingsProviderRailBrowserStorage()
-      )
+  const [providersOpenRow, setProvidersOpenRow] = useState<SettingsProvidersRowId | null>(() =>
+    resolveInitialSettingsProvidersOpenRow(
+      SETTINGS_PROVIDERS_ROW_IDS,
+      defaultProviderRailSelection,
+      readSettingsProvidersBrowserStorage()
+    )
   )
-  const selectProviderRailEntry = (id: SettingsProviderRailId): void => {
-    setProviderRailSelection(id)
-    rememberSettingsProviderRailSelection(id)
+  const [providersFilter, setProvidersFilter] = useState('')
+  const toggleProvidersRow = (id: SettingsProvidersRowId): void => {
+    const next = providersOpenRow === id ? null : id
+    setProvidersOpenRow(next)
+    rememberSettingsProvidersOpenRow(next)
   }
   // Optional host CLI presence for the Providers tab's tools card. Probed
   // through MAIN so the answer matches what GitService will actually resolve,
@@ -2228,8 +2242,8 @@ export function SettingsPanel({
       'binaryPath' in antigravityStatus &&
       antigravityStatus.binaryPath
   )
-  const providerRailLabels: Partial<
-    Record<SettingsProviderRailId, { label: string; summary: ProviderAuthSummary }>
+  const providerListLabels: Partial<
+    Record<ProviderId, { label: string; summary: ProviderAuthSummary }>
   > = {
     codex: { label: 'Codex', summary: codexAuthSummary },
     claude: { label: 'Claude', summary: claudeAuthSummary },
@@ -2243,10 +2257,6 @@ export function SettingsPanel({
       summary: { variant: 'not-signed-in', statusText: 'Upstream API keys', hint: '' }
     },
     mistral: { label: 'Mistral', summary: mistralAuthSummary },
-    'api-usage': {
-      label: 'API usage',
-      summary: { variant: 'not-signed-in', statusText: 'Usage and credit anchors', hint: '' }
-    },
     antigravity: {
       label: 'AntiGravity',
       summary: {
@@ -2256,11 +2266,10 @@ export function SettingsPanel({
       }
     }
   }
-  const providerRailEntries: SettingsProviderRailEntry[] = SETTINGS_PROVIDER_RAIL_ORDER.map(
-    ({ id, group }) => ({
+  const providerListEntries: SettingsProviderListEntry[] = SETTINGS_PROVIDER_LIST_ORDER.map(
+    (id) => ({
       id,
-      group,
-      ...(providerRailLabels[id] ?? {
+      ...(providerListLabels[id] ?? {
         label: id,
         summary: { variant: 'not-signed-in', statusText: 'Not checked yet', hint: '' }
       })
@@ -2795,6 +2804,1571 @@ export function SettingsPanel({
     } finally {
       setDeleteHistoryPending(false)
     }
+  }
+  // ── Providers tab ────────────────────────────────────────────────────
+  // Provider Hub's Providers layout: provider rows split into Connected and
+  // Available, then the command-line and cross-provider sections in the same
+  // row style. One row is open at a time; only the open row renders its body.
+  const providersOpenProvider: ProviderId | null =
+    providersOpenRow && (SETTINGS_PROVIDER_LIST_ORDER as readonly string[]).includes(providersOpenRow)
+      ? (providersOpenRow as ProviderId)
+      : null
+  const renderOpenProviderBody = (openRow: ProviderId): React.JSX.Element => (
+    <>
+      {openRow === 'codex' && (
+      <SettingsProviderAuthCard
+        embedded
+        provider="codex"
+        label="Codex"
+        summary={codexAuthSummary}
+        description="OpenAI Codex CLI for fast shell and agentic work."
+      >
+        <div className="settings-provider-auth-command">
+          <code>TaskWraith Codex sign-in</code>
+          <span>Run once for the private Codex home used only by TaskWraith.</span>
+        </div>
+        <div className="settings-provider-auth-action-row">
+          {onProviderLogin && (
+            <PillButton
+              size="compact"
+              variant="primary"
+              onClick={() => onProviderLogin('codex')}
+            >
+              Open Terminal to sign in
+            </PillButton>
+          )}
+          {onProviderLogout && (
+            <PillButton
+              size="compact"
+              variant="danger"
+              onClick={() => onProviderLogout('codex')}
+            >
+              Open Terminal to sign out
+            </PillButton>
+          )}
+          {onRefreshProviderStatus && (
+            <PillButton
+              size="compact"
+              variant="ghost"
+              onClick={() => onRefreshProviderStatus('codex')}
+            >
+              Refresh sign-in status
+            </PillButton>
+          )}
+          {renderProviderUpgradeButton('codex')}
+        </div>
+        {renderProviderUpgradeFootnote('codex')}
+        <label className="settings-service-row">
+          <span>Use my existing Codex sign-in</span>
+          <input
+            type="checkbox"
+            checked={codexReuseExistingLogin}
+            onChange={(e) => updateCodexReuseExistingLogin(e.target.checked)}
+          />
+        </label>
+        <p className="settings-hint">
+          TaskWraith keeps its own Codex home, so signing in with <code>codex login</code>{' '}
+          in a terminal does not sign you in here. Turn this on to borrow the credential
+          from <code>~/.codex</code> for as long as Codex is running, instead of holding a
+          second sign-in that can log you out of the ChatGPT app. TaskWraith then reads and
+          writes that file, and any refresh is written straight back so your own CLI keeps
+          working. Off by default.
+        </p>
+        <SettingsDisclosureSectionLabel>Accounts</SettingsDisclosureSectionLabel>
+        <ProviderAccountsSection provider="codex" />
+        <ProviderKeyAccountsSection provider="codex" />
+        <SettingsDisclosureSectionLabel>Usage reporting</SettingsDisclosureSectionLabel>
+        <div className="settings-provider-auth-action-row">
+          <PillButton
+            size="compact"
+            variant="secondary"
+            onClick={onImportCodexUsageCredential}
+          >
+            Import usage session
+          </PillButton>
+          {codexUsageConfigured && (
+            <PillButton
+              size="compact"
+              variant="danger"
+              onClick={onClearCodexUsageCredential}
+            >
+              Clear usage session
+            </PillButton>
+          )}
+        </div>
+        <ApiUsageKeyField provider="openai" />
+        <SettingsDisclosureSectionLabel>Sandbox</SettingsDisclosureSectionLabel>
+        <label className="settings-service-row">
+          <span>Codex sandbox fallback</span>
+          <select
+            className="settings-select"
+            value={codexSandboxFallback}
+            disabled={codexSandboxFallbackManagedLocked}
+            onChange={(e) => {
+              if (codexSandboxFallbackManagedLocked) return
+              onChange({ codexSandboxFallback: e.target.value as CodexSandboxFallbackMode })
+            }}
+          >
+            {CODEX_SANDBOX_FALLBACK_OPTIONS.map((option) => (
+              <option key={option.value} value={option.value}>
+                {option.label}
+              </option>
+            ))}
+          </select>
+        </label>
+        <p className="settings-hint">
+          When Codex hits a Swift/Xcode sandbox/tooling collision, TaskWraith can ask to
+          rerun that exact command once from the host process.
+        </p>
+        {codexSandboxFallbackManagedLocked && (
+          <p className="settings-hint">
+            Codex sandbox fallback is managed by organization policy.
+          </p>
+        )}
+        {renderProviderPauseControls('codex')}
+      </SettingsProviderAuthCard>
+      )}
+
+      {openRow === 'claude' && (
+      <SettingsProviderAuthCard
+        embedded
+        provider="claude"
+        label="Claude"
+        summary={claudeAuthSummary}
+        description="Claude Code / Anthropic API for careful edits and long reasoning."
+      >
+        <div className="settings-provider-auth-action-row">
+          <PillButton
+            size="compact"
+            variant="primary"
+            disabled={claudeLoginState === 'loading'}
+            onClick={onTriggerClaudeLogin}
+          >
+            {claudeLoginState === 'loading'
+              ? 'Opening browser...'
+              : 'Login with Claude'}
+          </PillButton>
+          {onProviderLogout && (
+            <PillButton
+              size="compact"
+              variant="danger"
+              onClick={() => onProviderLogout('claude')}
+            >
+              Sign out
+            </PillButton>
+          )}
+          {renderProviderUpgradeButton('claude')}
+          {claudeAuthStatus?.apiKeyConfigured && onClearClaudeApiKey && (
+            <PillButton size="compact" variant="danger" onClick={onClearClaudeApiKey}>
+              Clear API key
+            </PillButton>
+          )}
+        </div>
+        {renderProviderUpgradeFootnote('claude')}
+        <SettingsDisclosureSectionLabel>Accounts</SettingsDisclosureSectionLabel>
+        <ProviderAccountsSection provider="claude" />
+        <SettingsDisclosureSectionLabel>Credential</SettingsDisclosureSectionLabel>
+        {claudeAuthStatus && (
+          <div
+            style={{
+              display: 'flex',
+              flexDirection: 'column',
+              alignItems: 'flex-start',
+              gap: 'var(--space-sm)',
+              marginBottom: 'var(--space-xs)'
+            }}
+          >
+            {!claudeAuthStatus.available ? (
+              <span style={{ fontSize: '0.78rem', color: 'var(--text-secondary)' }}>
+                ● Binary not found
+              </span>
+            ) : claudeAuthStatus.apiKeyConfigured ? (
+              <span style={{ fontSize: '0.78rem', color: 'var(--accent)' }}>
+                ● API key configured
+              </span>
+            ) : claudeAuthStatus.authState &&
+              !['not logged in', 'not authenticated', 'unauthenticated', 'error'].some(
+                (p) => claudeAuthStatus.authState.toLowerCase().includes(p)
+              ) ? (
+              <span style={{ fontSize: '0.78rem', color: 'var(--color-success, #3fb950)' }}>
+                ● Authenticated
+              </span>
+            ) : (
+              <span style={{ fontSize: '0.78rem', color: 'var(--color-warning, #d29922)' }}>
+                ● Not authenticated
+              </span>
+            )}
+            {claudeAuthStatus.version && (
+              <span style={{ fontSize: '0.75rem', color: 'var(--text-tertiary)' }}>
+                {claudeAuthStatus.version}
+              </span>
+            )}
+          </div>
+        )}
+
+        {/* Sign-in is the Login button in the action row above; this
+            section keeps the API-key / CLI-path controls plus the shared
+            login-state feedback (which reflects that single Login button). */}
+        {(claudeLoginState === 'success' || claudeLoginState === 'error') && (
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: 'var(--space-sm)',
+              flexWrap: 'wrap',
+              marginBottom: 'var(--space-xs)'
+            }}
+          >
+            {claudeLoginState === 'success' && (
+              <span
+                className="settings-hint"
+                style={{ margin: 0, color: 'var(--color-success, #3fb950)' }}
+              >
+                Browser opened
+              </span>
+            )}
+            {claudeLoginState === 'error' && (
+              <span
+                className="settings-hint"
+                style={{ margin: 0, color: 'var(--color-danger, #f85149)' }}
+              >
+                Login failed — check CLI is installed
+              </span>
+            )}
+          </div>
+        )}
+        {/* The billing lane is an explicit choice, never implied by a
+            stored key: Subscription keeps the key inert; API key runs
+            PAYG. The select reads the persisted mode resolved against
+            key presence so it shows the lane that will actually run. */}
+        <label className="settings-label" htmlFor="claude-auth-mode-select">
+          Default Claude connection
+        </label>
+        <select
+          id="claude-auth-mode-select"
+          className="settings-select"
+          data-testid="claude-auth-mode"
+          value={resolveClaudeRunLane({
+            claudeAuthMode,
+            apiKeyConfigured: claudeAuthStatus?.apiKeyConfigured === true
+          })}
+          onChange={(e) => onChange({ claudeAuthMode: e.target.value as ClaudeAuthMode })}
+          style={{ marginBottom: 'var(--space-xs)' }}
+        >
+          <option value="subscription">
+            Subscription — Claude Code login (active account above)
+          </option>
+          <option value="api-key" disabled={!claudeAuthStatus?.apiKeyConfigured}>
+            {claudeAuthStatus?.apiKeyConfigured
+              ? 'Anthropic API key — Console / pay-as-you-go billing'
+              : 'Anthropic API key — save a key below first'}
+          </option>
+        </select>
+        <p className="settings-hint">
+          {resolveClaudeRunLane({
+            claudeAuthMode,
+            apiKeyConfigured: claudeAuthStatus?.apiKeyConfigured === true
+          }) === 'api-key'
+            ? 'Default rows use the primary API key. Each named model row uses the connection shown in the picker.'
+            : 'Default rows use the active Claude Code login. Each named model row uses the connection shown in the picker.'}
+        </p>
+        <label className="settings-label">Anthropic API key</label>
+        <div
+          style={{
+            display: 'flex',
+            gap: 'var(--space-sm)',
+            marginBottom: 'var(--space-xs)'
+          }}
+        >
+          <input
+            className="settings-select"
+            type="password"
+            value={claudeKeyInput}
+            disabled={claudeApiKeyStorageUnavailable}
+            onChange={(e) => setClaudeKeyInput(e.target.value)}
+            placeholder={
+              claudeAuthStatus?.apiKeyConfigured ? '••••••••••• (saved)' : 'sk-ant-...'
+            }
+            style={{ flex: 1 }}
+          />
+          <PillButton
+            size="compact"
+            variant="primary"
+            disabled={!claudeKeyInput.trim() || claudeApiKeyStorageUnavailable}
+            onClick={() => {
+              onStoreClaudeApiKey?.(claudeKeyInput)
+              setClaudeKeyInput('')
+            }}
+          >
+            Save
+          </PillButton>
+          {claudeAuthStatus?.apiKeyConfigured && (
+            <PillButton size="compact" variant="danger" onClick={onClearClaudeApiKey}>
+              Clear
+            </PillButton>
+          )}
+        </div>
+        <p className="settings-hint">
+          {claudeApiKeyStorageUnavailable
+            ? 'Secure storage is unavailable on this system, so API keys cannot be saved here.'
+            : 'Stored encrypted on this Mac. API key rows bill the Console organisation.'}
+        </p>
+        <ProviderKeyAccountsSection provider="claude" />
+
+        <SettingsDisclosureSectionLabel>Usage reporting</SettingsDisclosureSectionLabel>
+        <ApiUsageKeyField provider="anthropic" />
+
+        <label className="settings-label">Claude CLI binary</label>
+        <CommittedDraftField
+          className="settings-select"
+          committed={claudeBinaryPath}
+          onCommit={(value) => onChange({ claudeBinaryPath: value })}
+          placeholder="Auto-detect, or /Users/you/.local/bin/claude"
+        />
+        <p className="settings-hint">Optional path override.</p>
+        {renderProviderPauseControls('claude')}
+      </SettingsProviderAuthCard>
+      )}
+
+      {openRow === 'kimi' && (
+      <SettingsProviderAuthCard
+        embedded
+        provider="kimi"
+        label="Kimi"
+        summary={kimiSetupSummary}
+        description="Moonshot Kimi over managed ACP."
+        optional
+      >
+        <div className="settings-provider-auth-action-row">
+          {onProviderLogin && (
+            <PillButton
+              size="compact"
+              variant="primary"
+              onClick={() => onProviderLogin('kimi')}
+            >
+              Open Terminal to sign in
+            </PillButton>
+          )}
+          {/* Sign out removes the `kimi login` OAuth token; it is only
+              offered when that token is what authenticates runs. */}
+          {onProviderLogout && kimiOAuthSignedIn && (
+            <PillButton
+              size="compact"
+              variant="danger"
+              onClick={() => onProviderLogout('kimi')}
+            >
+              Sign out
+            </PillButton>
+          )}
+          {renderProviderUpgradeButton('kimi')}
+          {kimiAuthStatus?.apiKeyConfigured && onClearKimiApiKey && (
+            <PillButton size="compact" variant="danger" onClick={onClearKimiApiKey}>
+              Clear API key
+            </PillButton>
+          )}
+        </div>
+        <div className="settings-provider-auth-actions settings-web-session-actions">
+          <PillButton
+            size="compact"
+            variant="primary"
+            onClick={importKimiWebSession}
+            disabled={kimiWebSessionBusy}
+          >
+            {kimiWebSessionStatus?.configured ? 'Re-import web session…' : 'Import web session…'}
+          </PillButton>
+          <PillButton
+            size="compact"
+            variant="danger"
+            onClick={clearKimiWebSession}
+            disabled={kimiWebSessionBusy || kimiWebSessionStatus?.configured !== true}
+          >
+            Clear session
+          </PillButton>
+        </div>
+        {kimiWebSessionStatus?.configured ? (
+          <p className="settings-provider-auth-footnote">
+            Web session imported.
+          </p>
+        ) : null}
+        {kimiWebSessionError ? (
+          <p className="settings-provider-auth-error">{kimiWebSessionError}</p>
+        ) : null}
+        {renderProviderUpgradeFootnote('kimi')}
+        <SettingsDisclosureSectionLabel>Credential</SettingsDisclosureSectionLabel>
+        {kimiAuthStatus && (
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: 'var(--space-sm)',
+              marginBottom: 'var(--space-xs)'
+            }}
+          >
+            {!kimiAuthStatus.available ? (
+              <span style={{ fontSize: '0.78rem', color: 'var(--text-secondary)' }}>
+                {kimiAuthStatus.binaryPath
+                  ? '● Binary found — stable identity/startup/ACP compatibility checks failed'
+                  : '● Binary not found'}
+              </span>
+            ) : kimiAuthStatus.transportSupported === false ? (
+              <span style={{ fontSize: '0.78rem', color: 'var(--color-warning, #d29922)' }}>
+                ● Kimi Code detected — stable identity/startup/ACP compatibility checks
+                failed
+              </span>
+            ) : ['authenticated', 'api-key', 'oauth'].includes(
+                (kimiAuthStatus.authState || '').toLowerCase()
+              ) ? (
+              <span style={{ fontSize: '0.78rem', color: 'var(--accent)' }}>
+                ● Managed ACP authenticated ({kimiAuthStatus.authState})
+              </span>
+            ) : (kimiAuthStatus.authState || '').toLowerCase() === 'unknown' ? (
+              <span style={{ fontSize: '0.78rem', color: 'var(--color-warning, #d29922)' }}>
+                ● Managed ACP credential state not observed
+              </span>
+            ) : (
+              <span style={{ fontSize: '0.78rem', color: 'var(--color-warning, #d29922)' }}>
+                ● Managed ACP not authenticated
+              </span>
+            )}
+            <span style={{ fontSize: '0.72rem', color: 'var(--text-secondary)' }}>
+              Settings API key: {kimiAuthStatus.apiKeyConfigured ? 'saved' : 'not saved'}
+            </span>
+          </div>
+        )}
+
+        <label className="settings-label">Kimi API key</label>
+        <p
+          style={{
+            fontSize: '0.72rem',
+            color: 'var(--text-secondary)',
+            margin: '0 0 var(--space-xs)'
+          }}
+        >
+          Managed ACP authenticates from the current Kimi Code home first:{' '}
+          <code>kimi login</code> (OAuth), or a provider key in{' '}
+          <code>~/.kimi-code/config.toml</code>. When neither is present, the key saved
+          here authenticates managed runs, written only into each seat&apos;s private
+          per-turn config (it needs the Kimi Code provider a prior <code>kimi login</code>{' '}
+          provisioned). It also authorises the usage query. Structural ACP admission is
+          always enabled; compatible unreviewed runtimes run with the explicit{' '}
+          <code>unattested-development</code> label. Credentials do not bypass stable
+          identity, bounded startup, or ACP compatibility checks.
+        </p>
+        <div
+          style={{
+            display: 'flex',
+            gap: 'var(--space-sm)',
+            marginBottom: 'var(--space-xs)'
+          }}
+        >
+          <input
+            className="settings-select"
+            type="password"
+            value={kimiKeyInput}
+            disabled={kimiApiKeyStorageUnavailable}
+            onChange={(e) => setKimiKeyInput(e.target.value)}
+            placeholder={
+              kimiAuthStatus?.apiKeyConfigured ? '••••••••••• (saved)' : 'moonshot-...'
+            }
+            style={{ flex: 1 }}
+          />
+          <PillButton
+            size="compact"
+            variant="primary"
+            disabled={!kimiKeyInput.trim() || kimiApiKeyStorageUnavailable}
+            onClick={() => {
+              onStoreKimiApiKey?.(kimiKeyInput)
+              setKimiKeyInput('')
+            }}
+          >
+            Save
+          </PillButton>
+          {kimiAuthStatus?.apiKeyConfigured && (
+            <PillButton size="compact" variant="danger" onClick={onClearKimiApiKey}>
+              Clear
+            </PillButton>
+          )}
+        </div>
+        <p className="settings-hint">
+          {kimiApiKeyStorageUnavailable
+            ? 'Secure storage is unavailable on this system, so API keys cannot be saved here.'
+            : 'Optional Kimi API key. Stored encrypted on this Mac; used for managed runs only when no Kimi Code login is present, and for the usage query.'}
+        </p>
+
+        <label className="settings-label">Kimi CLI binary</label>
+        <CommittedDraftField
+          className="settings-select"
+          committed={kimiBinaryPath}
+          onCommit={(value) => onChange({ kimiBinaryPath: value })}
+          placeholder="Auto-detect, or /path/to/kimi"
+        />
+        <p className="settings-hint">
+          Optional path override for Kimi Code CLI.
+          {kimiAuthStatus?.version ? ` Current: ${kimiAuthStatus.version}.` : ''}
+        </p>
+        {renderProviderPauseControls('kimi')}
+      </SettingsProviderAuthCard>
+      )}
+      {openRow === 'grok' && (
+      <SettingsProviderAuthCard
+        embedded
+        provider="grok"
+        label="Grok"
+        summary={grokAuthSummary}
+        description="xAI Grok via its agent CLI (bidirectional ACP runs)."
+        optional
+      >
+        <div className="settings-provider-auth-command">
+          <code>grok login</code>
+          <span>
+            Run once in Terminal to sign in the Grok CLI (installs under ~/.grok/bin);
+            sign out runs <code>grok logout</code>.
+          </span>
+        </div>
+        <div className="settings-provider-auth-action-row">
+          <PillButton
+            size="compact"
+            variant="primary"
+            onClick={() => onProviderLogin?.('grok')}
+            disabled={!onProviderLogin}
+          >
+            Open Terminal to sign in
+          </PillButton>
+          <PillButton
+            size="compact"
+            variant="danger"
+            onClick={() => onProviderLogout?.('grok')}
+            disabled={!onProviderLogout}
+          >
+            Open Terminal to sign out
+          </PillButton>
+          {renderProviderUpgradeButton('grok')}
+        </div>
+        {renderProviderUpgradeFootnote('grok')}
+        {renderProviderPauseControls('grok')}
+      </SettingsProviderAuthCard>
+      )}
+      {openRow === 'ollama' && (
+      <SettingsProviderAuthCard
+        embedded
+        provider="ollama"
+        label="Ollama"
+        summary={ollamaAuthSummary}
+        description="Local models with no account; sign in or add a key for Ollama Cloud."
+        optional
+      >
+        <div className="settings-provider-auth-command">
+          <code>ollama signin</code>
+          <span>
+            Run once in Terminal to authorize this machine with ollama.com (opens a
+            browser).
+          </span>
+        </div>
+        <div className="settings-provider-auth-action-row">
+          <PillButton
+            size="compact"
+            variant="primary"
+            onClick={() => onProviderLogin?.('ollama')}
+            disabled={!onProviderLogin}
+          >
+            Open Terminal to sign in
+          </PillButton>
+          <PillButton
+            size="compact"
+            variant="danger"
+            onClick={() => onProviderLogout?.('ollama')}
+            disabled={!onProviderLogout}
+          >
+            Open Terminal to sign out
+          </PillButton>
+        </div>
+        <OllamaApiKeyControls
+          onChanged={() => onRefreshProviderMcpStatus?.('ollama')}
+        />
+        <SettingsDisclosureSectionLabel>Local / Ollama</SettingsDisclosureSectionLabel>
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            gap: 'var(--space-sm)',
+            marginBottom: 'var(--space-xs)',
+            flexWrap: 'wrap'
+          }}
+        >
+          {(ollamaStatus?.localAvailable ?? ollamaStatus?.available) ? (
+            <span style={{ fontSize: '0.78rem', color: 'var(--color-success, #3fb950)' }}>
+              ● Local service reachable
+            </span>
+          ) : (
+            <span style={{ fontSize: '0.78rem', color: 'var(--text-tertiary)' }}>
+              ● Local service not reachable
+            </span>
+          )}
+          {typeof ollamaStatus?.localModelCount === 'number' && (
+            <span style={{ fontSize: '0.75rem', color: 'var(--text-tertiary)' }}>
+              {ollamaStatus.localModelCount} local model
+              {ollamaStatus.localModelCount === 1 ? '' : 's'}
+            </span>
+          )}
+          {typeof ollamaStatus?.cloudModelCount === 'number' && (
+            <span style={{ fontSize: '0.75rem', color: 'var(--text-tertiary)' }}>
+              {ollamaStatus.cloudModelCount} Cloud model
+              {ollamaStatus.cloudModelCount === 1 ? '' : 's'}
+            </span>
+          )}
+          {ollamaStatus?.available && !ollamaCloudDisabled && (
+            <span
+              style={{
+                fontSize: '0.75rem',
+                // Not signed in is a neutral state here, not a warning —
+                // the same read every other provider gets.
+                color: ollamaCloudAuthenticated
+                  ? 'var(--color-success, #3fb950)'
+                  : 'var(--text-tertiary)'
+              }}
+            >
+              {ollamaCloudAuthenticated
+                ? ollamaCloudApiKeyConfigured
+                  ? 'Cloud API key configured'
+                  : `Cloud signed in${ollamaCloudPlan ? ` (${ollamaCloudPlan})` : ''}`
+                : 'Cloud not signed in'}
+            </span>
+          )}
+          <PillButton
+            size="compact"
+            variant="secondary"
+            onClick={() => onRefreshProviderMcpStatus?.('ollama')}
+          >
+            Refresh
+          </PillButton>
+        </div>
+
+        <label className="settings-label">Ollama endpoint</label>
+        <CommittedDraftField
+          className="settings-select"
+          committed={ollamaBaseUrl}
+          onCommit={(value) => onChange({ ollamaBaseUrl: value })}
+          placeholder="http://127.0.0.1:11434"
+        />
+        <p className="settings-hint">
+          This endpoint is only for the local Ollama service. Cloud API-key requests go
+          directly to ollama.com and the key is never added to local requests.
+        </p>
+
+        <label className="settings-label">Default Ollama model</label>
+        {ollamaCatalogModels.length > 0 ? (
+          <div className="settings-option-list">
+            {ollamaCloudModels.length > 0 && (
+              <div style={{ display: 'grid', gap: '6px' }}>
+                <div
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '6px',
+                    color: 'var(--text-secondary)',
+                    fontSize: '0.76rem',
+                    fontWeight: 700
+                  }}
+                >
+                  <OllamaCloudIcon decorative />
+                  <span>Ollama Cloud</span>
+                </div>
+                {ollamaCloudModels.map(renderOllamaModelOption)}
+              </div>
+            )}
+            {ollamaLocalModels.length > 0 && (
+              <div style={{ display: 'grid', gap: '6px' }}>
+                <div
+                  style={{
+                    color: 'var(--text-secondary)',
+                    fontSize: '0.76rem',
+                    fontWeight: 700,
+                    marginTop: ollamaCloudModels.length > 0 ? '4px' : 0
+                  }}
+                >
+                  Local models
+                </div>
+                {ollamaLocalModels.map(renderOllamaModelOption)}
+              </div>
+            )}
+          </div>
+        ) : (
+          <CommittedDraftField
+            className="settings-select"
+            committed={ollamaDefaultModel}
+            onCommit={(value) => onChange({ ollamaDefaultModel: value })}
+            placeholder={ollamaStatus?.defaultModel || 'qwen3:4b-instruct'}
+          />
+        )}
+        <p className="settings-hint">
+          Cloud rows run remotely through your signed-in local daemon; local rows are exact
+          installed tags. Leave blank only when no model catalog is available.
+        </p>
+        {/* Tier retirement (2026-07): the Ollama coding-profile picker + tool-control
+            tier radios + provider-parity grant were removed. Local models are governed
+            by the standard permission role (set per chat from the composer), identical
+            to every other provider — no Ollama-only tiering to configure here. */}
+        {ollamaStatus?.error && (
+          <p className="settings-hint" style={{ color: 'var(--color-warning, #d29922)' }}>
+            {String(ollamaStatus.error)}
+          </p>
+        )}
+        {renderProviderPauseControls('ollama')}
+      </SettingsProviderAuthCard>
+      )}
+      {openRow === 'mistral' && (
+      <>
+      <SettingsProviderAuthCard
+        embedded
+        provider="mistral"
+        label="Mistral"
+        summary={mistralAuthSummary}
+        description="Mistral Vibe over managed ACP."
+        optional
+      >
+        <div className="settings-provider-auth-command">
+          <code>vibe --setup</code>
+          <span>
+            Run once in Terminal to complete Mistral Vibe&apos;s own plan or API-key
+            setup.
+          </span>
+        </div>
+        <div className="settings-provider-auth-action-row">
+          <PillButton
+            size="compact"
+            variant="primary"
+            onClick={() => onProviderLogin?.('mistral')}
+            disabled={!onProviderLogin}
+          >
+            Open Terminal to sign in
+          </PillButton>
+          {renderProviderUpgradeButton('mistral')}
+        </div>
+        <ProviderAccountsSection provider="mistral" />
+        <MistralApiKeyControls
+          onChanged={() => {
+            onRefreshProviderMcpStatus?.('mistral')
+            window.dispatchEvent(new CustomEvent('taskwraith-provider-connections-changed', { detail: 'mistral' }))
+          }}
+        />
+        <ProviderKeyAccountsSection provider="mistral" />
+        {renderProviderUpgradeFootnote('mistral')}
+        {renderProviderPauseControls('mistral')}
+      </SettingsProviderAuthCard>
+      <MistralQuotaCard />
+      </>
+      )}
+      {openRow === 'muse' && (
+      <SettingsProviderAuthCard
+        embedded
+        provider="muse"
+        label="Muse"
+        summary={museAuthSummary}
+        description="Muse Code CLI over the Meta Model API."
+        optional
+      >
+        <div className="settings-provider-auth-command">
+          <code>muse</code>
+          <span>
+            Install the Muse Code CLI and finish Meta Model API login in Terminal.
+          </span>
+        </div>
+        <div className="settings-provider-auth-action-row">
+          <PillButton
+            size="compact"
+            variant="primary"
+            onClick={() => onProviderLogin?.('muse')}
+            disabled={!onProviderLogin}
+          >
+            Open Terminal to sign in
+          </PillButton>
+          <PillButton
+            size="compact"
+            variant="danger"
+            onClick={() => onProviderLogout?.('muse')}
+            disabled={!onProviderLogout}
+          >
+            Open Terminal to sign out
+          </PillButton>
+          {renderProviderUpgradeButton('muse')}
+        </div>
+        {renderProviderUpgradeFootnote('muse')}
+        <MuseSpendBudgetCard
+          monthlySpendCapUsd={museMonthlySpendCapUsd}
+          onChange={onChange}
+        />
+        {renderProviderPauseControls('muse')}
+      </SettingsProviderAuthCard>
+      )}
+      {openRow === 'devin' && (
+      <SettingsProviderAuthCard
+        embedded
+        provider="devin"
+        label="Devin"
+        summary={devinAuthSummary}
+        description="Devin CLI over managed ACP (devin acp)."
+        optional
+      >
+        <div className="settings-provider-auth-command">
+          <code>devin acp</code>
+          <span>
+            Sign in below with devin auth login, or export WINDSURF_API_KEY before
+            launching TaskWraith. The install command is under Command-line tools →
+            Install a CLI.
+          </span>
+        </div>
+        <div className="settings-provider-auth-action-row">
+          <PillButton
+            size="compact"
+            variant="primary"
+            onClick={() => onProviderLogin?.('devin')}
+            disabled={!onProviderLogin}
+          >
+            Open Terminal to sign in
+          </PillButton>
+          <PillButton
+            size="compact"
+            variant="danger"
+            onClick={() => onProviderLogout?.('devin')}
+            disabled={!onProviderLogout}
+          >
+            Open Terminal to sign out
+          </PillButton>
+          {renderProviderUpgradeButton('devin')}
+        </div>
+        <ProviderAccountsSection provider="devin" />
+        <ProviderKeyAccountsSection provider="devin" />
+        {renderProviderUpgradeFootnote('devin')}
+        <label className="settings-label">Custom API server URL</label>
+        <CommittedDraftField
+          className="settings-select"
+          committed={devinApiServerUrl ?? ''}
+          onCommit={(value) => onChange({ devinApiServerUrl: value })}
+          placeholder="https://…"
+        />
+        <p className="settings-hint">
+          HTTPS only, or HTTP on loopback. Leave empty to use the
+          WINDSURF_API_SERVER_URL environment variable or the endpoint saved by{' '}
+          <code>devin auth login</code>.
+        </p>
+        {renderProviderPauseControls('devin')}
+      </SettingsProviderAuthCard>
+      )}
+      {openRow === 'pi' && <PiProviderKeysCard />}
+
+      {openRow === 'antigravity' && (
+      <>
+      <AntigravityOptInCard
+        cliAvailable={antigravityCliAvailable}
+        geminiApiDisclosureAcceptedAt={antigravityGeminiApiDisclosureAcceptedAt}
+        geminiApiMonthlySpendCapUsd={antigravityGeminiApiMonthlySpendCapUsd}
+        antigravityUseAcp={antigravityUseAcp}
+        onChange={onChange}
+        onOpenLogin={onProviderLogin ? () => onProviderLogin('antigravity') : undefined}
+        onOpenUpgrade={
+          onProviderUpgrade ? () => onProviderUpgrade('antigravity') : undefined
+        }
+        upgradeState={providerUpgradeState('antigravity')}
+      />
+      <ProviderAccountsSection provider="antigravity" />
+      {antigravityGeminiApiDisclosureAcceptedAt && <ProviderKeyAccountsSection provider="antigravity" />}
+      </>
+      )}
+    </>
+  )
+  const renderAgenticServicesBody = (): React.JSX.Element => (
+    <>
+      <p className="settings-hint">
+        These controls mirror Safety &amp; Privacy → Policy posture. Unlocking either surface
+        unlocks both for this Settings session.
+      </p>
+      <div className="settings-disclosure-actions">
+        <span className="settings-scope-pill">
+          {policyPostureOverrideCount === 0
+            ? 'Suggested defaults'
+            : `${policyPostureOverrideCount} ${
+                policyPostureOverrideCount === 1 ? 'override' : 'overrides'
+              }`}
+        </span>
+        <PillButton
+          size="compact"
+          variant={policyPostureOverrideUnlocked ? 'secondary' : 'danger'}
+          onClick={
+            policyPostureOverrideUnlocked
+              ? finishPolicyPostureOverride
+              : requestPolicyPostureOverride
+          }
+          disabled={agenticServicesManagedLocked}
+        >
+          {agenticServicesManagedLocked
+            ? 'Managed by organization'
+            : policyPostureOverrideUnlocked
+              ? 'Close override hatch'
+              : 'Override policies…'}
+        </PillButton>
+      </div>
+      <p className="settings-hint">
+        {agenticServicesManagedLocked
+          ? 'Agentic service policy is managed by organization policy.'
+          : policyPostureOverrideUnlocked
+            ? 'Override hatch open. Changes persist immediately and affect future runs.'
+            : 'Suggested defaults are protected until you acknowledge the override warning.'}
+      </p>
+      <div className="settings-service-list">
+        <label className="settings-service-row">
+          <span>Shell commands</span>
+          <select
+            className="settings-select"
+            value={agenticServices.shellCommands}
+            disabled={policyPostureControlsDisabled}
+            onChange={(e) =>
+              updateAgenticService(
+                'shellCommands',
+                e.target.value as AgenticServicePolicy
+              )
+            }
+          >
+            {AGENTIC_SERVICE_POLICY_OPTIONS.map((option) => (
+              <option key={option.value} value={option.value}>
+                {option.label}
+              </option>
+            ))}
+          </select>
+        </label>
+
+        <label className="settings-service-row">
+          <span>File changes</span>
+          <select
+            className="settings-select"
+            value={agenticServices.fileChanges}
+            disabled={policyPostureControlsDisabled}
+            onChange={(e) =>
+              updateAgenticService('fileChanges', e.target.value as AgenticServicePolicy)
+            }
+          >
+            {AGENTIC_SERVICE_POLICY_OPTIONS.map((option) => (
+              <option key={option.value} value={option.value}>
+                {option.label}
+              </option>
+            ))}
+          </select>
+        </label>
+
+        <label className="settings-service-row">
+          <span>
+            External publishing
+            <small>
+              Agent-routed branch pushes, pull requests, and release-style publishing ask
+              for an explicit receipt; workspace/session grants do not pre-authorise them.
+            </small>
+          </span>
+          <select
+            className="settings-select"
+            value={agenticServices.externalPublish ?? 'ask'}
+            disabled={policyPostureControlsDisabled}
+            onChange={(e) =>
+              updateAgenticService(
+                'externalPublish',
+                e.target.value as AgenticServicePolicy
+              )
+            }
+          >
+            {NON_GRANTABLE_AGENTIC_SERVICE_POLICY_OPTIONS.map((option) => (
+              <option key={option.value} value={option.value}>
+                {option.label}
+              </option>
+            ))}
+          </select>
+        </label>
+
+        <label className="settings-service-row">
+          <span>Provider tools</span>
+          <select
+            className="settings-select"
+            value={agenticServices.mcpTools}
+            disabled={policyPostureControlsDisabled}
+            onChange={(e) =>
+              updateAgenticService('mcpTools', e.target.value as AgenticServicePolicy)
+            }
+          >
+            {AGENTIC_SERVICE_POLICY_OPTIONS.map((option) => (
+              <option key={option.value} value={option.value}>
+                {option.label}
+              </option>
+            ))}
+          </select>
+        </label>
+
+        <label className="settings-service-row">
+          <span>
+            Sub-thread delegation
+            <small>
+              Whether agents on this workspace can delegate to sub-threads on other
+              providers. Default &apos;ask&apos; prompts you before each delegation;
+              &apos;Always allow&apos; lets agents spawn without prompting (use only for
+              trusted workflows).
+            </small>
+          </span>
+          <select
+            className="settings-select"
+            value={agenticServices.subThreadDelegation}
+            disabled={policyPostureControlsDisabled}
+            onChange={(e) =>
+              updateAgenticService(
+                'subThreadDelegation',
+                e.target.value as AgenticServicePolicy
+              )
+            }
+          >
+            {AGENTIC_SERVICE_POLICY_OPTIONS.map((option) => (
+              <option key={option.value} value={option.value}>
+                {option.label}
+              </option>
+            ))}
+          </select>
+        </label>
+
+        <label className="settings-service-row">
+          <span>
+            Canvas interaction
+            <small>
+              Whether agents can click and fill elements in a Canvas preview or advance a
+              reviewed fixed emulator surface. Default &apos;ask&apos; prompts before each
+              interaction; &apos;Always allow&apos; lets agents drive that exact surface
+              without prompting. Denied under read-only.
+            </small>
+          </span>
+          <select
+            className="settings-select"
+            value={agenticServices.canvasInteraction ?? 'ask'}
+            disabled={policyPostureControlsDisabled}
+            onChange={(e) =>
+              updateAgenticService(
+                'canvasInteraction',
+                e.target.value as AgenticServicePolicy
+              )
+            }
+          >
+            {AGENTIC_SERVICE_POLICY_OPTIONS.map((option) => (
+              <option key={option.value} value={option.value}>
+                {option.label}
+              </option>
+            ))}
+          </select>
+        </label>
+
+        <label className="settings-service-row">
+          <span>
+            Browser navigation
+            <small>
+              Whether agents can open and navigate websites in the sandboxed Canvas
+              Browser (no clicking or typing — that stays under Canvas interaction).
+              Default &apos;ask&apos; prompts and can be granted per session or workspace;
+              Ask and Plan prompt on every navigation.
+            </small>
+          </span>
+          <select
+            className="settings-select"
+            value={agenticServices.webBrowsing ?? 'ask'}
+            disabled={policyPostureControlsDisabled}
+            onChange={(e) =>
+              updateAgenticService('webBrowsing', e.target.value as AgenticServicePolicy)
+            }
+          >
+            {AGENTIC_SERVICE_POLICY_OPTIONS.map((option) => (
+              <option key={option.value} value={option.value}>
+                {option.label}
+              </option>
+            ))}
+          </select>
+        </label>
+
+        <label className="settings-service-row">
+          <span>
+            Sketch Canvas
+            <small>
+              Whether agents can edit structured shapes and text in chat-owned sketches.
+              Default &apos;Always allow&apos; keeps sketches fluid; Plan still asks for
+              every edit, and read-only seats can only open and inspect.
+            </small>
+          </span>
+          <select
+            className="settings-select"
+            value={agenticServices.sketchCanvas ?? 'allow'}
+            disabled={policyPostureControlsDisabled}
+            onChange={(e) =>
+              updateAgenticService('sketchCanvas', e.target.value as AgenticServicePolicy)
+            }
+          >
+            {AGENTIC_SERVICE_POLICY_OPTIONS.map((option) => (
+              <option key={option.value} value={option.value}>
+                {option.label}
+              </option>
+            ))}
+          </select>
+        </label>
+
+        <label className="settings-service-row">
+          <span>
+            Media editing
+            <small>
+              Whether agents can transcode, encode, probe, decode, and mix workspace
+              audio/video files. Default &apos;ask&apos; prompts before each operation;
+              &apos;Always allow&apos; lets agents process media without prompting. Denied
+              under read-only.
+            </small>
+          </span>
+          <select
+            className="settings-select"
+            value={agenticServices.mediaEditing ?? 'ask'}
+            disabled={policyPostureControlsDisabled}
+            onChange={(e) =>
+              updateAgenticService('mediaEditing', e.target.value as AgenticServicePolicy)
+            }
+          >
+            {AGENTIC_SERVICE_POLICY_OPTIONS.map((option) => (
+              <option key={option.value} value={option.value}>
+                {option.label}
+              </option>
+            ))}
+          </select>
+        </label>
+
+        <label className="settings-service-row">
+          <span>
+            Media recording
+            <small>
+              Microphone / camera capture. Default-denied and cannot be pre-authorised —
+              every capture will prompt when these tools ship. Coming soon.
+            </small>
+          </span>
+          <select className="settings-select" value="deny" disabled>
+            <option value="deny">Denied (coming soon)</option>
+          </select>
+        </label>
+
+        <label className="settings-service-row">
+          <span>Network access</span>
+          <select
+            className="settings-select"
+            value={agenticServices.networkAccess}
+            disabled={policyPostureControlsDisabled}
+            onChange={(e) =>
+              updateAgenticService(
+                'networkAccess',
+                e.target.value as AgenticNetworkPolicy
+              )
+            }
+          >
+            {NETWORK_POLICY_OPTIONS.map((option) => (
+              <option key={option.value} value={option.value}>
+                {option.label}
+              </option>
+            ))}
+          </select>
+        </label>
+      </div>
+      <p className="settings-hint">
+        {agenticWorkspaceGrantCount} workspace permission{' '}
+        {agenticWorkspaceGrantCount === 1 ? 'grant' : 'grants'} saved.
+      </p>
+
+      {providerCapabilities && (
+        <div className="settings-hint">
+          Active provider contract: {providerCapabilities.label} shell is{' '}
+          {providerCapabilities.tools.shellCommands.state}, files are{' '}
+          {providerCapabilities.tools.fileChanges.state}, MCP is{' '}
+          {providerCapabilities.mcp.state}, creative apps are{' '}
+          {providerCapabilities.tools.creativeApps.state};{' '}
+          {
+            [
+              providerCapabilities.tools.shellCommands,
+              providerCapabilities.tools.fileChanges,
+              providerCapabilities.tools.mcpTools,
+              providerCapabilities.tools.creativeApps,
+              providerCapabilities.tools.networkAccess
+            ].filter((tool) => tool.enforcedByTaskWraith).length
+          }
+          /5 controls are TaskWraith-enforced.
+        </div>
+      )}
+      {!providerCapabilities && (
+        <div className="settings-hint">
+          Active provider contract for {activeProvider} will appear after the next
+          capability refresh.
+        </div>
+      )}
+    </>
+  )
+  const renderAuditBody = (): React.JSX.Element => (
+    <div className="settings-service-list">
+      <div className="settings-service-row" style={{ alignItems: 'flex-start' }}>
+        <span>
+          Audit role providers
+          <small>
+            Empty keeps /audit on the parent chat provider. Select providers only when you
+            want cross-provider audit fallback.
+          </small>
+        </span>
+        <div
+          style={{
+            display: 'flex',
+            flexDirection: 'column',
+            gap: 'var(--space-xs)',
+            minWidth: 0
+          }}
+        >
+          {AUDIT_ARTIFACT_PROVIDER_OPTIONS.map((option) => (
+            <label
+              key={option.value}
+              style={{
+                display: 'flex',
+                alignItems: 'flex-start',
+                gap: 'var(--space-xs)',
+                fontWeight: 600
+              }}
+            >
+              <input
+                type="checkbox"
+                checked={auditProviderAllowlist.includes(option.value)}
+                onChange={(event) =>
+                  toggleAuditProvider(option.value, event.target.checked)
+                }
+              />
+              <span>
+                {option.label}
+                <small>{option.helper}</small>
+              </span>
+            </label>
+          ))}
+          <PillButton
+            size="compact"
+            variant="primary"
+            disabled={auditProviderAllowlist.length === 0}
+            onClick={() => updateAuditOrchestration({ providerAllowlist: [] })}
+          >
+            Use parent provider only
+          </PillButton>
+        </div>
+      </div>
+
+      <div className="settings-service-row" style={{ alignItems: 'flex-start' }}>
+        <span>
+          Audit budget
+          <small>
+            Agent cap overrides the default per-mode budget. Token cap is optional.
+          </small>
+        </span>
+        <div
+          style={{
+            display: 'grid',
+            gridTemplateColumns: 'repeat(2, minmax(0, 1fr))',
+            gap: 'var(--space-xs)'
+          }}
+        >
+          <CommittedDraftField
+            className="settings-select"
+            type="number"
+            min={1}
+            max={200}
+            placeholder="Agents auto"
+            committed={String(auditOrchestration?.budgetMaxAgents ?? '')}
+            onCommit={(value) =>
+              updateAuditOrchestration({
+                budgetMaxAgents: value.trim() ? Number(value) : undefined
+              })
+            }
+            aria-label="Audit max agents"
+          />
+          <CommittedDraftField
+            className="settings-select"
+            type="number"
+            min={1}
+            step={1000}
+            placeholder="Tokens auto"
+            committed={String(auditOrchestration?.budgetMaxTokens ?? '')}
+            onCommit={(value) =>
+              updateAuditOrchestration({
+                budgetMaxTokens: value.trim() ? Number(value) : undefined
+              })
+            }
+            aria-label="Audit max tokens"
+          />
+        </div>
+      </div>
+
+      <label className="settings-service-row">
+        <span>
+          Ollama local audit roles
+          <small>
+            Reserved: v1 audit artifacts are currently recorded only through Claude/Kimi
+            role runs.
+          </small>
+        </span>
+        <input
+          type="checkbox"
+          checked={Boolean(auditOrchestration?.ollamaEnabled)}
+          disabled
+        />
+      </label>
+    </div>
+  )
+  const renderProvidersTab = (): React.JSX.Element => {
+    const query = providersFilter
+    const shownProviders = providerListEntries.filter((entry) =>
+      settingsRowMatchesQuery(query, entry.label, entry.id, entry.summary.statusText)
+    )
+    const { connected, available } = partitionSettingsProviderEntries(shownProviders)
+    const connectedTotal = providerListEntries.filter(isSettingsProviderConnected).length
+    const ghStatusText =
+      ghToolStatus.presence === 'present'
+        ? 'GitHub CLI found'
+        : ghToolStatus.presence === 'absent'
+          ? 'GitHub CLI not found'
+          : 'Checking GitHub CLI…'
+    const extraCliDirectoryCount = (cliPathDirectories ?? []).length
+    const sectionRow = (
+      id: SettingsProvidersRowId,
+      glyph: React.ReactNode,
+      title: string,
+      status: string,
+      keywords: string,
+      body: () => React.ReactNode
+    ): React.JSX.Element | null =>
+      settingsRowMatchesQuery(query, title, status, keywords) ? (
+        <SettingsDisclosureRow
+          key={id}
+          id={id}
+          idPrefix={PROVIDERS_ROW_ID_PREFIX}
+          mark={glyph}
+          title={title}
+          status={status}
+          expanded={providersOpenRow === id}
+          onToggle={(rowId) => toggleProvidersRow(rowId as SettingsProvidersRowId)}
+        >
+          {providersOpenRow === id && body()}
+        </SettingsDisclosureRow>
+      ) : null
+    const cliRows = [
+      sectionRow(
+        'cli-install',
+        <SettingsDisclosureGlyph kind="install" />,
+        'Install a CLI',
+        'Official install commands for each provider',
+        'need to install npm curl homebrew command',
+        () => (
+          <>
+            <p className="settings-hint">
+              Run one in your terminal, then sign in from the provider&apos;s row. (npm commands
+              need Node 20+; the curl installers are self-contained.)
+            </p>
+            <ProviderInstallCommands providerSetup={activatedProviderSetup} />
+          </>
+        )
+      ),
+      /*
+        CLI locations affects EVERY external binary, not one provider, so it
+        sits beside the install commands rather than inside any provider row.
+        A wrong PATH presents as "CLI not found" on every row at once, which is
+        exactly the state this fixes.
+      */
+      sectionRow(
+        'cli-paths',
+        <SettingsDisclosureGlyph kind="folder" />,
+        'CLI locations',
+        extraCliDirectoryCount > 0
+          ? `${extraCliDirectoryCount} extra ${extraCliDirectoryCount === 1 ? 'directory' : 'directories'} searched first`
+          : 'Where TaskWraith looks for binaries',
+        'path binaries not found directory shim asdf mise volta',
+        () => (
+          <>
+            <p className="settings-hint">
+              Only needed if a CLI you know is installed shows as <em>not found</em>. TaskWraith is
+              launched by macOS rather than your shell, so it doesn&apos;t inherit your shell&apos;s
+              PATH. It already checks Homebrew, <code>/usr/local/bin</code>, <code>/usr/bin</code>,{' '}
+              <code>~/.local/bin</code>, and the npm / bun / cargo global bins. Add a directory here
+              if yours lives somewhere else — a version-manager shim (asdf, mise, volta), a custom
+              npm prefix, or a non-standard Homebrew prefix.
+            </p>
+            <p className="settings-hint">
+              Directories are searched <strong>first</strong>, in the order shown, and apply to
+              every CLI at once — provider CLIs, <code>git</code>, <code>gh</code>, and the optional
+              tools. Run <code>which codex</code> in your terminal and paste the directory part;
+              pasting a whole PATH splits it into rows. Changes apply to the next command TaskWraith
+              runs — no relaunch.
+            </p>
+            <CliPathDirectoriesEditor
+              value={cliPathDirectories ?? []}
+              onChange={(next) => onChange({ cliPathDirectories: next })}
+            />
+          </>
+        )
+      ),
+      sectionRow(
+        'cli-tools',
+        <SettingsDisclosureGlyph kind="tools" />,
+        'Optional tools',
+        ghStatusText,
+        'gh github not providers',
+        () => (
+          <>
+            <p className="settings-hint">
+              Separate command-line tools that unlock extra TaskWraith features. They are not
+              providers: they have no seat, model, or run posture, and nothing else depends on them.
+            </p>
+            <div className="host-cli-tool-grid">
+              <HostCliToolCard
+                toolId="gh"
+                presence={ghToolStatus.presence}
+                resolvedPath={ghToolStatus.path}
+                onOpened={ghToolStatus.refresh}
+              />
+            </div>
+          </>
+        )
+      )
+    ].filter(Boolean)
+    const sharedRows = [
+      sectionRow(
+        'api-usage',
+        <span className="sidebar-provider-icon settings-disclosure-generic-icon" aria-hidden="true">
+          <ApiKeyRequiredIcon />
+        </span>,
+        'API usage',
+        'Usage and credit anchors for API-key accounts',
+        'billing credits deepseek quota',
+        () => <ApiUsageQuotaCard />
+      ),
+      sectionRow(
+        'prompt-cache',
+        <SettingsDisclosureGlyph kind="cache" />,
+        'Prompt caching',
+        'Cache guarantee and policy mode per provider',
+        'cache tokens guarantee',
+        () => <PromptCacheSettingsSection embedded />
+      ),
+      sectionRow(
+        'agentic-services',
+        <SettingsDisclosureGlyph kind="policy" />,
+        'Agentic services',
+        agenticServicesManagedLocked
+          ? 'Managed by organization'
+          : policyPostureOverrideCount === 0
+            ? 'Suggested defaults'
+            : `${policyPostureOverrideCount} ${policyPostureOverrideCount === 1 ? 'override' : 'overrides'}`,
+        'shell commands file changes publishing provider tools delegation canvas browser sketch media network policy permissions',
+        renderAgenticServicesBody
+      ),
+      sectionRow(
+        'audit',
+        <SettingsDisclosureGlyph kind="audit" />,
+        'Audit',
+        auditProviderAllowlist.length === 0
+          ? 'Runs on the parent chat provider'
+          : `${auditProviderAllowlist.length} fallback ${auditProviderAllowlist.length === 1 ? 'provider' : 'providers'}`,
+        'audit role providers budget ollama',
+        renderAuditBody
+      )
+    ].filter(Boolean)
+    const renderProviderRow = (entry: SettingsProviderListEntry): React.JSX.Element => {
+      const isConnected = isSettingsProviderConnected(entry)
+      const paused = isSettingsProviderPaused(providerRunPauses?.[entry.id])
+      return (
+        <SettingsDisclosureRow
+          key={entry.id}
+          id={entry.id}
+          idPrefix={PROVIDERS_ROW_ID_PREFIX}
+          provider={entry.id}
+          mark={<ProviderBrandLogoIcon provider={entry.id} />}
+          light={settingsProviderLightVariant(entry.id, entry.summary.variant)}
+          dimmed={!isConnected}
+          title={entry.label}
+          status={entry.summary.statusText}
+          statusTone={entry.summary.variant === 'out-of-usage' ? 'warning' : 'default'}
+          trailing={
+            paused ? 'Paused' : isConnected ? undefined : settingsProviderSetupLabel(entry.id)
+          }
+          accent={`var(--provider-${entry.id}-color, var(--accent))`}
+          expanded={providersOpenRow === entry.id}
+          onToggle={(rowId) => toggleProvidersRow(rowId as SettingsProvidersRowId)}
+        >
+          {providersOpenRow === entry.id && renderOpenProviderBody(entry.id)}
+        </SettingsDisclosureRow>
+      )
+    }
+    const openProviderLabel = providersOpenProvider
+      ? (providerListEntries.find((entry) => entry.id === providersOpenProvider)?.label ??
+        providersOpenProvider)
+      : null
+    const refreshOpenProvider = (): void => {
+      if (!providersOpenProvider) return
+      if (onRefreshProviderStatus) onRefreshProviderStatus(providersOpenProvider)
+      else onRefreshProviderMcpStatus?.(providersOpenProvider)
+    }
+    const nothingShown =
+      connected.length === 0 &&
+      available.length === 0 &&
+      cliRows.length === 0 &&
+      sharedRows.length === 0
+    return (
+      <div className="settings-disclosure-page" data-settings-providers-page="">
+        <p className="settings-disclosure-intro">
+          Sign in to a provider, then manage its accounts, keys and run controls.
+        </p>
+        <SettingsDisclosureToolbar
+          query={providersFilter}
+          onQueryChange={setProvidersFilter}
+          placeholder="Filter providers and settings"
+          summary={`${connectedTotal} connected · ${providerListEntries.length} providers`}
+          onRefresh={
+            onRefreshProviderStatus || onRefreshProviderMcpStatus ? refreshOpenProvider : undefined
+          }
+          refreshDisabled={!providersOpenProvider}
+          refreshTitle={
+            openProviderLabel
+              ? `Refresh ${openProviderLabel} status`
+              : 'Open a provider to refresh its status'
+          }
+        />
+        {connected.length > 0 && (
+          <SettingsDisclosureGroup
+            title="Connected"
+            detail="Open a provider to manage its sign-in, accounts and keys, or pause new runs."
+          >
+            {connected.map(renderProviderRow)}
+          </SettingsDisclosureGroup>
+        )}
+        {available.length > 0 && (
+          <SettingsDisclosureGroup
+            title={connectedTotal === 0 ? 'Connect a provider' : 'Available'}
+            detail="Sign in with the provider’s own CLI or add a key. An amber light means TaskWraith could not confirm the sign-in."
+          >
+            {available.map(renderProviderRow)}
+          </SettingsDisclosureGroup>
+        )}
+        {cliRows.length > 0 && (
+          <SettingsDisclosureGroup
+            title="Command-line tools"
+            detail="Install provider CLIs and tell TaskWraith where to find them."
+          >
+            {cliRows}
+          </SettingsDisclosureGroup>
+        )}
+        {sharedRows.length > 0 && (
+          <SettingsDisclosureGroup
+            title="Across providers"
+            detail="Usage, prompt caching, agent permissions and audits that apply to every provider."
+          >
+            {sharedRows}
+          </SettingsDisclosureGroup>
+        )}
+        {nothingShown && (
+          <p className="settings-disclosure-empty">
+            No provider or setting matches “{providersFilter.trim()}”.
+          </p>
+        )}
+      </div>
+    )
   }
   return (
     <div className={`settings-panel settings-panel-${layout}`}>
@@ -4447,1385 +6021,7 @@ export function SettingsPanel({
         }
 
         {/* ── Providers ─────────────────────────────────── */}
-        {
-          activeTab === 'providers' && (
-            <>
-              <div className="settings-group settings-provider-auth-overview span-all">
-                <div className="settings-provider-auth-overview-header">
-                  <div>
-                    <h4 className="sidebar-section-title" style={{ margin: 0 }}>
-                      Provider sign-in
-                    </h4>
-                  </div>
-                </div>
-                <details className="settings-provider-install">
-                  <summary>Need to install a CLI? Official commands</summary>
-                  <p className="settings-hint">
-                    Run one in your terminal, then sign in below. (npm commands need Node 20+; the
-                    curl installers are self-contained.)
-                  </p>
-                  <ProviderInstallCommands providerSetup={activatedProviderSetup} />
-                </details>
-                {/*
-                  CLI locations affects EVERY external binary, not one provider,
-                  so it sits above the per-provider grid rather than inside any
-                  single card. A wrong PATH presents as "CLI not found" on every
-                  card at once, which is exactly the state this fixes.
-                */}
-                <details className="settings-provider-install">
-                  <summary>CLI locations — where TaskWraith looks for binaries</summary>
-                  <p className="settings-hint">
-                    Only needed if a CLI you know is installed shows as <em>not found</em>.
-                    TaskWraith is launched by macOS rather than your shell, so it doesn&apos;t
-                    inherit your shell&apos;s PATH. It already checks Homebrew,{' '}
-                    <code>/usr/local/bin</code>, <code>/usr/bin</code>, <code>~/.local/bin</code>,
-                    and the npm / bun / cargo global bins. Add a directory here if yours lives
-                    somewhere else — a version-manager shim (asdf, mise, volta), a custom npm
-                    prefix, or a non-standard Homebrew prefix.
-                  </p>
-                  <p className="settings-hint">
-                    Directories are searched <strong>first</strong>, in the order shown, and apply
-                    to every CLI at once — provider CLIs, <code>git</code>, <code>gh</code>, and the
-                    optional tools below. Run <code>which codex</code> in your terminal and paste
-                    the directory part; pasting a whole PATH splits it into rows. Changes apply to
-                    the next command TaskWraith runs — no relaunch.
-                  </p>
-                  <CliPathDirectoriesEditor
-                    value={cliPathDirectories ?? []}
-                    onChange={(next) => onChange({ cliPathDirectories: next })}
-                  />
-                </details>
-                <details className="settings-provider-install">
-                  <summary>Optional tools — not providers</summary>
-                  <p className="settings-hint">
-                    Separate command-line tools that unlock extra TaskWraith features. They have no
-                    seat, model, or run posture, and nothing else depends on them.
-                  </p>
-                  <div className="host-cli-tool-grid">
-                    <HostCliToolCard
-                      toolId="gh"
-                      presence={ghToolStatus.presence}
-                      resolvedPath={ghToolStatus.path}
-                      onOpened={ghToolStatus.refresh}
-                    />
-                  </div>
-                </details>
-                <div className="settings-provider-rail-layout">
-                  <SettingsProviderRail
-                    entries={providerRailEntries}
-                    selectedId={providerRailSelection}
-                    onSelect={selectProviderRailEntry}
-                    idPrefix={PROVIDER_RAIL_ID_PREFIX}
-                  />
-                  <div
-                    className="settings-provider-rail-pane"
-                    role="tabpanel"
-                    id={settingsProviderRailPaneId(PROVIDER_RAIL_ID_PREFIX, providerRailSelection)}
-                    aria-labelledby={settingsProviderRailTabId(
-                      PROVIDER_RAIL_ID_PREFIX,
-                      providerRailSelection
-                    )}
-                    data-provider-pane={providerRailSelection}
-                  >
-                  {providerRailSelection === 'codex' && (
-                  <SettingsProviderAuthCard
-                    provider="codex"
-                    label="Codex"
-                    summary={codexAuthSummary}
-                    description="OpenAI Codex CLI for fast shell and agentic work."
-                  >
-                    <div className="settings-provider-auth-command">
-                      <code>TaskWraith Codex sign-in</code>
-                      <span>Run once for the private Codex home used only by TaskWraith.</span>
-                    </div>
-                    <div className="settings-provider-auth-action-row">
-                      {onProviderLogin && (
-                        <PillButton
-                          size="compact"
-                          variant="primary"
-                          onClick={() => onProviderLogin('codex')}
-                        >
-                          Open Terminal to sign in
-                        </PillButton>
-                      )}
-                      {onProviderLogout && (
-                        <PillButton
-                          size="compact"
-                          variant="danger"
-                          onClick={() => onProviderLogout('codex')}
-                        >
-                          Open Terminal to sign out
-                        </PillButton>
-                      )}
-                      {onRefreshProviderStatus && (
-                        <PillButton
-                          size="compact"
-                          variant="ghost"
-                          onClick={() => onRefreshProviderStatus('codex')}
-                        >
-                          Refresh sign-in status
-                        </PillButton>
-                      )}
-                      {renderProviderUpgradeButton('codex')}
-                      <PillButton
-                        size="compact"
-                        variant="primary"
-                        onClick={onImportCodexUsageCredential}
-                      >
-                        Import usage session
-                      </PillButton>
-                      {codexUsageConfigured && (
-                        <PillButton
-                          size="compact"
-                          variant="danger"
-                          onClick={onClearCodexUsageCredential}
-                        >
-                          Clear usage session
-                        </PillButton>
-                      )}
-                    </div>
-                    {renderProviderUpgradeFootnote('codex')}
-                    <div className="settings-provider-rail-section-label">Accounts</div>
-                    <ProviderAccountsSection provider="codex" />
-                    <ProviderKeyAccountsSection provider="codex" />
-                    <div className="settings-provider-rail-section-label">Usage reporting</div>
-                    <ApiUsageKeyField provider="openai" />
-                    {renderProviderPauseControls('codex')}
-                  </SettingsProviderAuthCard>
-                  )}
-
-                  {providerRailSelection === 'claude' && (
-                  <SettingsProviderAuthCard
-                    provider="claude"
-                    label="Claude"
-                    summary={claudeAuthSummary}
-                    description="Claude Code / Anthropic API for careful edits and long reasoning."
-                  >
-                    <div className="settings-provider-auth-action-row">
-                      <PillButton
-                        size="compact"
-                        variant="primary"
-                        disabled={claudeLoginState === 'loading'}
-                        onClick={onTriggerClaudeLogin}
-                      >
-                        {claudeLoginState === 'loading'
-                          ? 'Opening browser...'
-                          : 'Login with Claude'}
-                      </PillButton>
-                      {onProviderLogout && (
-                        <PillButton
-                          size="compact"
-                          variant="danger"
-                          onClick={() => onProviderLogout('claude')}
-                        >
-                          Sign out
-                        </PillButton>
-                      )}
-                      {renderProviderUpgradeButton('claude')}
-                      {claudeAuthStatus?.apiKeyConfigured && onClearClaudeApiKey && (
-                        <PillButton size="compact" variant="danger" onClick={onClearClaudeApiKey}>
-                          Clear API key
-                        </PillButton>
-                      )}
-                    </div>
-                    {renderProviderUpgradeFootnote('claude')}
-                    <div className="settings-provider-rail-section-label">Accounts</div>
-                    <ProviderAccountsSection provider="claude" />
-                    <div className="settings-provider-rail-section-label">Credential</div>
-                    {claudeAuthStatus && (
-                      <div
-                        style={{
-                          display: 'flex',
-                          flexDirection: 'column',
-                          alignItems: 'flex-start',
-                          gap: 'var(--space-sm)',
-                          marginBottom: 'var(--space-xs)'
-                        }}
-                      >
-                        {!claudeAuthStatus.available ? (
-                          <span style={{ fontSize: '0.78rem', color: 'var(--text-secondary)' }}>
-                            ● Binary not found
-                          </span>
-                        ) : claudeAuthStatus.apiKeyConfigured ? (
-                          <span style={{ fontSize: '0.78rem', color: 'var(--accent)' }}>
-                            ● API key configured
-                          </span>
-                        ) : claudeAuthStatus.authState &&
-                          !['not logged in', 'not authenticated', 'unauthenticated', 'error'].some(
-                            (p) => claudeAuthStatus.authState.toLowerCase().includes(p)
-                          ) ? (
-                          <span style={{ fontSize: '0.78rem', color: 'var(--color-success, #3fb950)' }}>
-                            ● Authenticated
-                          </span>
-                        ) : (
-                          <span style={{ fontSize: '0.78rem', color: 'var(--color-warning, #d29922)' }}>
-                            ● Not authenticated
-                          </span>
-                        )}
-                        {claudeAuthStatus.version && (
-                          <span style={{ fontSize: '0.75rem', color: 'var(--text-tertiary)' }}>
-                            {claudeAuthStatus.version}
-                          </span>
-                        )}
-                      </div>
-                    )}
-
-                    {/* Sign-in is the Login button in the action row above; this
-                        section keeps the API-key / CLI-path controls plus the shared
-                        login-state feedback (which reflects that single Login button). */}
-                    {(claudeLoginState === 'success' || claudeLoginState === 'error') && (
-                      <div
-                        style={{
-                          display: 'flex',
-                          alignItems: 'center',
-                          gap: 'var(--space-sm)',
-                          flexWrap: 'wrap',
-                          marginBottom: 'var(--space-xs)'
-                        }}
-                      >
-                        {claudeLoginState === 'success' && (
-                          <span
-                            className="settings-hint"
-                            style={{ margin: 0, color: 'var(--color-success, #3fb950)' }}
-                          >
-                            Browser opened
-                          </span>
-                        )}
-                        {claudeLoginState === 'error' && (
-                          <span
-                            className="settings-hint"
-                            style={{ margin: 0, color: 'var(--color-danger, #f85149)' }}
-                          >
-                            Login failed — check CLI is installed
-                          </span>
-                        )}
-                      </div>
-                    )}
-                    {/* The billing lane is an explicit choice, never implied by a
-                        stored key: Subscription keeps the key inert; API key runs
-                        PAYG. The select reads the persisted mode resolved against
-                        key presence so it shows the lane that will actually run. */}
-                    <label className="settings-label" htmlFor="claude-auth-mode-select">
-                      Default Claude connection
-                    </label>
-                    <select
-                      id="claude-auth-mode-select"
-                      className="settings-select"
-                      data-testid="claude-auth-mode"
-                      value={resolveClaudeRunLane({
-                        claudeAuthMode,
-                        apiKeyConfigured: claudeAuthStatus?.apiKeyConfigured === true
-                      })}
-                      onChange={(e) => onChange({ claudeAuthMode: e.target.value as ClaudeAuthMode })}
-                      style={{ marginBottom: 'var(--space-xs)' }}
-                    >
-                      <option value="subscription">
-                        Subscription — Claude Code login (active account above)
-                      </option>
-                      <option value="api-key" disabled={!claudeAuthStatus?.apiKeyConfigured}>
-                        {claudeAuthStatus?.apiKeyConfigured
-                          ? 'Anthropic API key — Console / pay-as-you-go billing'
-                          : 'Anthropic API key — save a key below first'}
-                      </option>
-                    </select>
-                    <p className="settings-hint">
-                      {resolveClaudeRunLane({
-                        claudeAuthMode,
-                        apiKeyConfigured: claudeAuthStatus?.apiKeyConfigured === true
-                      }) === 'api-key'
-                        ? 'Default rows use the primary API key. Each named model row uses the connection shown in the picker.'
-                        : 'Default rows use the active Claude Code login. Each named model row uses the connection shown in the picker.'}
-                    </p>
-                    <label className="settings-label">Anthropic API key</label>
-                    <div
-                      style={{
-                        display: 'flex',
-                        gap: 'var(--space-sm)',
-                        marginBottom: 'var(--space-xs)'
-                      }}
-                    >
-                      <input
-                        className="settings-select"
-                        type="password"
-                        value={claudeKeyInput}
-                        disabled={claudeApiKeyStorageUnavailable}
-                        onChange={(e) => setClaudeKeyInput(e.target.value)}
-                        placeholder={
-                          claudeAuthStatus?.apiKeyConfigured ? '••••••••••• (saved)' : 'sk-ant-...'
-                        }
-                        style={{ flex: 1 }}
-                      />
-                      <PillButton
-                        size="compact"
-                        variant="primary"
-                        disabled={!claudeKeyInput.trim() || claudeApiKeyStorageUnavailable}
-                        onClick={() => {
-                          onStoreClaudeApiKey?.(claudeKeyInput)
-                          setClaudeKeyInput('')
-                        }}
-                      >
-                        Save
-                      </PillButton>
-                      {claudeAuthStatus?.apiKeyConfigured && (
-                        <PillButton size="compact" variant="danger" onClick={onClearClaudeApiKey}>
-                          Clear
-                        </PillButton>
-                      )}
-                    </div>
-                    <p className="settings-hint">
-                      {claudeApiKeyStorageUnavailable
-                        ? 'Secure storage is unavailable on this system, so API keys cannot be saved here.'
-                        : 'Stored encrypted on this Mac. API key rows bill the Console organisation.'}
-                    </p>
-                    <ProviderKeyAccountsSection provider="claude" />
-
-                    <div className="settings-provider-rail-section-label">Usage reporting</div>
-                    <ApiUsageKeyField provider="anthropic" />
-
-                    <label className="settings-label">Claude CLI binary</label>
-                    <CommittedDraftField
-                      className="settings-select"
-                      committed={claudeBinaryPath}
-                      onCommit={(value) => onChange({ claudeBinaryPath: value })}
-                      placeholder="Auto-detect, or /Users/you/.local/bin/claude"
-                    />
-                    <p className="settings-hint">Optional path override.</p>
-                    {renderProviderPauseControls('claude')}
-                  </SettingsProviderAuthCard>
-                  )}
-
-                  {providerRailSelection === 'kimi' && (
-                  <SettingsProviderAuthCard
-                    provider="kimi"
-                    label="Kimi"
-                    summary={kimiSetupSummary}
-                    description="Moonshot Kimi over managed ACP."
-                    optional
-                  >
-                    <div className="settings-provider-auth-action-row">
-                      {onProviderLogin && (
-                        <PillButton
-                          size="compact"
-                          variant="primary"
-                          onClick={() => onProviderLogin('kimi')}
-                        >
-                          Open Terminal to sign in
-                        </PillButton>
-                      )}
-                      {/* Sign out removes the `kimi login` OAuth token; it is only
-                          offered when that token is what authenticates runs. */}
-                      {onProviderLogout && kimiOAuthSignedIn && (
-                        <PillButton
-                          size="compact"
-                          variant="danger"
-                          onClick={() => onProviderLogout('kimi')}
-                        >
-                          Sign out
-                        </PillButton>
-                      )}
-                      {renderProviderUpgradeButton('kimi')}
-                      {kimiAuthStatus?.apiKeyConfigured && onClearKimiApiKey && (
-                        <PillButton size="compact" variant="danger" onClick={onClearKimiApiKey}>
-                          Clear API key
-                        </PillButton>
-                      )}
-                    </div>
-                    <div className="settings-provider-auth-actions settings-web-session-actions">
-                      <PillButton
-                        size="compact"
-                        variant="primary"
-                        onClick={importKimiWebSession}
-                        disabled={kimiWebSessionBusy}
-                      >
-                        {kimiWebSessionStatus?.configured ? 'Re-import web session…' : 'Import web session…'}
-                      </PillButton>
-                      <PillButton
-                        size="compact"
-                        variant="danger"
-                        onClick={clearKimiWebSession}
-                        disabled={kimiWebSessionBusy || kimiWebSessionStatus?.configured !== true}
-                      >
-                        Clear session
-                      </PillButton>
-                    </div>
-                    {kimiWebSessionStatus?.configured ? (
-                      <p className="settings-provider-auth-footnote">
-                        Web session imported.
-                      </p>
-                    ) : null}
-                    {kimiWebSessionError ? (
-                      <p className="settings-provider-auth-error">{kimiWebSessionError}</p>
-                    ) : null}
-                    {renderProviderUpgradeFootnote('kimi')}
-                    <div className="settings-provider-rail-section-label">Credential</div>
-                    {kimiAuthStatus && (
-                      <div
-                        style={{
-                          display: 'flex',
-                          alignItems: 'center',
-                          gap: 'var(--space-sm)',
-                          marginBottom: 'var(--space-xs)'
-                        }}
-                      >
-                        {!kimiAuthStatus.available ? (
-                          <span style={{ fontSize: '0.78rem', color: 'var(--text-secondary)' }}>
-                            {kimiAuthStatus.binaryPath
-                              ? '● Binary found — stable identity/startup/ACP compatibility checks failed'
-                              : '● Binary not found'}
-                          </span>
-                        ) : kimiAuthStatus.transportSupported === false ? (
-                          <span style={{ fontSize: '0.78rem', color: 'var(--color-warning, #d29922)' }}>
-                            ● Kimi Code detected — stable identity/startup/ACP compatibility checks
-                            failed
-                          </span>
-                        ) : ['authenticated', 'api-key', 'oauth'].includes(
-                            (kimiAuthStatus.authState || '').toLowerCase()
-                          ) ? (
-                          <span style={{ fontSize: '0.78rem', color: 'var(--accent)' }}>
-                            ● Managed ACP authenticated ({kimiAuthStatus.authState})
-                          </span>
-                        ) : (kimiAuthStatus.authState || '').toLowerCase() === 'unknown' ? (
-                          <span style={{ fontSize: '0.78rem', color: 'var(--color-warning, #d29922)' }}>
-                            ● Managed ACP credential state not observed
-                          </span>
-                        ) : (
-                          <span style={{ fontSize: '0.78rem', color: 'var(--color-warning, #d29922)' }}>
-                            ● Managed ACP not authenticated
-                          </span>
-                        )}
-                        <span style={{ fontSize: '0.72rem', color: 'var(--text-secondary)' }}>
-                          Settings API key: {kimiAuthStatus.apiKeyConfigured ? 'saved' : 'not saved'}
-                        </span>
-                      </div>
-                    )}
-
-                    <label className="settings-label">Kimi API key</label>
-                    <p
-                      style={{
-                        fontSize: '0.72rem',
-                        color: 'var(--text-secondary)',
-                        margin: '0 0 var(--space-xs)'
-                      }}
-                    >
-                      Managed ACP authenticates from the current Kimi Code home first:{' '}
-                      <code>kimi login</code> (OAuth), or a provider key in{' '}
-                      <code>~/.kimi-code/config.toml</code>. When neither is present, the key saved
-                      here authenticates managed runs, written only into each seat&apos;s private
-                      per-turn config (it needs the Kimi Code provider a prior <code>kimi login</code>{' '}
-                      provisioned). It also authorises the usage query. Structural ACP admission is
-                      always enabled; compatible unreviewed runtimes run with the explicit{' '}
-                      <code>unattested-development</code> label. Credentials do not bypass stable
-                      identity, bounded startup, or ACP compatibility checks.
-                    </p>
-                    <div
-                      style={{
-                        display: 'flex',
-                        gap: 'var(--space-sm)',
-                        marginBottom: 'var(--space-xs)'
-                      }}
-                    >
-                      <input
-                        className="settings-select"
-                        type="password"
-                        value={kimiKeyInput}
-                        disabled={kimiApiKeyStorageUnavailable}
-                        onChange={(e) => setKimiKeyInput(e.target.value)}
-                        placeholder={
-                          kimiAuthStatus?.apiKeyConfigured ? '••••••••••• (saved)' : 'moonshot-...'
-                        }
-                        style={{ flex: 1 }}
-                      />
-                      <PillButton
-                        size="compact"
-                        variant="primary"
-                        disabled={!kimiKeyInput.trim() || kimiApiKeyStorageUnavailable}
-                        onClick={() => {
-                          onStoreKimiApiKey?.(kimiKeyInput)
-                          setKimiKeyInput('')
-                        }}
-                      >
-                        Save
-                      </PillButton>
-                      {kimiAuthStatus?.apiKeyConfigured && (
-                        <PillButton size="compact" variant="danger" onClick={onClearKimiApiKey}>
-                          Clear
-                        </PillButton>
-                      )}
-                    </div>
-                    <p className="settings-hint">
-                      {kimiApiKeyStorageUnavailable
-                        ? 'Secure storage is unavailable on this system, so API keys cannot be saved here.'
-                        : 'Optional Kimi API key. Stored encrypted on this Mac; used for managed runs only when no Kimi Code login is present, and for the usage query.'}
-                    </p>
-
-                    <label className="settings-label">Kimi CLI binary</label>
-                    <CommittedDraftField
-                      className="settings-select"
-                      committed={kimiBinaryPath}
-                      onCommit={(value) => onChange({ kimiBinaryPath: value })}
-                      placeholder="Auto-detect, or /path/to/kimi"
-                    />
-                    <p className="settings-hint">
-                      Optional path override for Kimi Code CLI.
-                      {kimiAuthStatus?.version ? ` Current: ${kimiAuthStatus.version}.` : ''}
-                    </p>
-                    {renderProviderPauseControls('kimi')}
-                  </SettingsProviderAuthCard>
-                  )}
-                  {providerRailSelection === 'grok' && (
-                  <SettingsProviderAuthCard
-                    provider="grok"
-                    label="Grok"
-                    summary={grokAuthSummary}
-                    description="xAI Grok via its agent CLI (bidirectional ACP runs)."
-                    optional
-                  >
-                    <div className="settings-provider-auth-command">
-                      <code>grok login</code>
-                      <span>
-                        Run once in Terminal to sign in the Grok CLI (installs under ~/.grok/bin);
-                        sign out runs <code>grok logout</code>.
-                      </span>
-                    </div>
-                    <div className="settings-provider-auth-action-row">
-                      <PillButton
-                        size="compact"
-                        variant="primary"
-                        onClick={() => onProviderLogin?.('grok')}
-                        disabled={!onProviderLogin}
-                      >
-                        Open Terminal to sign in
-                      </PillButton>
-                      <PillButton
-                        size="compact"
-                        variant="danger"
-                        onClick={() => onProviderLogout?.('grok')}
-                        disabled={!onProviderLogout}
-                      >
-                        Open Terminal to sign out
-                      </PillButton>
-                      {renderProviderUpgradeButton('grok')}
-                    </div>
-                    {renderProviderUpgradeFootnote('grok')}
-                    {renderProviderPauseControls('grok')}
-                  </SettingsProviderAuthCard>
-                  )}
-                  {providerRailSelection === 'ollama' && (
-                  <SettingsProviderAuthCard
-                    provider="ollama"
-                    label="Ollama"
-                    summary={ollamaAuthSummary}
-                    description="Local models with no account; sign in or add a key for Ollama Cloud."
-                    optional
-                  >
-                    <div className="settings-provider-auth-command">
-                      <code>ollama signin</code>
-                      <span>
-                        Run once in Terminal to authorize this machine with ollama.com (opens a
-                        browser).
-                      </span>
-                    </div>
-                    <div className="settings-provider-auth-action-row">
-                      <PillButton
-                        size="compact"
-                        variant="primary"
-                        onClick={() => onProviderLogin?.('ollama')}
-                        disabled={!onProviderLogin}
-                      >
-                        Open Terminal to sign in
-                      </PillButton>
-                      <PillButton
-                        size="compact"
-                        variant="danger"
-                        onClick={() => onProviderLogout?.('ollama')}
-                        disabled={!onProviderLogout}
-                      >
-                        Open Terminal to sign out
-                      </PillButton>
-                    </div>
-                    <OllamaApiKeyControls
-                      onChanged={() => onRefreshProviderMcpStatus?.('ollama')}
-                    />
-                    <div className="settings-provider-rail-section-label">Local / Ollama</div>
-                    <div
-                      style={{
-                        display: 'flex',
-                        alignItems: 'center',
-                        gap: 'var(--space-sm)',
-                        marginBottom: 'var(--space-xs)',
-                        flexWrap: 'wrap'
-                      }}
-                    >
-                      {(ollamaStatus?.localAvailable ?? ollamaStatus?.available) ? (
-                        <span style={{ fontSize: '0.78rem', color: 'var(--color-success, #3fb950)' }}>
-                          ● Local service reachable
-                        </span>
-                      ) : (
-                        <span style={{ fontSize: '0.78rem', color: 'var(--text-tertiary)' }}>
-                          ● Local service not reachable
-                        </span>
-                      )}
-                      {typeof ollamaStatus?.localModelCount === 'number' && (
-                        <span style={{ fontSize: '0.75rem', color: 'var(--text-tertiary)' }}>
-                          {ollamaStatus.localModelCount} local model
-                          {ollamaStatus.localModelCount === 1 ? '' : 's'}
-                        </span>
-                      )}
-                      {typeof ollamaStatus?.cloudModelCount === 'number' && (
-                        <span style={{ fontSize: '0.75rem', color: 'var(--text-tertiary)' }}>
-                          {ollamaStatus.cloudModelCount} Cloud model
-                          {ollamaStatus.cloudModelCount === 1 ? '' : 's'}
-                        </span>
-                      )}
-                      {ollamaStatus?.available && !ollamaCloudDisabled && (
-                        <span
-                          style={{
-                            fontSize: '0.75rem',
-                            // Not signed in is a neutral state here, not a warning —
-                            // the same read every other provider gets.
-                            color: ollamaCloudAuthenticated
-                              ? 'var(--color-success, #3fb950)'
-                              : 'var(--text-tertiary)'
-                          }}
-                        >
-                          {ollamaCloudAuthenticated
-                            ? ollamaCloudApiKeyConfigured
-                              ? 'Cloud API key configured'
-                              : `Cloud signed in${ollamaCloudPlan ? ` (${ollamaCloudPlan})` : ''}`
-                            : 'Cloud not signed in'}
-                        </span>
-                      )}
-                      <PillButton
-                        size="compact"
-                        variant="secondary"
-                        onClick={() => onRefreshProviderMcpStatus?.('ollama')}
-                      >
-                        Refresh
-                      </PillButton>
-                    </div>
-
-                    <label className="settings-label">Ollama endpoint</label>
-                    <CommittedDraftField
-                      className="settings-select"
-                      committed={ollamaBaseUrl}
-                      onCommit={(value) => onChange({ ollamaBaseUrl: value })}
-                      placeholder="http://127.0.0.1:11434"
-                    />
-                    <p className="settings-hint">
-                      This endpoint is only for the local Ollama service. Cloud API-key requests go
-                      directly to ollama.com and the key is never added to local requests.
-                    </p>
-
-                    <label className="settings-label">Default Ollama model</label>
-                    {ollamaCatalogModels.length > 0 ? (
-                      <div className="settings-option-list">
-                        {ollamaCloudModels.length > 0 && (
-                          <div style={{ display: 'grid', gap: '6px' }}>
-                            <div
-                              style={{
-                                display: 'flex',
-                                alignItems: 'center',
-                                gap: '6px',
-                                color: 'var(--text-secondary)',
-                                fontSize: '0.76rem',
-                                fontWeight: 700
-                              }}
-                            >
-                              <OllamaCloudIcon decorative />
-                              <span>Ollama Cloud</span>
-                            </div>
-                            {ollamaCloudModels.map(renderOllamaModelOption)}
-                          </div>
-                        )}
-                        {ollamaLocalModels.length > 0 && (
-                          <div style={{ display: 'grid', gap: '6px' }}>
-                            <div
-                              style={{
-                                color: 'var(--text-secondary)',
-                                fontSize: '0.76rem',
-                                fontWeight: 700,
-                                marginTop: ollamaCloudModels.length > 0 ? '4px' : 0
-                              }}
-                            >
-                              Local models
-                            </div>
-                            {ollamaLocalModels.map(renderOllamaModelOption)}
-                          </div>
-                        )}
-                      </div>
-                    ) : (
-                      <CommittedDraftField
-                        className="settings-select"
-                        committed={ollamaDefaultModel}
-                        onCommit={(value) => onChange({ ollamaDefaultModel: value })}
-                        placeholder={ollamaStatus?.defaultModel || 'qwen3:4b-instruct'}
-                      />
-                    )}
-                    <p className="settings-hint">
-                      Cloud rows run remotely through your signed-in local daemon; local rows are exact
-                      installed tags. Leave blank only when no model catalog is available.
-                    </p>
-                    {/* Tier retirement (2026-07): the Ollama coding-profile picker + tool-control
-                        tier radios + provider-parity grant were removed. Local models are governed
-                        by the standard permission role (set per chat from the composer), identical
-                        to every other provider — no Ollama-only tiering to configure here. */}
-                    {ollamaStatus?.error && (
-                      <p className="settings-hint" style={{ color: 'var(--color-warning, #d29922)' }}>
-                        {String(ollamaStatus.error)}
-                      </p>
-                    )}
-                    {renderProviderPauseControls('ollama')}
-                  </SettingsProviderAuthCard>
-                  )}
-                  {providerRailSelection === 'mistral' && (
-                  <>
-                  <SettingsProviderAuthCard
-                    provider="mistral"
-                    label="Mistral"
-                    summary={mistralAuthSummary}
-                    description="Mistral Vibe over managed ACP."
-                    optional
-                  >
-                    <div className="settings-provider-auth-command">
-                      <code>vibe --setup</code>
-                      <span>
-                        Run once in Terminal to complete Mistral Vibe&apos;s own plan or API-key
-                        setup.
-                      </span>
-                    </div>
-                    <div className="settings-provider-auth-action-row">
-                      <PillButton
-                        size="compact"
-                        variant="primary"
-                        onClick={() => onProviderLogin?.('mistral')}
-                        disabled={!onProviderLogin}
-                      >
-                        Open Terminal to sign in
-                      </PillButton>
-                      {renderProviderUpgradeButton('mistral')}
-                    </div>
-                    <ProviderAccountsSection provider="mistral" />
-                    <MistralApiKeyControls
-                      onChanged={() => {
-                        onRefreshProviderMcpStatus?.('mistral')
-                        window.dispatchEvent(new CustomEvent('taskwraith-provider-connections-changed', { detail: 'mistral' }))
-                      }}
-                    />
-                    <ProviderKeyAccountsSection provider="mistral" />
-                    {renderProviderUpgradeFootnote('mistral')}
-                    {renderProviderPauseControls('mistral')}
-                  </SettingsProviderAuthCard>
-                  <MistralQuotaCard />
-                  </>
-                  )}
-                  {providerRailSelection === 'muse' && (
-                  <SettingsProviderAuthCard
-                    provider="muse"
-                    label="Muse"
-                    summary={museAuthSummary}
-                    description="Muse Code CLI over the Meta Model API."
-                    optional
-                  >
-                    <div className="settings-provider-auth-command">
-                      <code>muse</code>
-                      <span>
-                        Install the Muse Code CLI and finish Meta Model API login in Terminal.
-                      </span>
-                    </div>
-                    <div className="settings-provider-auth-action-row">
-                      <PillButton
-                        size="compact"
-                        variant="primary"
-                        onClick={() => onProviderLogin?.('muse')}
-                        disabled={!onProviderLogin}
-                      >
-                        Open Terminal to sign in
-                      </PillButton>
-                      <PillButton
-                        size="compact"
-                        variant="danger"
-                        onClick={() => onProviderLogout?.('muse')}
-                        disabled={!onProviderLogout}
-                      >
-                        Open Terminal to sign out
-                      </PillButton>
-                      {renderProviderUpgradeButton('muse')}
-                    </div>
-                    {renderProviderUpgradeFootnote('muse')}
-                    <MuseSpendBudgetCard
-                      monthlySpendCapUsd={museMonthlySpendCapUsd}
-                      onChange={onChange}
-                    />
-                    {renderProviderPauseControls('muse')}
-                  </SettingsProviderAuthCard>
-                  )}
-                  {providerRailSelection === 'devin' && (
-                  <SettingsProviderAuthCard
-                    provider="devin"
-                    label="Devin"
-                    summary={devinAuthSummary}
-                    description="Devin CLI over managed ACP (devin acp)."
-                    optional
-                  >
-                    <div className="settings-provider-auth-command">
-                      <code>devin acp</code>
-                      <span>
-                        Sign in below with devin auth login, or export WINDSURF_API_KEY before
-                        launching TaskWraith. The install command is under Need to install a CLI?
-                        above.
-                      </span>
-                    </div>
-                    <div className="settings-provider-auth-action-row">
-                      <PillButton
-                        size="compact"
-                        variant="primary"
-                        onClick={() => onProviderLogin?.('devin')}
-                        disabled={!onProviderLogin}
-                      >
-                        Open Terminal to sign in
-                      </PillButton>
-                      <PillButton
-                        size="compact"
-                        variant="danger"
-                        onClick={() => onProviderLogout?.('devin')}
-                        disabled={!onProviderLogout}
-                      >
-                        Open Terminal to sign out
-                      </PillButton>
-                      {renderProviderUpgradeButton('devin')}
-                    </div>
-                    <ProviderAccountsSection provider="devin" />
-                    <ProviderKeyAccountsSection provider="devin" />
-                    {renderProviderUpgradeFootnote('devin')}
-                    <label className="settings-label">Custom API server URL</label>
-                    <CommittedDraftField
-                      className="settings-select"
-                      committed={devinApiServerUrl ?? ''}
-                      onCommit={(value) => onChange({ devinApiServerUrl: value })}
-                      placeholder="https://…"
-                    />
-                    <p className="settings-hint">
-                      HTTPS only, or HTTP on loopback. Leave empty to use the
-                      WINDSURF_API_SERVER_URL environment variable or the endpoint saved by{' '}
-                      <code>devin auth login</code>.
-                    </p>
-                    {renderProviderPauseControls('devin')}
-                  </SettingsProviderAuthCard>
-                  )}
-                  {providerRailSelection === 'pi' && <PiProviderKeysCard />}
-                  {providerRailSelection === 'api-usage' && <ApiUsageQuotaCard />}
-
-                  {providerRailSelection === 'antigravity' && (
-                  <>
-                  <AntigravityOptInCard
-                    cliAvailable={antigravityCliAvailable}
-                    geminiApiDisclosureAcceptedAt={antigravityGeminiApiDisclosureAcceptedAt}
-                    geminiApiMonthlySpendCapUsd={antigravityGeminiApiMonthlySpendCapUsd}
-                    antigravityUseAcp={antigravityUseAcp}
-                    onChange={onChange}
-                    onOpenLogin={onProviderLogin ? () => onProviderLogin('antigravity') : undefined}
-                    onOpenUpgrade={
-                      onProviderUpgrade ? () => onProviderUpgrade('antigravity') : undefined
-                    }
-                    upgradeState={providerUpgradeState('antigravity')}
-                  />
-                  <ProviderAccountsSection provider="antigravity" />
-                  {antigravityGeminiApiDisclosureAcceptedAt && <ProviderKeyAccountsSection provider="antigravity" />}
-                  </>
-                  )}
-                  </div>
-                </div>
-              </div>
-
-              <PromptCacheSettingsSection />
-
-              <div className="settings-group span-all">
-                <div className="settings-safety-header">
-                  <div>
-                    <h4 className="sidebar-section-title" style={{ margin: 0 }}>
-                      Agentic services
-                    </h4>
-                    <p className="settings-hint">
-                      These controls mirror Safety &amp; Privacy → Policy posture. Unlocking either
-                      surface unlocks both for this Settings session.
-                    </p>
-                  </div>
-                  <div className="settings-safety-header-actions">
-                    <span className="settings-scope-pill">
-                      {policyPostureOverrideCount === 0
-                        ? 'Suggested defaults'
-                        : `${policyPostureOverrideCount} ${
-                            policyPostureOverrideCount === 1 ? 'override' : 'overrides'
-                          }`}
-                    </span>
-                    <PillButton
-                      size="compact"
-                      variant={policyPostureOverrideUnlocked ? 'secondary' : 'danger'}
-                      onClick={
-                        policyPostureOverrideUnlocked
-                          ? finishPolicyPostureOverride
-                          : requestPolicyPostureOverride
-                      }
-                      disabled={agenticServicesManagedLocked}
-                    >
-                      {agenticServicesManagedLocked
-                        ? 'Managed by organization'
-                        : policyPostureOverrideUnlocked
-                          ? 'Close override hatch'
-                          : 'Override policies…'}
-                    </PillButton>
-                  </div>
-                </div>
-                <p className="settings-hint">
-                  {agenticServicesManagedLocked
-                    ? 'Agentic service policy is managed by organization policy.'
-                    : policyPostureOverrideUnlocked
-                      ? 'Override hatch open. Changes persist immediately and affect future runs.'
-                      : 'Suggested defaults are protected until you acknowledge the override warning.'}
-                </p>
-                <div className="settings-service-list">
-                  <label className="settings-service-row">
-                    <span>Shell commands</span>
-                    <select
-                      className="settings-select"
-                      value={agenticServices.shellCommands}
-                      disabled={policyPostureControlsDisabled}
-                      onChange={(e) =>
-                        updateAgenticService(
-                          'shellCommands',
-                          e.target.value as AgenticServicePolicy
-                        )
-                      }
-                    >
-                      {AGENTIC_SERVICE_POLICY_OPTIONS.map((option) => (
-                        <option key={option.value} value={option.value}>
-                          {option.label}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-
-                  <label className="settings-service-row">
-                    <span>File changes</span>
-                    <select
-                      className="settings-select"
-                      value={agenticServices.fileChanges}
-                      disabled={policyPostureControlsDisabled}
-                      onChange={(e) =>
-                        updateAgenticService('fileChanges', e.target.value as AgenticServicePolicy)
-                      }
-                    >
-                      {AGENTIC_SERVICE_POLICY_OPTIONS.map((option) => (
-                        <option key={option.value} value={option.value}>
-                          {option.label}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-
-                  <label className="settings-service-row">
-                    <span>
-                      External publishing
-                      <small>
-                        Agent-routed branch pushes, pull requests, and release-style publishing ask
-                        for an explicit receipt; workspace/session grants do not pre-authorise them.
-                      </small>
-                    </span>
-                    <select
-                      className="settings-select"
-                      value={agenticServices.externalPublish ?? 'ask'}
-                      disabled={policyPostureControlsDisabled}
-                      onChange={(e) =>
-                        updateAgenticService(
-                          'externalPublish',
-                          e.target.value as AgenticServicePolicy
-                        )
-                      }
-                    >
-                      {NON_GRANTABLE_AGENTIC_SERVICE_POLICY_OPTIONS.map((option) => (
-                        <option key={option.value} value={option.value}>
-                          {option.label}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-
-                  <label className="settings-service-row">
-                    <span>Provider tools</span>
-                    <select
-                      className="settings-select"
-                      value={agenticServices.mcpTools}
-                      disabled={policyPostureControlsDisabled}
-                      onChange={(e) =>
-                        updateAgenticService('mcpTools', e.target.value as AgenticServicePolicy)
-                      }
-                    >
-                      {AGENTIC_SERVICE_POLICY_OPTIONS.map((option) => (
-                        <option key={option.value} value={option.value}>
-                          {option.label}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-
-                  <label className="settings-service-row">
-                    <span>
-                      Sub-thread delegation
-                      <small>
-                        Whether agents on this workspace can delegate to sub-threads on other
-                        providers. Default &apos;ask&apos; prompts you before each delegation;
-                        &apos;Always allow&apos; lets agents spawn without prompting (use only for
-                        trusted workflows).
-                      </small>
-                    </span>
-                    <select
-                      className="settings-select"
-                      value={agenticServices.subThreadDelegation}
-                      disabled={policyPostureControlsDisabled}
-                      onChange={(e) =>
-                        updateAgenticService(
-                          'subThreadDelegation',
-                          e.target.value as AgenticServicePolicy
-                        )
-                      }
-                    >
-                      {AGENTIC_SERVICE_POLICY_OPTIONS.map((option) => (
-                        <option key={option.value} value={option.value}>
-                          {option.label}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-
-                  <label className="settings-service-row">
-                    <span>
-                      Canvas interaction
-                      <small>
-                        Whether agents can click and fill elements in a Canvas preview or advance a
-                        reviewed fixed emulator surface. Default &apos;ask&apos; prompts before each
-                        interaction; &apos;Always allow&apos; lets agents drive that exact surface
-                        without prompting. Denied under read-only.
-                      </small>
-                    </span>
-                    <select
-                      className="settings-select"
-                      value={agenticServices.canvasInteraction ?? 'ask'}
-                      disabled={policyPostureControlsDisabled}
-                      onChange={(e) =>
-                        updateAgenticService(
-                          'canvasInteraction',
-                          e.target.value as AgenticServicePolicy
-                        )
-                      }
-                    >
-                      {AGENTIC_SERVICE_POLICY_OPTIONS.map((option) => (
-                        <option key={option.value} value={option.value}>
-                          {option.label}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-
-                  <label className="settings-service-row">
-                    <span>
-                      Browser navigation
-                      <small>
-                        Whether agents can open and navigate websites in the sandboxed Canvas
-                        Browser (no clicking or typing — that stays under Canvas interaction).
-                        Default &apos;ask&apos; prompts and can be granted per session or workspace;
-                        Ask and Plan prompt on every navigation.
-                      </small>
-                    </span>
-                    <select
-                      className="settings-select"
-                      value={agenticServices.webBrowsing ?? 'ask'}
-                      disabled={policyPostureControlsDisabled}
-                      onChange={(e) =>
-                        updateAgenticService('webBrowsing', e.target.value as AgenticServicePolicy)
-                      }
-                    >
-                      {AGENTIC_SERVICE_POLICY_OPTIONS.map((option) => (
-                        <option key={option.value} value={option.value}>
-                          {option.label}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-
-                  <label className="settings-service-row">
-                    <span>
-                      Sketch Canvas
-                      <small>
-                        Whether agents can edit structured shapes and text in chat-owned sketches.
-                        Default &apos;Always allow&apos; keeps sketches fluid; Plan still asks for
-                        every edit, and read-only seats can only open and inspect.
-                      </small>
-                    </span>
-                    <select
-                      className="settings-select"
-                      value={agenticServices.sketchCanvas ?? 'allow'}
-                      disabled={policyPostureControlsDisabled}
-                      onChange={(e) =>
-                        updateAgenticService('sketchCanvas', e.target.value as AgenticServicePolicy)
-                      }
-                    >
-                      {AGENTIC_SERVICE_POLICY_OPTIONS.map((option) => (
-                        <option key={option.value} value={option.value}>
-                          {option.label}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-
-                  <label className="settings-service-row">
-                    <span>
-                      Media editing
-                      <small>
-                        Whether agents can transcode, encode, probe, decode, and mix workspace
-                        audio/video files. Default &apos;ask&apos; prompts before each operation;
-                        &apos;Always allow&apos; lets agents process media without prompting. Denied
-                        under read-only.
-                      </small>
-                    </span>
-                    <select
-                      className="settings-select"
-                      value={agenticServices.mediaEditing ?? 'ask'}
-                      disabled={policyPostureControlsDisabled}
-                      onChange={(e) =>
-                        updateAgenticService('mediaEditing', e.target.value as AgenticServicePolicy)
-                      }
-                    >
-                      {AGENTIC_SERVICE_POLICY_OPTIONS.map((option) => (
-                        <option key={option.value} value={option.value}>
-                          {option.label}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-
-                  <label className="settings-service-row">
-                    <span>
-                      Media recording
-                      <small>
-                        Microphone / camera capture. Default-denied and cannot be pre-authorised —
-                        every capture will prompt when these tools ship. Coming soon.
-                      </small>
-                    </span>
-                    <select className="settings-select" value="deny" disabled>
-                      <option value="deny">Denied (coming soon)</option>
-                    </select>
-                  </label>
-
-                  <label className="settings-service-row">
-                    <span>Network access</span>
-                    <select
-                      className="settings-select"
-                      value={agenticServices.networkAccess}
-                      disabled={policyPostureControlsDisabled}
-                      onChange={(e) =>
-                        updateAgenticService(
-                          'networkAccess',
-                          e.target.value as AgenticNetworkPolicy
-                        )
-                      }
-                    >
-                      {NETWORK_POLICY_OPTIONS.map((option) => (
-                        <option key={option.value} value={option.value}>
-                          {option.label}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                </div>
-                <p className="settings-hint">
-                  {agenticWorkspaceGrantCount} workspace permission{' '}
-                  {agenticWorkspaceGrantCount === 1 ? 'grant' : 'grants'} saved.
-                </p>
-
-                {providerCapabilities && (
-                  <div className="settings-hint">
-                    Active provider contract: {providerCapabilities.label} shell is{' '}
-                    {providerCapabilities.tools.shellCommands.state}, files are{' '}
-                    {providerCapabilities.tools.fileChanges.state}, MCP is{' '}
-                    {providerCapabilities.mcp.state}, creative apps are{' '}
-                    {providerCapabilities.tools.creativeApps.state};{' '}
-                    {
-                      [
-                        providerCapabilities.tools.shellCommands,
-                        providerCapabilities.tools.fileChanges,
-                        providerCapabilities.tools.mcpTools,
-                        providerCapabilities.tools.creativeApps,
-                        providerCapabilities.tools.networkAccess
-                      ].filter((tool) => tool.enforcedByTaskWraith).length
-                    }
-                    /5 controls are TaskWraith-enforced.
-                  </div>
-                )}
-                {!providerCapabilities && (
-                  <div className="settings-hint">
-                    Active provider contract for {activeProvider} will appear after the next
-                    capability refresh.
-                  </div>
-                )}
-
-                <label className="settings-service-row">
-                  <span>Codex sandbox fallback</span>
-                  <select
-                    className="settings-select"
-                    value={codexSandboxFallback}
-                    disabled={codexSandboxFallbackManagedLocked}
-                    onChange={(e) => {
-                      if (codexSandboxFallbackManagedLocked) return
-                      onChange({ codexSandboxFallback: e.target.value as CodexSandboxFallbackMode })
-                    }}
-                  >
-                    {CODEX_SANDBOX_FALLBACK_OPTIONS.map((option) => (
-                      <option key={option.value} value={option.value}>
-                        {option.label}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <p className="settings-hint">
-                  When Codex hits a Swift/Xcode sandbox/tooling collision, TaskWraith can ask to
-                  rerun that exact command once from the host process.
-                </p>
-                {codexSandboxFallbackManagedLocked && (
-                  <p className="settings-hint">
-                    Codex sandbox fallback is managed by organization policy.
-                  </p>
-                )}
-
-                <label className="settings-service-row">
-                  <span>Use my existing Codex sign-in</span>
-                  <input
-                    type="checkbox"
-                    checked={codexReuseExistingLogin}
-                    onChange={(e) => updateCodexReuseExistingLogin(e.target.checked)}
-                  />
-                </label>
-                <p className="settings-hint">
-                  TaskWraith keeps its own Codex home, so signing in with <code>codex login</code>{' '}
-                  in a terminal does not sign you in here. Turn this on to borrow the credential
-                  from <code>~/.codex</code> for as long as Codex is running, instead of holding a
-                  second sign-in that can log you out of the ChatGPT app. TaskWraith then reads and
-                  writes that file, and any refresh is written straight back so your own CLI keeps
-                  working. Off by default.
-                </p>
-
-                <div className="settings-service-row" style={{ alignItems: 'flex-start' }}>
-                  <span>
-                    Audit role providers
-                    <small>
-                      Empty keeps /audit on the parent chat provider. Select providers only when you
-                      want cross-provider audit fallback.
-                    </small>
-                  </span>
-                  <div
-                    style={{
-                      display: 'flex',
-                      flexDirection: 'column',
-                      gap: 'var(--space-xs)',
-                      minWidth: 0
-                    }}
-                  >
-                    {AUDIT_ARTIFACT_PROVIDER_OPTIONS.map((option) => (
-                      <label
-                        key={option.value}
-                        style={{
-                          display: 'flex',
-                          alignItems: 'flex-start',
-                          gap: 'var(--space-xs)',
-                          fontWeight: 600
-                        }}
-                      >
-                        <input
-                          type="checkbox"
-                          checked={auditProviderAllowlist.includes(option.value)}
-                          onChange={(event) =>
-                            toggleAuditProvider(option.value, event.target.checked)
-                          }
-                        />
-                        <span>
-                          {option.label}
-                          <small>{option.helper}</small>
-                        </span>
-                      </label>
-                    ))}
-                    <PillButton
-                      size="compact"
-                      variant="primary"
-                      disabled={auditProviderAllowlist.length === 0}
-                      onClick={() => updateAuditOrchestration({ providerAllowlist: [] })}
-                    >
-                      Use parent provider only
-                    </PillButton>
-                  </div>
-                </div>
-
-                <div className="settings-service-row" style={{ alignItems: 'flex-start' }}>
-                  <span>
-                    Audit budget
-                    <small>
-                      Agent cap overrides the default per-mode budget. Token cap is optional.
-                    </small>
-                  </span>
-                  <div
-                    style={{
-                      display: 'grid',
-                      gridTemplateColumns: 'repeat(2, minmax(0, 1fr))',
-                      gap: 'var(--space-xs)'
-                    }}
-                  >
-                    <CommittedDraftField
-                      className="settings-select"
-                      type="number"
-                      min={1}
-                      max={200}
-                      placeholder="Agents auto"
-                      committed={String(auditOrchestration?.budgetMaxAgents ?? '')}
-                      onCommit={(value) =>
-                        updateAuditOrchestration({
-                          budgetMaxAgents: value.trim() ? Number(value) : undefined
-                        })
-                      }
-                      aria-label="Audit max agents"
-                    />
-                    <CommittedDraftField
-                      className="settings-select"
-                      type="number"
-                      min={1}
-                      step={1000}
-                      placeholder="Tokens auto"
-                      committed={String(auditOrchestration?.budgetMaxTokens ?? '')}
-                      onCommit={(value) =>
-                        updateAuditOrchestration({
-                          budgetMaxTokens: value.trim() ? Number(value) : undefined
-                        })
-                      }
-                      aria-label="Audit max tokens"
-                    />
-                  </div>
-                </div>
-
-                <label className="settings-service-row">
-                  <span>
-                    Ollama local audit roles
-                    <small>
-                      Reserved: v1 audit artifacts are currently recorded only through Claude/Kimi
-                      role runs.
-                    </small>
-                  </span>
-                  <input
-                    type="checkbox"
-                    checked={Boolean(auditOrchestration?.ollamaEnabled)}
-                    disabled
-                  />
-                </label>
-              </div>
-            </>
-          ) /* end providers */
-        }
+        {activeTab === 'providers' && renderProvidersTab()}
 
         {/* ── Provider Tools ─────────────────────────────── */}
         {activeTab === 'mcp' && (

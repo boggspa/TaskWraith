@@ -43,7 +43,14 @@ function formatDiagnostics(row?: ProviderCacheDiagnostics): string {
   return `${read.toLocaleString()} read · ${write.toLocaleString()} write`
 }
 
-export function PromptCacheSettingsSection(): React.JSX.Element {
+export interface PromptCacheSettingsSectionProps {
+  /** Inside a Settings → Providers row, which already carries the title. */
+  embedded?: boolean
+}
+
+export function PromptCacheSettingsSection({
+  embedded = false
+}: PromptCacheSettingsSectionProps = {}): React.JSX.Element {
   const [policy, setPolicy] = useState<PromptCachePolicySettings>(DEFAULT_PROMPT_CACHE_POLICY)
   const [capabilities, setCapabilities] = useState<ProviderCacheCapabilitySummary[]>([])
   const [diagnostics, setDiagnostics] = useState<ProviderCacheDiagnostics[]>([])
@@ -109,10 +116,16 @@ export function PromptCacheSettingsSection(): React.JSX.Element {
   }
 
   return (
-    <div className="settings-group span-all prompt-cache-settings">
+    <div
+      className={
+        embedded
+          ? 'prompt-cache-settings prompt-cache-settings-embedded'
+          : 'settings-group span-all prompt-cache-settings'
+      }
+    >
       <div className="prompt-cache-settings-header">
         <div>
-          <h4 className="sidebar-section-title">Prompt caching</h4>
+          {!embedded && <h4 className="sidebar-section-title">Prompt caching</h4>}
           <p className="prompt-cache-settings-note">
             Guarantee tiers are honest by transport. Controllable API/BYOK paths can request caching
             when TaskWraith owns the request; opaque CLI transports are best-effort or automatic
@@ -141,12 +154,16 @@ export function PromptCacheSettingsSection(): React.JSX.Element {
       </label>
 
       <section className="prompt-cache-table-section model-usage-table-section" aria-label="Prompt cache by provider">
-        <div className="model-usage-table-header">
-          <span>Provider</span>
-          <span>Guarantee</span>
-          <span>Mode</span>
-          <span>Last-run diagnostics</span>
-        </div>
+        {/* Inside a Providers row the table's own column heads are the only
+            header; the standalone section keeps its strip above them. */}
+        {!embedded && (
+          <div className="model-usage-table-header">
+            <span>Provider</span>
+            <span>Guarantee</span>
+            <span>Mode</span>
+            <span>Last-run diagnostics</span>
+          </div>
+        )}
         <div className="prompt-cache-table-scroll model-usage-table-scroll">
           <table className="prompt-cache-table">
             <thead>

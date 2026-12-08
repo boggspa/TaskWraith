@@ -1,0 +1,511 @@
+/*
+ * Settings disclosure rows — Provider Hub's Providers layout in TaskWraith's
+ * theme tokens. One page column: a toolbar, then titled groups, each one
+ * rounded panel of hairline-split rows that open in place.
+ */
+
+.settings-disclosure-page {
+  --settings-disclosure-hairline: color-mix(in srgb, var(--panel-border) 72%, transparent);
+  --settings-disclosure-surface: color-mix(in srgb, var(--panel-bg) 52%, transparent);
+  --settings-disclosure-raised: color-mix(in srgb, var(--text-primary) 5%, transparent);
+  --settings-disclosure-clear-ink: var(--panel-bg, #1c1c1e);
+  --settings-disclosure-mono: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+  min-width: 0;
+  column-span: all;
+  -webkit-column-span: all;
+}
+
+.settings-disclosure-intro {
+  margin: -10px 0 0;
+  color: var(--text-secondary);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+/* ── Toolbar ───────────────────────────────────────────────────────── */
+
+.settings-disclosure-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin-top: -8px;
+}
+
+.settings-disclosure-filter {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 0 1 260px;
+  min-width: 180px;
+  height: 26px;
+  padding: 0 7px 0 9px;
+  border: 1px solid var(--settings-disclosure-hairline);
+  border-radius: 7px;
+  background: var(--settings-disclosure-raised);
+  color: var(--text-secondary);
+}
+
+.settings-disclosure-filter:focus-within {
+  border-color: color-mix(in srgb, var(--accent) 60%, var(--panel-border));
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 18%, transparent);
+}
+
+.settings-disclosure-filter-icon {
+  flex: 0 0 auto;
+  width: 12px;
+  height: 12px;
+}
+
+.settings-disclosure-filter input {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 12px;
+}
+
+.settings-disclosure-filter input::placeholder {
+  color: var(--text-tertiary);
+}
+
+.settings-disclosure-filter-clear {
+  display: inline-flex;
+  flex: 0 0 auto;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text-tertiary);
+  cursor: pointer;
+}
+
+.settings-disclosure-filter-clear svg {
+  width: 12px;
+  height: 12px;
+}
+
+.settings-disclosure-stats {
+  margin-left: auto;
+  color: var(--text-secondary);
+  font-family: var(--settings-disclosure-mono);
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.settings-disclosure-button {
+  appearance: none;
+  -webkit-appearance: none;
+  height: 22px;
+  padding: 0 9px;
+  border: 1px solid var(--settings-disclosure-hairline);
+  border-radius: 6px;
+  background: var(--settings-disclosure-raised);
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.settings-disclosure-button:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--text-primary) 9%, transparent);
+}
+
+.settings-disclosure-button:disabled {
+  cursor: default;
+  opacity: 0.45;
+}
+
+/* ── Groups and panels ─────────────────────────────────────────────── */
+
+.settings-disclosure-group {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.settings-disclosure-group-heading h4 {
+  margin: 0;
+  color: var(--text-primary);
+  font-size: 13px;
+  font-weight: 650;
+  line-height: 1.3;
+}
+
+.settings-disclosure-group-heading p {
+  margin: 2px 0 0;
+  color: var(--text-secondary);
+  font-size: 11.5px;
+  line-height: 1.4;
+}
+
+.settings-disclosure-panel {
+  overflow: hidden;
+  border: 1px solid var(--settings-disclosure-hairline);
+  border-radius: 12px;
+  background: var(--settings-disclosure-surface);
+}
+
+.settings-disclosure-empty {
+  margin: 0;
+  padding: 24px 0;
+  color: var(--text-secondary);
+  font-size: 12px;
+  text-align: center;
+}
+
+/* ── Rows ──────────────────────────────────────────────────────────── */
+
+.settings-disclosure-row {
+  --settings-disclosure-accent: var(--accent);
+  min-width: 0;
+}
+
+.settings-disclosure-row + .settings-disclosure-row {
+  border-top: 1px solid var(--settings-disclosure-hairline);
+}
+
+.settings-disclosure-row.is-expanded {
+  background: color-mix(in srgb, var(--settings-disclosure-accent) 5%, transparent);
+}
+
+.settings-disclosure-row-header {
+  appearance: none;
+  -webkit-appearance: none;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-width: 0;
+  padding: 11px 16px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 120ms ease;
+}
+
+.settings-disclosure-row:not(.is-expanded) > .settings-disclosure-row-header:hover {
+  background: var(--settings-disclosure-raised);
+}
+
+.settings-disclosure-row-header:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--settings-disclosure-accent) 70%, transparent);
+  outline-offset: -2px;
+}
+
+.settings-disclosure-mark {
+  position: relative;
+  display: grid;
+  flex: 0 0 30px;
+  width: 30px;
+  height: 30px;
+  place-items: center;
+}
+
+.settings-disclosure-mark-art {
+  display: grid;
+  width: 26px;
+  height: 26px;
+  place-items: center;
+  transition: opacity 120ms ease;
+}
+
+.settings-disclosure-mark.is-dimmed .settings-disclosure-mark-art {
+  opacity: 0.62;
+}
+
+.settings-disclosure-mark-art .sidebar-provider-icon,
+.settings-disclosure-mark-art .sidebar-provider-icon > :is(svg, .provider-brand-logo),
+.settings-disclosure-mark-art .provider-brand-logo {
+  width: 24px;
+  height: 24px;
+}
+
+.settings-disclosure-glyph {
+  display: grid;
+  width: 26px;
+  height: 26px;
+  place-items: center;
+  border-radius: 7px;
+  background: var(--settings-disclosure-raised);
+  color: var(--text-secondary);
+}
+
+.settings-disclosure-glyph svg {
+  width: 16px;
+  height: 16px;
+}
+
+.settings-disclosure-mark-art > .settings-disclosure-generic-icon {
+  display: grid;
+  width: 26px;
+  height: 26px;
+  place-items: center;
+  border-radius: 7px;
+  background: var(--settings-disclosure-raised);
+  color: var(--text-secondary);
+}
+
+.settings-disclosure-generic-icon svg {
+  width: 17px;
+  height: auto;
+}
+
+.settings-disclosure-mark .settings-disclosure-light {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  width: 8px;
+  height: 8px;
+  box-shadow: 0 0 0 1.5px var(--panel-bg, #1c1c1e);
+}
+
+.settings-disclosure-title-block {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.settings-disclosure-title,
+.settings-disclosure-status {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.settings-disclosure-title {
+  color: var(--text-primary);
+  font-size: 13.5px;
+  font-weight: 650;
+  line-height: 1.25;
+}
+
+.settings-disclosure-status {
+  color: var(--text-secondary);
+  font-size: 11.5px;
+  line-height: 1.3;
+}
+
+.settings-disclosure-status[data-tone='warning'] {
+  color: var(--color-warning, #d29922);
+}
+
+.settings-disclosure-status[data-tone='danger'] {
+  color: var(--color-danger, #f85149);
+}
+
+.settings-disclosure-trailing {
+  flex: 0 0 auto;
+  color: var(--text-secondary);
+  font-family: var(--settings-disclosure-mono);
+  font-size: 10.5px;
+  white-space: nowrap;
+}
+
+.settings-disclosure-chevron {
+  flex: 0 0 14px;
+  width: 14px;
+  height: 14px;
+  color: var(--text-secondary);
+  transition: transform 140ms ease-out;
+}
+
+.settings-disclosure-row.is-expanded .settings-disclosure-chevron {
+  transform: rotate(90deg);
+}
+
+:root[data-reduce-motion='true'] .settings-disclosure-chevron,
+:root[data-reduce-motion='true'] .settings-disclosure-row-header {
+  transition: none;
+}
+
+/* ── Open row body ─────────────────────────────────────────────────── */
+
+.settings-disclosure-row-body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  margin: 0 16px;
+  padding: 10px 0 16px;
+  border-top: 1px solid var(--settings-disclosure-hairline);
+  color: var(--text-primary);
+  font-size: 12px;
+}
+
+.settings-disclosure-section-label {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 10px 0 -2px;
+  color: var(--text-tertiary);
+  font-size: 10px;
+  font-weight: 650;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+}
+
+.settings-disclosure-section-label:first-child {
+  margin-top: 2px;
+}
+
+/*
+ * Cards rendered inside a row lose their own chrome: the row already names
+ * the provider and shows its status, so a second header, border and tint
+ * inside it is the clutter this layout removes. Nested cards (usage meters,
+ * quota anchors) read as plain sections under a small label.
+ */
+.settings-disclosure-row-body .settings-provider-auth-card {
+  gap: 8px;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  color: var(--text-primary);
+}
+
+.settings-disclosure-row-body .settings-provider-auth-card-header {
+  display: none;
+}
+
+.settings-disclosure-row-body .settings-provider-auth-card .settings-provider-auth-card {
+  margin-top: 4px;
+}
+
+.settings-disclosure-row-body .settings-provider-auth-header {
+  margin: 10px 0 -2px;
+}
+
+.settings-disclosure-row-body .settings-provider-auth-title {
+  color: var(--text-tertiary);
+  font-size: 10px;
+  font-weight: 650;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+}
+
+/* The embedded card's content column, in the body's own rhythm. */
+.settings-disclosure-row-body .settings-provider-auth-body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+/* Every other actions block is a button strip: compact pills in one row. */
+.settings-disclosure-row-body .settings-provider-auth-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 0;
+}
+
+.settings-disclosure-row-body .settings-provider-auth-card p,
+.settings-disclosure-row-body .settings-hint {
+  margin: 0;
+  color: var(--text-tertiary);
+  font-size: 11px;
+  line-height: 1.45;
+}
+
+.settings-disclosure-row-body .settings-provider-auth-description {
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
+.settings-disclosure-row-body .settings-label {
+  margin-top: 4px;
+  color: var(--text-primary);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.settings-disclosure-row-body .settings-provider-auth-command {
+  border-color: var(--settings-disclosure-hairline);
+  background: var(--settings-disclosure-raised);
+}
+
+.settings-disclosure-row-body .settings-provider-auth-action-row {
+  gap: 6px;
+}
+
+/* Text fields span the body; selects size to their longest option. */
+.settings-disclosure-row-body input.settings-select:not([type='checkbox']):not([type='number']) {
+  width: 100%;
+  max-width: none;
+}
+
+.settings-disclosure-row-body select.settings-select {
+  max-width: min(100%, 420px);
+}
+
+/*
+ * One quiet button weight: a destructive action keeps its red ink but not a
+ * red block, so a row of actions reads as one strip with a single primary.
+ */
+.settings-disclosure-row-body .segmented-control-action--danger {
+  --segmented-action-border: var(--settings-disclosure-hairline);
+  --segmented-action-bg: var(--settings-disclosure-raised);
+  color: color-mix(in srgb, var(--danger) 88%, var(--text-primary));
+}
+
+/* Policy rows inside a body: hairline-split, label left, control right. */
+.settings-disclosure-row-body .settings-service-list {
+  gap: 0;
+}
+
+.settings-disclosure-row-body .settings-service-row {
+  padding: 8px 0;
+  font-size: 12px;
+}
+
+.settings-disclosure-row-body
+  .settings-service-list
+  > .settings-service-row
+  + .settings-service-row {
+  border-top: 1px solid var(--settings-disclosure-hairline);
+}
+
+.settings-disclosure-row-body .settings-service-row .settings-select {
+  justify-self: end;
+  width: 260px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.settings-disclosure-row-body .settings-service-row > input[type='checkbox'] {
+  justify-self: end;
+  width: auto;
+}
+
+.settings-disclosure-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+@media (max-width: 720px) {
+  .settings-disclosure-stats {
+    margin-left: 0;
+  }
+
+  .settings-disclosure-trailing {
+    display: none;
+  }
+}

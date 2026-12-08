@@ -21,7 +21,7 @@ import {
   userMcpServerStatusLabel,
   uncategorizedMcpToolsForSettings
 } from './SettingsPanel'
-import { SETTINGS_PROVIDER_RAIL_ORDER } from './SettingsProviderRail'
+import { SETTINGS_PROVIDER_LIST_ORDER } from './settings/settingsProviderList'
 import { ProviderKeyAccountsSection } from './ProviderKeyAccountsSection'
 import { DEFAULT_AGENTIC_SERVICES } from '../lib/agenticServicesDefaults'
 import {
@@ -150,25 +150,28 @@ function makeRuntimeProfile(overrides: Partial<RuntimeProfile> = {}): RuntimePro
   }
 }
 
-/** Rail tab ids in render order (role="tab" buttons carry data-provider). */
-function railTabOrder(html: string): string[] {
-  return [...html.matchAll(/role="tab"[^>]*data-provider="([^"]+)"/g)].map((match) => match[1])
+/** Provider row ids in render order (row header buttons carry data-provider). */
+function providerRowOrder(html: string): string[] {
+  return [
+    ...html.matchAll(/class="settings-disclosure-row-header"[^>]*data-provider="([^"]+)"/g)
+  ].map((match) => match[1])
 }
 
-/** One whole rail tab (logo + dot), for dot / tooltip / selection assertions. */
-function railTab(html: string, id: string): string {
+/** One whole row header (logo, light, name, status), for dot / status / open assertions. */
+function rowHeader(html: string, id: string): string {
   return (
     html.match(
-      new RegExp(`<button[^>]*role="tab"[^>]*data-provider="${id}"[^>]*>[\\s\\S]*?</button>`)
+      new RegExp(`<button[^>]*id="settings-providers-row-header-${id}"[^>]*>[\\s\\S]*?</button>`)
     )?.[0] ?? ''
   )
 }
 
-/** The selected provider pane: from the tabpanel to the Prompt caching section after it. */
+/** The open row: its header plus its body, up to the next row. */
 function pane(html: string): string {
-  const start = html.indexOf('role="tabpanel"')
+  const marker = 'class="settings-disclosure-row is-expanded" data-disclosure-row="'
+  const start = html.indexOf(marker)
   if (start === -1) return ''
-  const end = html.indexOf('Prompt caching', start)
+  const end = html.indexOf('data-disclosure-row="', start + marker.length)
   return html.slice(start, end === -1 ? undefined : end)
 }
 
@@ -203,7 +206,7 @@ describe('SettingsPanel provider accounts', () => {
         />
       )
     )
-    expect(claude).toContain('settings-provider-rail-section-label">Accounts<')
+    expect(claude).toContain('settings-disclosure-section-label"><span>Accounts<')
     expect(claude.indexOf('>Accounts<')).toBeLessThan(claude.indexOf('>Credential<'))
     const codex = pane(
       renderToStaticMarkup(
@@ -212,15 +215,15 @@ describe('SettingsPanel provider accounts', () => {
         />
       )
     )
-    expect(codex).toContain('settings-provider-rail-section-label">Accounts<')
+    expect(codex).toContain('settings-disclosure-section-label"><span>Accounts<')
     // Usage reporting: the Console / organisation admin key for the API bill
     // in Usage Credits sits on the same two panes, after Accounts, and is a
     // separate field from the seat's own credential.
-    expect(claude).toContain('settings-provider-rail-section-label">Usage reporting<')
+    expect(claude).toContain('settings-disclosure-section-label"><span>Usage reporting<')
     expect(claude).toContain('settings-api-usage-key" data-provider="anthropic"')
     expect(claude).toContain('Anthropic Admin API key (usage reporting)')
     expect(claude.indexOf('>Credential<')).toBeLessThan(claude.indexOf('>Usage reporting<'))
-    expect(codex).toContain('settings-provider-rail-section-label">Usage reporting<')
+    expect(codex).toContain('settings-disclosure-section-label"><span>Usage reporting<')
     expect(codex).toContain('settings-api-usage-key" data-provider="openai"')
     expect(codex).toContain('OpenAI admin API key (usage reporting)')
     expect(codex.indexOf('>Accounts<')).toBeLessThan(codex.indexOf('>Usage reporting<'))
@@ -432,60 +435,119 @@ describe('SettingsPanel provider cards', () => {
   })
 
   it('offers an Install button beside Copy for provider, host-tool, and model commands', () => {
-    const html = renderToStaticMarkup(<SettingsPanel {...makeSettingsProps({})} />)
+    // The install commands are their own Command-line tools row.
+    const html = renderToStaticMarkup(
+      <SettingsPanel {...makeSettingsProps({ defaultProviderRailSelection: 'cli-install' })} />
+    )
 
-    expect(html).toContain('Run the Codex install command in Terminal')
+    expect(pane(html)).toContain('Run the Codex install command in Terminal')
     const expectedHostCliPlatform =
       typeof navigator !== 'undefined' && /Win/i.test(navigator.platform || '')
         ? 'Windows'
         : 'macOS'
-    expect(html).toContain(
+    expect(pane(html)).toContain(
       `Run the GitHub CLI (${expectedHostCliPlatform}) install command in Terminal`
     )
-    expect(html).toContain('Run the Qwen 3 (4B Param) pull command in Terminal')
-    expect(html).toContain('>Install<')
+    expect(pane(html)).toContain('Run the Qwen 3 (4B Param) pull command in Terminal')
+    expect(pane(html)).toContain('>Install<')
   })
 
-  it('renders the Providers tab as a rail of provider tabs beside ONE pane, first entry open under SSR', () => {
+  it('keeps CLI locations in its own row with the directory editor', () => {
+    const html = renderToStaticMarkup(
+      <SettingsPanel
+        {...makeSettingsProps({
+          defaultProviderRailSelection: 'cli-paths',
+          cliPathDirectories: ['/opt/custom/bin']
+        })}
+      />
+    )
+    expect(rowHeader(html, 'cli-paths')).toContain('1 extra directory searched first')
+    expect(pane(html)).toContain('Only needed if a CLI you know is installed shows as')
+    expect(pane(html)).toContain('/opt/custom/bin')
+  })
+
+  it('renders the Providers tab as Provider Hub rows, every row closed under SSR', () => {
     const html = renderToStaticMarkup(<SettingsPanel {...makeSettingsProps()} />)
 
-    // The rail is the model picker's vocabulary: a vertical tablist, one logo
-    // tab per provider, in the canonical order, with AntiGravity last and no
-    // retired Gemini anywhere.
-    expect(html).toContain('class="settings-provider-rail" role="tablist"')
-    expect(railTabOrder(html)).toEqual(SETTINGS_PROVIDER_RAIL_ORDER.map((entry) => entry.id))
+    // One row per live provider in the canonical order, Connected first (only
+    // the CLI-owned Grok sign-in reads ready in this fixture) then Available,
+    // then the command-line and cross-provider rows. No retired Gemini
+    // anywhere, no old rail.
+    expect(html).toContain('data-settings-providers-page=""')
+    expect(html).toContain('placeholder="Filter providers and settings"')
+    expect(html).toContain('1 connected · 10 providers')
+    expect(providerRowOrder(html)).toEqual([
+      'grok',
+      ...SETTINGS_PROVIDER_LIST_ORDER.filter((id) => id !== 'grok')
+    ])
+    expect(html).toContain('<h4>Connected</h4>')
+    expect(html).toContain('<h4>Available</h4>')
+    expect(html).toContain('<h4>Command-line tools</h4>')
+    expect(html).toContain('<h4>Across providers</h4>')
+    for (const id of [
+      'cli-install',
+      'cli-paths',
+      'cli-tools',
+      'api-usage',
+      'prompt-cache',
+      'agentic-services',
+      'audit'
+    ]) {
+      expect(html).toContain(`data-disclosure-row="${id}"`)
+    }
+    expect(html.indexOf('data-disclosure-row="mistral"')).toBeLessThan(
+      html.indexOf('data-disclosure-row="cli-install"')
+    )
     expect(html).not.toContain('data-provider="gemini"')
-    expect(html).not.toContain('settings-provider-auth-grid')
+    expect(html).not.toContain('settings-provider-rail')
+    expect(html).not.toContain('role="tablist"')
 
-    // Without storage (SSR), the first entry's pane is the only card rendered.
-    expect(railTab(html, 'codex')).toContain('aria-selected="true"')
-    expect(html.match(/aria-selected="true"/g)).toHaveLength(1)
-    expect(html).toContain('role="tabpanel"')
-    expect(html).toContain('data-provider-pane="codex"')
-    expect(html.match(/<article class="settings-provider-auth-card/g)).toHaveLength(1)
-    expect(pane(html)).toContain('data-provider="codex"')
-    expect(pane(html)).toContain('TaskWraith Codex sign-in')
-    expect(pane(html)).not.toContain('Login with Claude')
-    expect(pane(html)).not.toContain('Anthropic API key')
+    // Without storage (SSR) nothing is open: no body, no card, and Refresh
+    // waits for an open provider.
+    expect(html).not.toContain('aria-expanded="true"')
+    expect(html).not.toContain('role="region"')
+    expect(html).not.toContain('<article class="settings-provider-auth-card')
+    expect(pane(html)).toBe('')
   })
 
-  it('opens the rail on an explicit default selection and labels the pane from its tab', () => {
+  it('opens the row an explicit default names and labels its body from its header', () => {
     const html = renderToStaticMarkup(
       <SettingsPanel {...makeSettingsProps({ defaultProviderRailSelection: 'devin' })} />
     )
 
-    expect(railTab(html, 'devin')).toContain('aria-selected="true"')
-    expect(railTab(html, 'devin')).toContain('id="settings-provider-rail-tab-devin"')
-    expect(railTab(html, 'devin')).toContain('aria-controls="settings-provider-rail-pane-devin"')
-    expect(html).toContain('id="settings-provider-rail-pane-devin"')
-    expect(html).toContain('aria-labelledby="settings-provider-rail-tab-devin"')
+    expect(rowHeader(html, 'devin')).toContain('aria-expanded="true"')
+    expect(rowHeader(html, 'devin')).toContain('aria-controls="settings-providers-row-body-devin"')
+    expect(html.match(/aria-expanded="true"/g)).toHaveLength(1)
+    expect(html).toContain('id="settings-providers-row-body-devin" role="region"')
+    expect(html).toContain('aria-labelledby="settings-providers-row-header-devin"')
     expect(html.match(/<article class="settings-provider-auth-card/g)).toHaveLength(1)
     expect(pane(html)).toContain('data-provider="devin"')
-    // An unknown default falls back to the first entry rather than an empty pane.
+    // An unknown default opens nothing rather than a stale pane.
     const fallback = renderToStaticMarkup(
       <SettingsPanel {...makeSettingsProps({ defaultProviderRailSelection: 'gemini' })} />
     )
-    expect(pane(fallback)).toContain('data-provider="codex"')
+    expect(pane(fallback)).toBe('')
+  })
+
+  it('groups signed-in providers under Connected and marks paused ones', () => {
+    const html = renderToStaticMarkup(
+      <SettingsPanel
+        {...makeSettingsProps({
+          codexStatus: { available: true, authState: 'chatgpt', account: { planType: 'pro' } },
+          providerRunPauses: { codex: { paused: true } }
+        })}
+      />
+    )
+
+    expect(html).toContain('2 connected · 10 providers')
+    expect(providerRowOrder(html).slice(0, 2)).toEqual(['codex', 'grok'])
+    expect(html.indexOf('<h4>Connected</h4>')).toBeLessThan(html.indexOf('data-disclosure-row="codex"'))
+    expect(html.indexOf('data-disclosure-row="codex"')).toBeLessThan(html.indexOf('<h4>Available</h4>'))
+    expect(rowHeader(html, 'codex')).toContain('Signed in (pro)')
+    expect(rowHeader(html, 'codex')).toContain('settings-disclosure-trailing">Paused<')
+    expect(rowHeader(html, 'codex')).not.toContain('is-dimmed')
+    expect(rowHeader(html, 'claude')).toContain('settings-disclosure-trailing">Sign in<')
+    expect(rowHeader(html, 'ollama')).toContain('settings-disclosure-trailing">Set up<')
   })
 
   it('keeps Grok sign-in and falls back from a stale Cursor settings tab', () => {
@@ -501,14 +563,15 @@ describe('SettingsPanel provider cards', () => {
       <SettingsPanel {...props} defaultProviderRailSelection="grok" />
     )
 
-    expect(railTab(cursorHtml, 'cursor')).toBe('')
-    expect(pane(cursorHtml)).toContain('data-provider="codex"')
-    expect(railTab(grokHtml, 'grok')).toContain('settings-provider-auth-status-dot-signed-in')
-    expect(railTab(grokHtml, 'grok')).toContain('title="Grok · Available · CLI sign-in"')
+    expect(rowHeader(cursorHtml, 'cursor')).toBe('')
+    expect(pane(cursorHtml)).toBe('')
+    expect(rowHeader(grokHtml, 'grok')).toContain('settings-provider-auth-status-dot-signed-in')
+    expect(rowHeader(grokHtml, 'grok')).toContain('settings-disclosure-title">Grok<')
+    expect(rowHeader(grokHtml, 'grok')).toContain('>Available · CLI sign-in<')
     expect(pane(grokHtml)).toContain('settings-provider-auth-card-partial provider-grok')
     expect(pane(grokHtml)).toContain('Available · CLI sign-in')
     expect(pane(grokHtml)).toContain('<code>grok login</code>')
-    expect(cursorHtml).toContain('Provider tools')
+    expect(cursorHtml).toContain('data-disclosure-row="agentic-services"')
     for (const html of [cursorHtml, grokHtml]) {
       expect(html).not.toContain('TASKWRAITH_DISABLE_CURSOR')
       expect(html).not.toContain('TASKWRAITH_DISABLE_GROK')
@@ -536,7 +599,7 @@ describe('SettingsPanel provider cards', () => {
     expect(claudePane).toContain('data-provider="claude"')
     expect(claudePane).toContain('Login with Claude')
     // The former "Claude" settings group now lives under a CREDENTIAL label.
-    expect(claudePane).toContain('settings-provider-rail-section-label">Credential<')
+    expect(claudePane).toContain('settings-disclosure-section-label"><span>Credential<')
     expect(claudePane).toContain('● Authenticated')
     expect(claudePane).toContain('2.1.0')
     expect(claudePane).toContain('Anthropic API key')
@@ -605,7 +668,7 @@ describe('SettingsPanel provider cards', () => {
     const kimiPane = pane(html)
     expect(kimiPane).toContain('data-provider="kimi"')
     // The former "Kimi" settings group is folded in under CREDENTIAL.
-    expect(kimiPane).toContain('settings-provider-rail-section-label">Credential<')
+    expect(kimiPane).toContain('settings-disclosure-section-label"><span>Credential<')
     expect(kimiPane).toContain('>Kimi API key<')
     expect(kimiPane).toContain('Kimi CLI binary')
     expect(kimiPane).toContain('stable identity/startup/ACP compatibility checks failed')
@@ -694,8 +757,8 @@ describe('SettingsPanel provider cards', () => {
     // ollama.com account in the same vocabulary as every other provider —
     // before any status lands, that is the shared "not checked yet", never the
     // retired amber "setup optional". The rail dot agrees: neutral, not amber.
-    expect(railTab(html, 'ollama')).toContain('settings-provider-auth-status-dot-not-signed-in')
-    expect(railTab(html, 'ollama')).not.toContain('settings-provider-auth-status-dot-partial')
+    expect(rowHeader(html, 'ollama')).toContain('settings-provider-auth-status-dot-not-signed-in')
+    expect(rowHeader(html, 'ollama')).not.toContain('settings-provider-auth-status-dot-partial')
     const ollamaPane = pane(html)
     expect(ollamaPane).toContain('settings-provider-auth-card-not-signed-in provider-ollama')
     expect(ollamaPane).not.toContain('settings-provider-auth-card-partial provider-ollama')
@@ -705,7 +768,7 @@ describe('SettingsPanel provider cards', () => {
     expect(ollamaPane).toContain('Open Terminal to sign in')
     expect(ollamaPane).toContain('Ollama Cloud API key')
     // The former "Local / Ollama" group is folded into the same pane.
-    expect(ollamaPane).toContain('settings-provider-rail-section-label">Local / Ollama<')
+    expect(ollamaPane).toContain('settings-disclosure-section-label"><span>Local / Ollama<')
     expect(ollamaPane).toContain('Ollama endpoint')
     expect(ollamaPane).toContain('Default Ollama model')
   })
@@ -729,7 +792,7 @@ describe('SettingsPanel provider cards', () => {
       />
     )
 
-    expect(railTab(html, 'ollama')).toContain('settings-provider-auth-status-dot-signed-in')
+    expect(rowHeader(html, 'ollama')).toContain('settings-provider-auth-status-dot-signed-in')
     expect(pane(html)).toContain('settings-provider-auth-card-signed-in provider-ollama')
     expect(pane(html)).toContain('Running · not signed in')
     expect(html).not.toContain('Local runtime ready')
@@ -759,7 +822,7 @@ describe('SettingsPanel provider cards', () => {
       />
     )
 
-    expect(railTab(html, 'ollama')).not.toContain('settings-provider-auth-status-dot-not-available')
+    expect(rowHeader(html, 'ollama')).not.toContain('settings-provider-auth-status-dot-not-available')
     expect(pane(html)).toContain('settings-provider-auth-card-not-signed-in provider-ollama')
     expect(pane(html)).not.toContain('settings-provider-auth-card-not-available provider-ollama')
     expect(pane(html)).toContain('Ollama not running')
@@ -886,7 +949,7 @@ describe('SettingsPanel provider cards', () => {
     )
     // Pi keeps its own rail tab and pane; nothing of it leaks into Mistral's.
     expect(mistralPane).not.toContain('data-provider="pi"')
-    expect(railTab(html, 'pi')).toContain('title="Pi · Upstream API keys"')
+    expect(rowHeader(html, 'pi')).toContain('>Upstream API keys<')
   })
 
   it("renders Vibe's authenticated ACP status as a green signed-in card", () => {
@@ -907,8 +970,8 @@ describe('SettingsPanel provider cards', () => {
       />
     )
 
-    expect(railTab(html, 'mistral')).toContain('settings-provider-auth-status-dot-signed-in')
-    expect(railTab(html, 'mistral')).toContain('title="Mistral · Mistral Vibe signed in"')
+    expect(rowHeader(html, 'mistral')).toContain('settings-provider-auth-status-dot-signed-in')
+    expect(rowHeader(html, 'mistral')).toContain('>Mistral Vibe signed in<')
     const card = pane(html)
     expect(card).toContain('Mistral Vibe signed in')
     expect(card).toContain('settings-provider-auth-status-dot-signed-in')
@@ -933,8 +996,8 @@ describe('SettingsPanel provider cards', () => {
       />
     )
 
-    expect(railTab(html, 'muse')).toContain('settings-provider-auth-status-dot-signed-in')
-    expect(railTab(html, 'muse')).toContain('title="Muse · Muse Code configured"')
+    expect(rowHeader(html, 'muse')).toContain('settings-provider-auth-status-dot-signed-in')
+    expect(rowHeader(html, 'muse')).toContain('>Muse Code configured<')
     const card = pane(html)
     expect(card).toContain('data-provider="muse"')
     expect(card).toContain('Muse Code configured')
@@ -958,7 +1021,7 @@ describe('SettingsPanel provider cards', () => {
       />
     )
 
-    expect(railTab(html, 'devin')).toContain('settings-provider-auth-status-dot-signed-in')
+    expect(rowHeader(html, 'devin')).toContain('settings-provider-auth-status-dot-signed-in')
     const card = pane(html)
     expect(card).toContain('data-provider="devin"')
     expect(card).toContain('Devin signed in')
@@ -967,11 +1030,11 @@ describe('SettingsPanel provider cards', () => {
     expect(card).not.toContain('credential state not observed')
   })
 
-  it('gives Pi and API usage their own rail entries and panes', () => {
+  it('gives Pi its own provider row and API usage its own cross-provider row', () => {
     const piHtml = renderToStaticMarkup(
       <SettingsPanel {...makeSettingsProps({ defaultProviderRailSelection: 'pi' })} />
     )
-    expect(railTab(piHtml, 'pi')).toContain('aria-selected="true"')
+    expect(rowHeader(piHtml, 'pi')).toContain('aria-expanded="true"')
     expect(pane(piHtml)).toContain('data-provider="pi"')
     expect(pane(piHtml)).toContain('<strong>Pi</strong>')
     expect(pane(piHtml)).not.toContain('data-provider="api-usage"')
@@ -981,9 +1044,9 @@ describe('SettingsPanel provider cards', () => {
     const usageHtml = renderToStaticMarkup(
       <SettingsPanel {...makeSettingsProps({ defaultProviderRailSelection: 'api-usage' })} />
     )
-    expect(railTab(usageHtml, 'api-usage')).toContain('settings-provider-rail-generic-icon')
-    expect(railTab(usageHtml, 'api-usage')).toContain(
-      'title="API usage · Usage and credit anchors"'
+    expect(rowHeader(usageHtml, 'api-usage')).toContain('settings-disclosure-generic-icon')
+    expect(rowHeader(usageHtml, 'api-usage')).toContain(
+      '>Usage and credit anchors for API-key accounts<'
     )
     expect(pane(usageHtml)).toContain('data-provider="api-usage"')
     expect(pane(usageHtml)).toContain('API usage and credit anchors')
@@ -995,7 +1058,13 @@ describe('SettingsPanel provider cards', () => {
     const html = renderToStaticMarkup(
       <SettingsPanel {...makeSettingsProps({ defaultProviderRailSelection: 'antigravity' })} />
     )
-    expect(railTabOrder(html).slice(0, 3)).toEqual(['codex', 'claude', 'antigravity'])
+    // Grok reads ready in this fixture, so it sits under Connected; AntiGravity
+    // is third among the providers still to set up.
+    expect(providerRowOrder(html).filter((id) => id !== 'grok').slice(0, 3)).toEqual([
+      'codex',
+      'claude',
+      'antigravity'
+    ])
     const card = pane(html)
     expect(card).toContain('data-provider="antigravity"')
     expect(card).toContain('Open Terminal to sign in')
@@ -1028,7 +1097,7 @@ describe('SettingsPanel provider cards', () => {
 
     // Gemini is RETIRED — its sign-in offer surface is gone (its chat history
     // and the deeper shared-bridge wiring stay preserved): no rail tab, no pane.
-    expect(railTabOrder(html)).not.toContain('gemini')
+    expect(providerRowOrder(html)).not.toContain('gemini')
     expect(html).not.toContain('data-provider="gemini"')
     expect(html).not.toContain('Google Gemini profiles for OAuth')
     // Live providers still render their sign-in cards.
@@ -1589,7 +1658,12 @@ describe('SettingsPanel provider cards', () => {
 
   it('gates the legacy Provider policy controls with the same hatch', () => {
     const html = renderToStaticMarkup(
-      <SettingsPanel {...makeSettingsProps({ activeTab: 'providers' })} />
+      <SettingsPanel
+        {...makeSettingsProps({
+          activeTab: 'providers',
+          defaultProviderRailSelection: 'agentic-services'
+        })}
+      />
     )
 
     expect(html).toContain('Unlocking either surface unlocks both')
@@ -1607,7 +1681,12 @@ describe('SettingsPanel provider cards', () => {
 
   it('does not render the retired auto-resume parent toggle', () => {
     const html = renderToStaticMarkup(
-      <SettingsPanel {...makeSettingsProps({ activeTab: 'providers' })} />
+      <SettingsPanel
+        {...makeSettingsProps({
+          activeTab: 'providers',
+          defaultProviderRailSelection: 'agentic-services'
+        })}
+      />
     )
 
     // The sub-thread mailbox auto-dispatch legs were deleted in f3bedae3d, so
@@ -1893,6 +1972,7 @@ describe('SettingsPanel provider cards', () => {
       <SettingsPanel
         {...makeSettingsProps({
           activeTab: 'providers',
+          defaultProviderRailSelection: 'agentic-services',
           managedPolicyStatus: {
             active: true,
             organizationName: 'Acme Corp',
@@ -1919,6 +1999,7 @@ describe('SettingsPanel provider cards', () => {
       <SettingsPanel
         {...makeSettingsProps({
           activeTab: 'providers',
+          defaultProviderRailSelection: 'codex',
           managedPolicyStatus: {
             active: true,
             organizationName: 'Acme Corp',
