@@ -169,6 +169,32 @@ falls back to `ComposerMotion.reducedFade`.
 Migrate live counts (badge chips, tool activity ±, context meter %, diff
 stats). Leave static `Text` alone.
 
+### Provider Hub — `DigitOdometer` (Swift port, exception)
+
+Provider Hub (Mistral Bridge) ports the wheel to SwiftUI for its `+N −N` line
+counts. This is the one sanctioned Swift wheel. TaskWraith itself still uses
+`NumericTickText`.
+
+| Piece | Path (Mistral Bridge repo) |
+| --- | --- |
+| Pure model | `Packages/ProviderHubRemote/Sources/ProviderHubRemote/DigitOdometerModel.swift` |
+| View | `Packages/ProviderHubRemote/Sources/ProviderHubRemote/DigitOdometer.swift` |
+| Tests | `Packages/ProviderHubRemote/Tests/ProviderHubRemoteTests/DigitOdometerModelTests.swift` |
+| Call sites | `ChatSharedLineCounts` (inspector), `CompanionGitPill.diffCounts` (composer) |
+
+Parity with the Electron wheel: the model matches `DigitOdometerModel.ts` case
+for case, so the test file mirrors `DigitOdometer.test.ts`. The column rolls
+through only the frames a change needs (carry 9 → 0 is two cells). The timing
+is 430 ms on `cubic-bezier(0.22, 0.61, 0.36, 1)`, with each place delayed
+18 ms × place (capped at 6). Reduce Motion snaps to the new value.
+
+Not ported: `decimalPlaces` and the `sr-only` markup. The view speaks its value
+as one accessibility label instead.
+
+Keep the two sides in step. A change to the carry or roll rules in
+`DigitOdometerModel.ts` needs the matching change in `DigitOdometerModel.swift`,
+and the same test case on both sides.
+
 ---
 
 ## iOS motion vocabulary (`ComposerMotion`)
@@ -234,7 +260,9 @@ Writers and reviewers must refuse or waive only with Design + CheckCommit:
    polish pass — intensity FX, not UI transition system.
 5. **No new animation libraries.**
 6. **No main-process reduce-motion IPC bridge** (redundant with Chromium).
-7. **No Swift DigitOdometer wheel** — use `NumericTickText`.
+7. **No Swift DigitOdometer wheel in TaskWraith** — use `NumericTickText`.
+   Provider Hub (Mistral Bridge) is the sanctioned exception; see
+   "Provider Hub — `DigitOdometer`" above.
 8. **No desktop haptics.**
 9. **Do not put motion tokens in `App.tsx`** — keep `00-motion-tokens.css` (and
    iOS enums) as the single sources of truth.
@@ -248,7 +276,7 @@ Writers and reviewers must refuse or waive only with Design + CheckCommit:
 | Duration/easing tokens | `src/renderer/src/assets/css/00-motion-tokens.css` | `ComposerMotion.swift` |
 | Presence hook / settle | `src/renderer/src/hooks/usePanelPresence.ts` | SwiftUI `.transition` + `withAnimation` |
 | Presence CSS | `13-panel-transitions.css` | — |
-| Live numbers | `DigitOdometer.tsx` + `AnimatedDiffNumber` | `NumericTickText.swift` |
+| Live numbers | `DigitOdometer.tsx` + `AnimatedDiffNumber` | `NumericTickText.swift` (TaskWraith); `DigitOdometer.swift` (Provider Hub) |
 | Haptics | — | `MotionHaptics.swift` |
 | User reduce-motion UI | Appearance tab | System Accessibility → Reduce Motion |
 
