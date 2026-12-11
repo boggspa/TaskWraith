@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import * as ts from 'typescript'
 import { describe, expect, it } from 'vitest'
+import { extractBootUiSnapshot } from '../../../shared/bootUiSnapshot'
 import { buildTranscriptViewMenuItems } from '../components/TranscriptViewPicker'
 import {
   DEFAULT_TRANSCRIPT_VIEW,
@@ -231,16 +232,17 @@ describe('the write path persists the choice', () => {
     expect(update).toContain("defaultTranscriptView?: AppSettings['defaultTranscriptView']")
   })
 
-  it('joins all four useAppearance lists it has to join', () => {
+  it('initializes, hydrates and persists the default transcript view through useAppearance', () => {
     const hook = renderer('hooks/useAppearance.ts')
     // Interface + initial state are compile-caught because the field is
     // REQUIRED on AppearanceState; the other two are silent when missed.
     expect(hook).toContain('defaultTranscriptView: TranscriptView\n')
     expect(hook).toContain('defaultTranscriptView: DEFAULT_TRANSCRIPT_VIEW,')
-    // Hydrate: missed, `...prev` retains the mount default and the stored value
-    // never loads — "works until I restart the app".
+    expect(extractBootUiSnapshot({ defaultTranscriptView: 'tools' }).defaultTranscriptView).toBe(
+      'tools'
+    )
     expect(hook).toContain(
-      'defaultTranscriptView: resolveTranscriptView(settings.defaultTranscriptView),'
+      'defaultTranscriptView: resolveTranscriptView(snapshot.defaultTranscriptView),'
     )
     // Persist: missed, state and DOM move and settings.json does not.
     // Anchored on the literal's FIRST key, not on `.updateSettings({` alone —

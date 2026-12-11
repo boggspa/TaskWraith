@@ -1,9 +1,18 @@
-import { statSync } from 'node:fs'
+import { renameSync, statSync } from 'node:fs'
 import { lstat, open, rename, stat, type FileHandle } from 'node:fs/promises'
 import { dirname } from 'node:path'
 
 type DirectoryStat = { isDirectory(): boolean }
 const codeOf = (error: unknown): string | undefined => (error as NodeJS.ErrnoException)?.code
+const RENAME_RETRY_DELAY_MS = 20
+
+function shouldRetryRename(error: unknown, platform: NodeJS.Platform, attempt: number): boolean {
+  return (
+    platform === 'win32' &&
+    attempt < 9 &&
+    ['EPERM', 'EACCES', 'EBUSY'].includes(codeOf(error) ?? '')
+  )
+}
 
 /** Call after ENOENT: Windows can use it for a child of an existing file too. */
 export function canTreatThreadPathAsMissingSync(
@@ -57,13 +66,32 @@ export async function renameThreadFile(
       await move(from, to)
       return
     } catch (error) {
-      if (
-        (options.platform ?? process.platform) !== 'win32' ||
-        attempt >= 9 ||
-        !['EPERM', 'EACCES', 'EBUSY'].includes(codeOf(error) ?? '')
-      )
-        throw error
-      await wait(20)
+      if (!shouldRetryRename(error, options.platform ?? process.platform, attempt)) throw error
+      await wait(RENAME_RETRY_DELAY_MS)
+    }
+  }
+}
+
+/** Keep a synchronous journal replacement atomic while a Windows sharing lock clears. */
+export function renameThreadFileSync(
+  from: string,
+  to: string,
+  options: {
+    platform?: NodeJS.Platform
+    rename?: (from: string, to: string) => void
+    wait?: (milliseconds: number) => void
+  } = {}
+): void {
+  const move = options.rename ?? renameSync
+  const wait =
+    options.wait ?? ((ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms))
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      move(from, to)
+      return
+    } catch (error) {
+      if (!shouldRetryRename(error, options.platform ?? process.platform, attempt)) throw error
+      wait(RENAME_RETRY_DELAY_MS)
     }
   }
 }

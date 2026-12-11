@@ -6,6 +6,28 @@ TaskWraith's orchestration, local history, and workspace authority stay on your
 machine, while selected cloud providers still receive the prompt and run
 context needed to answer.
 
+## 0.1.2 - 2026-12-11
+
+### Desktop performance
+
+- The main window opens earlier, and reopening a thread loads its transcript
+  in pages. The app schedules fewer background updates while idle.
+- The sidebar adds one-click thread creation and direct access to Code and
+  Terminal. The composer shows member activity during Team and Panel rounds.
+
+### Providers and companion
+
+- Provider settings put sign-in, connection status and configuration in rows
+  that can be filtered. Pi's model catalogue adds OpenRouter Tinsel Alpha and
+  MiniMax M4.
+- The iOS companion reconnects more reliably and restores the selected thread.
+  Concurrent desktop saves preserve local transcript edits.
+
+### macOS download
+
+- The universal macOS installer supports Apple Silicon and Intel Macs. Download
+  the DMG and install it manually.
+
 ## 0.1.1 - 2026-12-04
 
 ### Collaboration and performance

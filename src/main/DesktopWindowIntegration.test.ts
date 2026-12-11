@@ -64,6 +64,7 @@ function setup(options: { mainReady?: boolean } = {}) {
     console,
     startupMilestones: { mark: noop, report: noop },
     mainReadyGate,
+    mainWindowInputAttention: { attach: vi.fn() },
     AWAIT_MAIN_READY_ARG,
     encodeBootUiSnapshotArg: () => '--taskwraith-boot-ui=e30',
     extractBootUiSnapshot: () => ({}),
@@ -107,6 +108,8 @@ describe('desktop window composition', () => {
     second.emit('ready-to-show')
     expect(first.show).toHaveBeenCalledOnce()
     expect(second.show).toHaveBeenCalledOnce()
+    expect(deps.mainWindowInputAttention.attach).toHaveBeenNthCalledWith(1, first)
+    expect(deps.mainWindowInputAttention.attach).toHaveBeenNthCalledWith(2, second)
     expect(deps.registry.all()).toHaveLength(2)
     first.emit('focus')
     first.close()

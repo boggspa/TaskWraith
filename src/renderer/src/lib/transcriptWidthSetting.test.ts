@@ -1,6 +1,7 @@
 import { readdirSync, readFileSync } from 'node:fs'
 import { basename, join } from 'node:path'
 import { describe, expect, it } from 'vitest'
+import { extractBootUiSnapshot } from '../../../shared/bootUiSnapshot'
 import {
   ESTIMATED_ROW_HEIGHT_PX,
   estimatedHeightFor,
@@ -1220,19 +1221,17 @@ describe('the write path persists the choice', () => {
     )
   })
 
-  it('joins all four useAppearance lists it has to join', () => {
+  it('initializes, hydrates and persists transcript width through useAppearance', () => {
     const hook = withoutComments(renderer('hooks/useAppearance.ts'))
     // Interface + initial state are compile-caught (the field is REQUIRED on
     // AppearanceState); hydrate and persist are silent when missed.
     expect(hook).toContain('transcriptWidth: TranscriptWidth\n')
     expect(hook).toContain('transcriptWidth: DEFAULT_TRANSCRIPT_WIDTH,')
-    // Hydrate: missed, `...prev` retains the mount default and the stored width
-    // never loads — "works until I restart the app". Comments stripped: with
-    // the raw file, commenting this line out leaves the guard green and
-    // produces exactly that symptom.
-    expect(withoutComments(hook)).toContain(
-      'transcriptWidth: resolveTranscriptWidth(settings.transcriptWidth),'
-    )
+    // Startup settings and the cached boot snapshot use the same hydrator.
+    expect(extractBootUiSnapshot({ transcriptWidth: 'wide' }).transcriptWidth).toBe('wide')
+    expect(hook).toContain('const snapshot = extractBootUiSnapshot(settings)')
+    expect(hook).toContain('applySnapshotToState(prev, { ...snapshot, themeAppearance })')
+    expect(hook).toContain('transcriptWidth: resolveTranscriptWidth(snapshot.transcriptWidth),')
     // Persist: anchored on the literal's FIRST key, because the hydrate path
     // issues its own one-key `updateSettings` earlier in the file.
     const persistAt = hook.indexOf('.updateSettings({\n            appearanceMode: next.mode,')

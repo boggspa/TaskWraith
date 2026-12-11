@@ -1,6 +1,7 @@
 import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
+import { extractBootUiSnapshot } from '../../../shared/bootUiSnapshot'
 import { estimatedHeightFor } from './TranscriptVirtualWindow'
 import {
   transcriptLayoutEpochKeySuffix,
@@ -575,18 +576,15 @@ describe('the write path persists the choice', () => {
     )
   })
 
-  it('joins all four useAppearance lists it has to join', () => {
-    const hook = renderer('hooks/useAppearance.ts')
+  it('initializes, hydrates and persists transcript text size through useAppearance', () => {
+    const hook = withoutComments(renderer('hooks/useAppearance.ts'))
     // Interface + initial state are compile-caught (the field is REQUIRED on
     // AppearanceState); hydrate and persist are silent when missed.
     expect(hook).toContain('transcriptTextSize: TranscriptTextSize\n')
     expect(hook).toContain('transcriptTextSize: DEFAULT_TRANSCRIPT_TEXT_SIZE,')
-    // Hydrate: missed, `...prev` retains the mount default and the stored size
-    // never loads — "works until I restart the app". Comments stripped: with
-    // the raw file, commenting this line out leaves the guard green and
-    // produces exactly that symptom.
-    expect(withoutComments(hook)).toContain(
-      'transcriptTextSize: resolveTranscriptTextSize(settings.transcriptTextSize),'
+    expect(extractBootUiSnapshot({ transcriptTextSize: 'large' }).transcriptTextSize).toBe('large')
+    expect(hook).toContain(
+      'transcriptTextSize: resolveTranscriptTextSize(snapshot.transcriptTextSize),'
     )
     // Persist: anchored on the literal's FIRST key, because the hydrate path
     // issues its own one-key `updateSettings` earlier in the file.
@@ -594,7 +592,7 @@ describe('the write path persists the choice', () => {
     expect(persistAt).toBeGreaterThan(-1)
     const persistEnd = hook.indexOf('\n          })', persistAt)
     expect(persistEnd).toBeGreaterThan(persistAt)
-    expect(withoutComments(hook.slice(persistAt, persistEnd))).toContain(
+    expect(hook.slice(persistAt, persistEnd)).toContain(
       'transcriptTextSize: next.transcriptTextSize,'
     )
   })

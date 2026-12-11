@@ -4,6 +4,7 @@ import * as path from 'path'
 import { performance } from 'perf_hooks'
 import { applyChatRecordMutations, type ChatRecordMutationBatch } from './ChatRecordMutation'
 import { isThreadLogBatch } from '../../host-shared/thread-log/ThreadLogBatch'
+import { renameThreadFileSync } from '../../host-shared/thread-log/NodeThreadFileSystem'
 import type { ChatRecord } from './types'
 import { observeResidual, type ResidualObserver } from './MainDurabilityResiduals'
 import type { IncrementalChatJournalDescriptorCache } from './IncrementalChatJournalDescriptorCache'
@@ -786,6 +787,9 @@ export function createIncrementalChatJournal(
       `.${path.basename(filePath)}.${process.pid}.${writeSequence++}.${randomInt(TEMPORARY_NAME_RANGE)}.tmp`
     )
 
+  const renameJournalFile = (from: string, to: string): void =>
+    renameThreadFileSync(from, to, { rename: fs.renameSync })
+
   const atomicWrite = (filePath: string, data: string): number => {
     makeFolder()
     const tempPath = temporaryPath(filePath)
@@ -796,7 +800,7 @@ export function createIncrementalChatJournal(
       fs.fsyncSync(fd)
       fs.closeSync(fd)
       fd = null
-      fs.renameSync(tempPath, filePath)
+      renameJournalFile(tempPath, filePath)
       fsyncDirectory()
       return Buffer.byteLength(data, 'utf8')
     } catch (error) {
@@ -829,7 +833,7 @@ export function createIncrementalChatJournal(
       fs.writeFileSync(fd, data, 'utf8')
       fs.closeSync(fd)
       fd = null
-      fs.renameSync(tempPath, filePath)
+      renameJournalFile(tempPath, filePath)
     } catch (error) {
       if (fd !== null) {
         try {
@@ -2218,7 +2222,7 @@ export function createIncrementalChatJournal(
       }
       // A tail known to be torn is cut by the next append, never sealed as it is.
       if (suspectTailPaths.has(journalPath(chatId))) return null
-      fs.renameSync(journalPath(chatId), sealedPath(chatId))
+      renameJournalFile(journalPath(chatId), sealedPath(chatId))
       noteDebt!(chatId, {
         file: sealedPath(chatId),
         owner: 'journal',
@@ -2412,7 +2416,7 @@ export function createIncrementalChatJournal(
         !checkpointReferenceIsCurrent({ path: job.output.path, identity: prepared.identity })
       )
         throw new Error('Prepared checkpoint ownership mismatch')
-      fs.renameSync(job.output.path, checkpointPath(chatId))
+      renameJournalFile(job.output.path, checkpointPath(chatId))
       const installed = checkpointFileReference(checkpointPath(chatId))
       if (
         installed.identity.dev !== prepared.identity.dev ||
@@ -2544,7 +2548,7 @@ export function createIncrementalChatJournal(
       // Ready means fsynced and CLOSED in the child. Establish the new durable
       // checkpoint before unlinking the old tail. A crash between the two is
       // handled by the existing duplicate-revision replay rule.
-      fs.renameSync(job.output.path, checkpointPath(chatId))
+      renameJournalFile(job.output.path, checkpointPath(chatId))
       if (rotated) {
         const installed = checkpointFileReference(checkpointPath(chatId))
         if (

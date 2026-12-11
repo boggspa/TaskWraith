@@ -42,15 +42,18 @@ describe('message bubble accent token', () => {
   })
 
   it('lets the settings load carry host state forward', () => {
-    // The settings-load setState replaces the WHOLE appearance object, and the
-    // OS accent read usually wins the race against reading settings from disk.
-    // Without the spread the accent was thrown away on exactly those launches
-    // — silently, because the app still painted, just with the theme accent.
-    const load = appearanceSource.slice(
-      appearanceSource.indexOf('setState((prev) => ({'),
-      appearanceSource.indexOf('mode: settings.appearanceMode')
+    // Settings can arrive after the OS accent. Hydrate from the current state
+    // and keep the accent that was already reported by the OS.
+    expect(appearanceSource).toContain(
+      'setState((prev) => applySnapshotToState(prev, { ...snapshot, themeAppearance }))'
     )
-    expect(load).toContain('...prev,')
+    const start = appearanceSource.indexOf('function applySnapshotToState(')
+    const end = appearanceSource.indexOf('export function useAppearance()', start)
+    expect(start).toBeGreaterThanOrEqual(0)
+    expect(end).toBeGreaterThan(start)
+    const hydrate = appearanceSource.slice(start, end)
+    expect(hydrate).toMatch(/return\s*\{\s*\.\.\.base,/)
+    expect(hydrate).not.toMatch(/\bsystemAccentColor\s*:/)
   })
 
   it('keeps a per-theme --accent for the hook to fall back to', () => {
