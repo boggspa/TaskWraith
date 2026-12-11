@@ -6,7 +6,8 @@ import {
   canTreatThreadPathAsMissing,
   canTreatThreadPathAsMissingSync,
   openThreadFile,
-  renameThreadFile
+  renameThreadFile,
+  renameThreadFileSync
 } from './NodeThreadFileSystem'
 
 const errno = (code: string) => Object.assign(new Error(code), { code })
@@ -76,6 +77,36 @@ describe('native thread-file operations', () => {
       expect(move).toHaveBeenCalledOnce()
     }
     expect(wait).not.toHaveBeenCalled()
+  })
+
+  it('retries the same synchronous rename after a Windows sharing failure', () => {
+    const move = vi.fn().mockImplementationOnce(() => {
+      throw errno('EPERM')
+    })
+    const wait = vi.fn()
+    renameThreadFileSync('from', 'to', { platform: 'win32', rename: move, wait })
+    expect(move.mock.calls).toEqual([
+      ['from', 'to'],
+      ['from', 'to']
+    ])
+    expect(wait).toHaveBeenCalledExactlyOnceWith(20)
+  })
+
+  it.each([
+    ['win32', 'EBUSY', 10],
+    ['win32', 'ENOSPC', 1],
+    ['linux', 'EPERM', 1]
+  ] as const)('bounds synchronous rename retries on %s for %s', (platform, code, count) => {
+    const error = errno(code)
+    const move = vi.fn(() => {
+      throw error
+    })
+    const wait = vi.fn()
+    expect(() => renameThreadFileSync('from', 'to', { platform, rename: move, wait })).toThrow(
+      error
+    )
+    expect(move).toHaveBeenCalledTimes(count)
+    expect(wait).toHaveBeenCalledTimes(count - 1)
   })
 
   it('refuses symlinks without O_NOFOLLOW while permitting regular files', async () => {
