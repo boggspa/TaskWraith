@@ -360,6 +360,21 @@ describe('HostQueuedStartInterference subprocess', () => {
         '17th start admission after release',
         () => fatalMessage
       )
+      // Wait for the durable acknowledgement before polling the full catalogue.
+      // If dispatch fails, report its receipt instead of waiting for a run row.
+      await waitFor(
+        async () => {
+          const receipt = await client!.lookupReceipt({ commandId: queuedCommandId })
+          if (receipt.status === 'pending') return false
+          expect(receipt, JSON.stringify(receipt, null, 2)).toMatchObject({
+            phase: 'started',
+            status: 'succeeded'
+          })
+          return true
+        },
+        '17th start receipt',
+        () => fatalMessage
+      )
       await waitFor(
         async () => {
           const snapshot = await client!.getSnapshot()
@@ -375,18 +390,6 @@ describe('HostQueuedStartInterference subprocess', () => {
         (thread) => thread.id === threadIds[16]
       )
       expect(admittedThread?.messageCount).toBeGreaterThan(queuedThread!.messageCount)
-      // Run projection precedes the durable receipt's final acknowledgement.
-      await waitFor(
-        async () => {
-          const receipt = await client!.lookupReceipt({ commandId: queuedCommandId })
-          return receipt.phase === 'started' && receipt.status !== 'pending'
-        },
-        '17th start receipt',
-        () => fatalMessage
-      )
-      const admittedReceipt = await client.lookupReceipt({ commandId: queuedCommandId })
-      expect(admittedReceipt.phase).toBe('started')
-      expect(admittedReceipt.status, JSON.stringify(admittedReceipt, null, 2)).toBe('succeeded')
     } catch (error) {
       bodyFailure = error
       throw error

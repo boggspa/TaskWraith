@@ -975,15 +975,13 @@ describe('HostTransactionLog, review fixes', () => {
     const log = HostTransactionLog.open(seams(dataDir).options)
     expect(await log.append(prepare('one'))).toEqual(DURABLE)
 
-    const failed = await settledWithin(
-      log.compact(() => {
-        throw new Error('receipt store unavailable')
-      })
-    )
+    const failed = await log.compact(() => {
+      throw new Error('receipt store unavailable')
+    })
     expect(failed).toMatchObject({ kind: 'failed', detail: 'receipt store unavailable' })
 
-    expect(await settledWithin(log.append(prepare('two')))).toEqual(DURABLE)
+    expect(await log.append(prepare('two'))).toEqual(DURABLE)
     expect(log.getFailure()).toBeNull()
-    expect(await settledWithin(log.compact(() => null))).toMatchObject({ kind: 'compacted' })
+    expect(await log.compact(() => null)).toMatchObject({ kind: 'compacted' })
   })
 })
