@@ -508,18 +508,20 @@ describe('PackagedEmulatorSmoke', () => {
     expect(memory.operations).toEqual([])
   })
 
-  it('registers the sole extracted hook after createWindow and before normal scheduling', () => {
+  it('runs the sole extracted hook after main and the window are ready', () => {
     const source = fs.readFileSync(path.join(process.cwd(), 'src', 'main', 'index.ts'), 'utf8')
-    const created = source.indexOf(
-      'if (!openedForDeferredSecondInstance && !tuiHeadlessHostSession.isHeadless) createWindow()'
+    const mainReady = source.indexOf('mainReadyGate.release()')
+    const windowEnsured = source.indexOf(
+      'if (!openedForDeferredSecondInstance && !tuiHeadlessHostSession.isHeadless) ensureMainWindow()'
     )
     const hook = source.indexOf(
       'const packagedEmulatorSmokeHandled = await startPackagedEmulatorSmoke({'
     )
     const schedule = source.indexOf('scheduleNextTaskTimer()', hook)
 
-    expect(created).toBeGreaterThan(-1)
-    expect(hook).toBeGreaterThan(created)
+    expect(mainReady).toBeGreaterThan(-1)
+    expect(windowEnsured).toBeGreaterThan(mainReady)
+    expect(hook).toBeGreaterThan(windowEnsured)
     expect(schedule).toBeGreaterThan(hook)
     expect(source.match(/startPackagedEmulatorSmoke\(\{/g)).toHaveLength(1)
     expect(source).toContain('if (packagedEmulatorSmokeHandled) return')

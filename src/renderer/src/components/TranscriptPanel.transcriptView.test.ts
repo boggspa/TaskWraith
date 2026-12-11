@@ -186,15 +186,10 @@ describe('the transcript-view subscription survives a server render', () => {
     // compares undefined to undefined on every row and every cached element
     // outlives the view switch. This is the only available pin.
     const panel = readFileSync(join(RENDERER_SRC, 'components/TranscriptPanel.tsx'), 'utf8')
-    const start = panel.indexOf('const rowSignature: TranscriptRowRenderSignature = {')
-    expect(start).toBeGreaterThan(-1)
-    const end = panel.indexOf('\n            }', start)
-    // Without this the end anchor is indentation-dependent and fails OPEN: a
-    // missed `indexOf` returns -1, `slice(start, -1)` hands back the rest of
-    // the file, and `transcriptView,` is certain to appear somewhere in it. The
-    // guard would pass on a signature that had lost the field entirely.
-    expect(end).toBeGreaterThan(start)
-    const literal = panel.slice(start, end)
+    const literal = panel.match(
+      /^( +)const rowSignature: TranscriptRowRenderSignature = \{([\s\S]*?)^\1\}/m
+    )?.[2]
+    expect(literal).toBeDefined()
     expect(literal).toContain('virtualized:')
     expect(literal).toContain('transcriptView,')
   })

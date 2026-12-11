@@ -295,6 +295,10 @@ describe('AppStore global chats', () => {
   it('keeps chat ids inside the chat persistence directory', () => {
     const settingsPath = join(userDataPath, 'settings.json')
     fs.writeFileSync(settingsPath, '{"sentinel":true}', 'utf8')
+    // Establish the comparison after the store has applied settings migrations.
+    AppStore.getSettings()
+    const originalSettings = fs.readFileSync(settingsPath, 'utf8')
+    expect(JSON.parse(originalSettings)).toMatchObject({ sentinel: true })
 
     expect(AppStore.getChatRecordPath('safe-chat')).toBe(
       join(userDataPath, 'chats', 'safe-chat.json')
@@ -315,6 +319,6 @@ describe('AppStore global chats', () => {
       } as ChatRecord)
     ).toThrow(/safe chat id/)
     expect(() => AppStore.deleteChat('../settings')).toThrow(/safe chat id/)
-    expect(fs.readFileSync(settingsPath, 'utf8')).toBe('{"sentinel":true}')
+    expect(fs.readFileSync(settingsPath, 'utf8')).toBe(originalSettings)
   })
 })

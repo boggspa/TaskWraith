@@ -38,9 +38,13 @@ describe('Desktop external Host cutover', () => {
     expect(bootstrap).not.toContain("TASKWRAITH_DESKTOP_EXTERNAL_HOST !== '1'")
     expect(bootstrap).toContain('using in-process Host')
     expect(bootstrap).toContain('ProfileWriterLivePeerError')
-    expect(bootstrap.indexOf('prepareMainProcess:')).toBeLessThan(
-      bootstrap.indexOf("loadMainProcess: () => import('./index')")
-    )
+    const prepare = bootstrap.indexOf('prepareMainProcess:')
+    const load = bootstrap.indexOf('loadMainProcess:')
+    const loadEnd = bootstrap.indexOf('subscribeSecondInstance,', load)
+    expect(prepare).toBeGreaterThanOrEqual(0)
+    expect(load).toBeGreaterThan(prepare)
+    expect(loadEnd).toBeGreaterThan(load)
+    expect(bootstrap.slice(load, loadEnd)).toContain("import('./index')")
   })
 
   it('never falls back after ownership and preserves a fresh external restart factory', () => {
