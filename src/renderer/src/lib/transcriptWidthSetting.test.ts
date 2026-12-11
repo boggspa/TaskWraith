@@ -1231,9 +1231,7 @@ describe('the write path persists the choice', () => {
     expect(extractBootUiSnapshot({ transcriptWidth: 'wide' }).transcriptWidth).toBe('wide')
     expect(hook).toContain('const snapshot = extractBootUiSnapshot(settings)')
     expect(hook).toContain('applySnapshotToState(prev, { ...snapshot, themeAppearance })')
-    expect(hook).toContain(
-      'transcriptWidth: resolveTranscriptWidth(snapshot.transcriptWidth),'
-    )
+    expect(hook).toContain('transcriptWidth: resolveTranscriptWidth(snapshot.transcriptWidth),')
     // Persist: anchored on the literal's FIRST key, because the hydrate path
     // issues its own one-key `updateSettings` earlier in the file.
     const persistAt = hook.indexOf('.updateSettings({\n            appearanceMode: next.mode,')
