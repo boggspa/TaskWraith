@@ -453,17 +453,18 @@ describe('SettingsPanel provider cards', () => {
   })
 
   it('keeps CLI locations in its own row with the directory editor', () => {
+    const enteredDirectory = '/opt/custom/bin'
     const html = renderToStaticMarkup(
       <SettingsPanel
         {...makeSettingsProps({
           defaultProviderRailSelection: 'cli-paths',
-          cliPathDirectories: ['/opt/custom/bin']
+          cliPathDirectories: [enteredDirectory]
         })}
       />
     )
     expect(rowHeader(html, 'cli-paths')).toContain('1 extra directory searched first')
     expect(pane(html)).toContain('Only needed if a CLI you know is installed shows as')
-    expect(pane(html)).toContain('/opt/custom/bin')
+    expect(pane(html)).toContain(enteredDirectory)
   })
 
   it('renders the Providers tab as Provider Hub rows, every row closed under SSR', () => {
