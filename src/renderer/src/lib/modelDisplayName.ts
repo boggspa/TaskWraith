@@ -4,6 +4,7 @@ import {
   MISTRAL_LARGE_4_VIBE_ROW
 } from '../../../shared/mistralModels'
 import type { ProviderId } from '../../../main/store/types'
+import { CODEX_63_ASTRA_MODEL } from '../../../shared/codexModelCatalog'
 import {
   antigravityDisplayName,
   antigravityEffortForModelId
@@ -77,6 +78,7 @@ const KNOWN_MODEL_LABELS: Record<string, string> = {
   'flash-lite': 'Gemini Flash Lite',
 
   // ── Codex (GPT) ───────────────────────────────────────────
+  [CODEX_63_ASTRA_MODEL.id]: CODEX_63_ASTRA_MODEL.label,
   'gpt-6.2-astra': 'GPT-6.2-Astra',
   'gpt-6.2-sol': 'GPT-6.2-Sol',
   'gpt-6-astra': 'GPT-6-Astra',

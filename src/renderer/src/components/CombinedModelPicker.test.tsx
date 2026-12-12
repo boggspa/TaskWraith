@@ -6,8 +6,10 @@ import {
   CombinedModelPicker,
   CombinedModelPickerConfirmButton,
   CombinedModelPickerProviderTab,
+  buildLadderModel,
   buildOllamaProviderGroups,
   buildProviderTabSections,
+  clampedLadderIndex,
   emptyProviderModelsLabel,
   flattenProviderTabEntries,
   getCombinedModelPickerResetSignature,
@@ -32,6 +34,19 @@ import {
 } from '../lib/ensembleProviderDefaults'
 
 describe('CombinedModelPicker', () => {
+  it('keeps Astra Persistent and UltraTask on distinct selectable stops', () => {
+    const options = getEnsembleReasoningOptions('codex', 'gpt-6.3-astra')
+    const ladder = buildLadderModel('codex', [
+      ...options,
+      { value: 'ultraTask', label: 'UltraTask' }
+    ])
+    expect(ladder.enabledIndices).toEqual([1, 2, 3, 4, 5, 6, 7, 8])
+    expect(ladder.maxIndex).toBe(8)
+    expect(ladder.valueByIndex[7]).toBe('persistent')
+    expect(ladder.labelByIndex[7]).toBe('Persistent')
+    expect(clampedLadderIndex('codex', 'ultraTask', ladder)).toBe(8)
+  })
+
   it.each([
     ['cerebras/qwen-3.8-27b', 'Qwen 3.8 27B (Cerebras)', ['off', 'low', 'medium', 'high'], 'high']
   ] as const)(

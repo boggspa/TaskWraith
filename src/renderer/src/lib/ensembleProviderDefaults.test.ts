@@ -815,11 +815,18 @@ describe('getEnsembleModelDefaults (existing helper)', () => {
     ])
     expect(defaults.fastModeCapableModelIds.has('gpt-6.2-astra')).toBe(true)
     expect(defaults.fastModeCapableModelIds.has('gpt-6.2-sol')).toBe(true)
-    // The default still leads the list; the 6.2 pair sits right behind it.
+    // The default still leads the list, then 6.3 Astra and the 6.2 pair.
     const ids = defaults.modelOptions.map((option) => option.id)
     expect(ids.indexOf('gpt-6.1-sol')).toBe(0)
-    expect(ids.indexOf('gpt-6.2-astra')).toBe(1)
-    expect(ids.indexOf('gpt-6.2-sol')).toBe(2)
+    expect(ids.indexOf('gpt-6.3-astra')).toBe(1)
+    expect(ids.indexOf('gpt-6.2-astra')).toBe(2)
+    expect(ids.indexOf('gpt-6.2-sol')).toBe(3)
+    expect(defaults.fastModeCapableModelIds.has('gpt-6.3-astra')).toBe(true)
+    expect(
+      resolveEnsembleParticipantSettings(
+        participant({ model: 'gpt-6.3-astra', reasoningEffort: 'persistent' })
+      ).reasoningEffort
+    ).toBe('persistent')
   })
 
   it('keeps Astra Max and Ultra available in the participant reasoning picker', () => {

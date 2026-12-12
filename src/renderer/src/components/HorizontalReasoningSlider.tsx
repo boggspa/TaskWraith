@@ -21,6 +21,14 @@ const HORIZONTAL_LADDER_STOPS = [
 ] as const
 
 const HORIZONTAL_LADDER_MAX_INDEX = 7
+const HORIZONTAL_LADDER_WITH_PERSISTENT = [
+  ...HORIZONTAL_LADDER_STOPS.slice(0, HORIZONTAL_LADDER_MAX_INDEX),
+  { index: HORIZONTAL_LADDER_MAX_INDEX, label: 'Persistent', shortLabel: '' },
+  {
+    ...HORIZONTAL_LADDER_STOPS[HORIZONTAL_LADDER_MAX_INDEX],
+    index: HORIZONTAL_LADDER_MAX_INDEX + 1
+  }
+]
 const HORIZONTAL_TRACK_INSET_PX = 14
 
 /** Horizontal pointer x → rail fraction (0 = left … 1 = right). */
@@ -97,19 +105,18 @@ export function HorizontalReasoningSlider({
     ? selectedIndex
     : (unavailablePresentation?.index ?? selectedIndex)
   const displayIndex = dragIndex ?? heldIndex ?? committedIndex
+  const maxIndex = ladder.maxIndex ?? HORIZONTAL_LADDER_MAX_INDEX
+  const stops = ladder.maxIndex ? HORIZONTAL_LADDER_WITH_PERSISTENT : HORIZONTAL_LADDER_STOPS
 
   useEffect(() => {
     setHeldIndex(null)
   }, [selectedReasoning, provider, modelId])
 
   const currentLabel = interactive
-    ? ladder.labelByIndex[displayIndex] ||
-      HORIZONTAL_LADDER_STOPS[displayIndex]?.label ||
-      selectedReasoning ||
-      '—'
+    ? ladder.labelByIndex[displayIndex] || stops[displayIndex]?.label || selectedReasoning || '—'
     : unavailablePresentation?.label ||
       ladder.labelByIndex[displayIndex] ||
-      HORIZONTAL_LADDER_STOPS[displayIndex]?.label ||
+      stops[displayIndex]?.label ||
       '—'
 
   const resolvedDefaultValue = (() => {
@@ -133,11 +140,11 @@ export function HorizontalReasoningSlider({
     resolvedDefaultValue.trim().toLowerCase() !== selectedReasoning.trim().toLowerCase()
   )
 
-  const fraction = Math.max(0, Math.min(1, displayIndex / HORIZONTAL_LADDER_MAX_INDEX))
+  const fraction = Math.max(0, Math.min(1, displayIndex / maxIndex))
 
   const dragRail = (rect: DOMRect) => ({
     enabledIndices: ladder.enabledIndices,
-    maxIndex: HORIZONTAL_LADDER_MAX_INDEX,
+    maxIndex,
     deadbandFraction: ladderDeadbandFraction(rect.width, HORIZONTAL_TRACK_INSET_PX)
   })
 
@@ -205,7 +212,7 @@ export function HorizontalReasoningSlider({
         <div
           className="tw-picker-reasoning-readout"
           data-ultracode={displayIndex === 6 ? 'true' : undefined}
-          data-ultratask={displayIndex === 7 ? 'true' : undefined}
+          data-ultratask={displayIndex === maxIndex ? 'true' : undefined}
         >
           <span className="tw-picker-reasoning-readout-dot" aria-hidden />
           <span>{currentLabel}</span>
@@ -242,7 +249,7 @@ export function HorizontalReasoningSlider({
           tabIndex={interactive ? 0 : -1}
           aria-label="Reasoning effort"
           aria-valuemin={0}
-          aria-valuemax={HORIZONTAL_LADDER_MAX_INDEX}
+          aria-valuemax={maxIndex}
           aria-valuenow={displayIndex}
           aria-valuetext={currentLabel}
           aria-disabled={interactive ? undefined : true}
@@ -326,7 +333,7 @@ export function HorizontalReasoningSlider({
             aria-hidden
           />
           <div className="tw-picker-hladder-stops" aria-hidden>
-            {HORIZONTAL_LADDER_STOPS.map((stop) => {
+            {stops.map((stop) => {
               const supported = ladder.enabledSet.has(stop.index)
               return (
                 <span
@@ -338,9 +345,9 @@ export function HorizontalReasoningSlider({
                     if (!interactive || !supported) return
                     event.stopPropagation()
                     const next = resolveLadderPointerStop({
-                      fraction: stop.index / HORIZONTAL_LADDER_MAX_INDEX,
+                      fraction: stop.index / maxIndex,
                       enabledIndices: ladder.enabledIndices,
-                      maxIndex: HORIZONTAL_LADDER_MAX_INDEX
+                      maxIndex
                     })
                     if (next != null) commitIndex(next)
                   }}
@@ -363,8 +370,16 @@ export function HorizontalReasoningSlider({
           />
         </div>
 
-        <div className="tw-picker-hladder-labels" aria-hidden>
-          {HORIZONTAL_LADDER_STOPS.map((stop) => {
+        <div
+          className="tw-picker-hladder-labels"
+          style={
+            ladder.maxIndex
+              ? { gridTemplateColumns: `repeat(${stops.length}, minmax(0, 1fr))` }
+              : undefined
+          }
+          aria-hidden
+        >
+          {stops.map((stop) => {
             const isActive = stop.index === displayIndex
             const isUltra = 'isUltra' in stop && Boolean(stop.isUltra)
             return (

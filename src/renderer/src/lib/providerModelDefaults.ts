@@ -1,6 +1,7 @@
 import { isKimiManagedRuntimeModelId } from '../../../shared/kimiModels'
 import { isPreviewModelPlaceholder } from '../../../shared/previewModelCatalog'
 import { activeCodexModelRows } from '../../../shared/codexModelLifecycle'
+import { CODEX_63_ASTRA_MODEL } from '../../../shared/codexModelCatalog'
 import { activePiModelRows } from '../../../shared/piModelLifecycle'
 import {
   MISTRAL_DEEPSEEK_API_ROW,
@@ -83,8 +84,7 @@ function withCuratedUltraTaskSupport<T extends CodexModelOption>(
 }
 
 const CODEX_DEFAULT_MODEL_ROWS = activeCodexModelRows([
-  // GPT-6.2 Astra and Sol (2026-11-17) lead the picker; GPT-6.1 Sol below
-  // them is still the default.
+  CODEX_63_ASTRA_MODEL,
   // GA rows with OFFICIAL metadata (2026-07-09, upstream Codex catalog +
   // developers.openai.com): hyphenated display names, Sol defaults to LOW,
   // `max` on all three, top `ultra` tier (internal token 'ultracode') on

@@ -97,12 +97,10 @@ describe('Codex provider model defaults', () => {
     ).toEqual(['low', 'medium', 'high', 'xhigh', 'max'])
   })
 
-  it('leads the picker with the GPT-6.2 pair, Astra, GPT-6.1 Sol and Terra, GPT-6 Sol and Luna, then the GPT-5.6 trio, with 6.1 Sol the default', () => {
+  it('leads the fallback picker with GPT-6.3 Astra and keeps GPT-6.1 Sol the default', () => {
     const ids = CODEX_DEFAULT_MODELS.map((model) => model.id)
-    // The GPT-6.2 pair leads from 2026-11-17; Astra (2026-09-03), GPT-6.1 Sol
-    // and Terra then GPT-6 Sol and Luna (2026-09-22) follow it, above the
-    // 5.6 trio in Sol → Terra → Luna order.
-    expect(ids.slice(0, 10)).toEqual([
+    expect(ids.slice(0, 11)).toEqual([
+      'gpt-6.3-astra',
       'gpt-6.2-astra',
       'gpt-6.2-sol',
       'gpt-6-astra',
@@ -114,6 +112,10 @@ describe('Codex provider model defaults', () => {
       'gpt-5.6-terra',
       'gpt-5.6-luna'
     ])
+    expect(CODEX_DEFAULT_MODELS[0]).toMatchObject({
+      defaultReasoningEffort: 'medium',
+      additionalSpeedTiers: ['fast']
+    })
     expect(ids.indexOf('gpt-6-astra')).toBeLessThan(ids.indexOf('gpt-5.5'))
     expect(ids.indexOf('gpt-5.6-sol')).toBeLessThan(ids.indexOf('gpt-5.5'))
     // The default must NOT follow the reorder to position 0 — it is 6.1 Sol.

@@ -901,20 +901,27 @@ const PI_LADDER_INDICES: Readonly<Record<string, number>> = {
  * at Ultracode (6), and parks `ultratask` at UltraTask (7) without rewriting
  * those wire tokens onto other providers' catalogs.
  */
-export function ladderIndexForOption(provider: ProviderId, value: string): number | null {
+export function ladderIndexForOption(
+  provider: ProviderId,
+  value: string,
+  maxIndex = LADDER_MAX_INDEX
+): number | null {
+  const token = value.trim().toLowerCase()
+  if (provider === 'codex') {
+    if (token === 'ultra') return 6
+    if (token === 'persistent') return LADDER_MAX_INDEX
+    if (token === 'ultratask') return maxIndex
+  }
   if (provider === 'pi') {
-    const token = value.trim().toLowerCase()
     return Object.prototype.hasOwnProperty.call(PI_LADDER_INDICES, token)
       ? PI_LADDER_INDICES[token]!
       : null
   }
   if (provider === 'kimi' || provider === 'ollama' || provider === 'antigravity') {
-    const token = value.trim().toLowerCase()
     if (token === 'off') return 0
     if (token === 'on') return 1
   }
   if (provider === 'muse') {
-    const token = value.trim().toLowerCase()
     if (token === 'minimal') return 0
     if (token === 'ultra') return 6
     if (token === 'ultratask') return 7
@@ -925,6 +932,8 @@ export function ladderIndexForOption(provider: ProviderId, value: string): numbe
 }
 
 export interface LadderModel {
+  /** Persistent adds a stop between native Ultra and UltraTask. */
+  maxIndex?: number
   /** Enabled ladder indices, ascending. */
   enabledIndices: number[]
   enabledSet: Set<number>
@@ -1009,12 +1018,15 @@ export interface ReasoningLadderFxProfile {
  * from Low/Thinking upward participates in the provider-hued effect and ramps
  * linearly to the full Ultra treatment.
  */
-export function reasoningLadderFxProfile(index: number): ReasoningLadderFxProfile {
-  const clampedIndex = Math.max(0, Math.min(LADDER_MAX_INDEX, Math.round(index)))
+export function reasoningLadderFxProfile(
+  index: number,
+  maxIndex = LADDER_MAX_INDEX
+): ReasoningLadderFxProfile {
+  const clampedIndex = Math.max(0, Math.min(maxIndex, Math.round(index)))
   if (clampedIndex === 0) {
     return { active: false, strength: 0, sparkleCount: 0, shimmerBandCount: 0 }
   }
-  const strength = clampedIndex / LADDER_MAX_INDEX
+  const strength = clampedIndex / maxIndex
   return {
     active: true,
     strength,
@@ -1027,6 +1039,10 @@ export function buildLadderModel(
   provider: ProviderId,
   options: readonly CombinedModelPickerReasoningOption[]
 ): LadderModel {
+  const hasPersistent =
+    provider === 'codex' &&
+    options.some((option) => !option.disabled && option.value.trim().toLowerCase() === 'persistent')
+  const maxIndex = hasPersistent ? LADDER_MAX_INDEX + 1 : undefined
   const enabledIndices: number[] = []
   const valueByIndex: Record<number, string> = {}
   const labelByIndex: Record<number, string> = {}
@@ -1036,7 +1052,7 @@ export function buildLadderModel(
       if (!disabledReason && option.disabledReason) disabledReason = option.disabledReason
       continue
     }
-    const index = ladderIndexForOption(provider, option.value)
+    const index = ladderIndexForOption(provider, option.value, maxIndex)
     if (index == null) continue
     if (valueByIndex[index] === undefined) {
       enabledIndices.push(index)
@@ -1050,6 +1066,7 @@ export function buildLadderModel(
   }
   enabledIndices.sort((a, b) => a - b)
   return {
+    maxIndex,
     enabledIndices,
     enabledSet: new Set(enabledIndices),
     valueByIndex,
@@ -1085,7 +1102,7 @@ export function clampedLadderIndex(
   modelId?: string
 ): number {
   const effortKey = effort.trim().toLowerCase()
-  const raw = ladderIndexForOption(provider, effort)
+  const raw = ladderIndexForOption(provider, effort, ladder.maxIndex)
   const occupant = raw != null ? ladder.valueByIndex[raw] : undefined
   if (
     raw != null &&
@@ -1115,9 +1132,9 @@ export function clampedLadderIndex(
 }
 
 /** Bottom-offset (from the track's bottom edge) for a ladder index, 0..1 of usable. */
-function ladderStopBottom(index: number): string {
+function ladderStopBottom(index: number, maxIndex: number): string {
   return `calc(${LADDER_TRACK_INSET}px + (100% - ${LADDER_TRACK_INSET * 2}px) * ${
-    index / LADDER_MAX_INDEX
+    index / maxIndex
   })`
 }
 
@@ -1164,6 +1181,7 @@ export function ReasoningLadderSlider({
     unavailablePresentation?.index ??
     clampedLadderIndex(provider, selectedReasoning, ladder, modelId)
   const displayIndex = interactive ? (dragIndex ?? heldIndex ?? currentIndex) : currentIndex
+  const maxIndex = ladder.maxIndex ?? LADDER_MAX_INDEX
   const providerHueClass = modelPickerHueClass(provider, modelId)
   // A locked nonzero stop is still meaningful reasoning state (K2.7's On,
   // Mistral Medium's High, Cursor Composer's implicit Medium, or a live
@@ -1179,10 +1197,10 @@ export function ReasoningLadderSlider({
     '—'
   // Provider hue, pulse, shimmer, and sparkles begin at Low/Thinking (index 1)
   // and taper smoothly to full intensity/density at Ultra/UltraTask (index 7).
-  const fxProfile = reasoningLadderFxProfile(showReasoningFx ? displayIndex : 0)
-  const fillHeight = ladderStopBottom(displayIndex)
+  const fxProfile = reasoningLadderFxProfile(showReasoningFx ? displayIndex : 0, maxIndex)
+  const fillHeight = ladderStopBottom(displayIndex, maxIndex)
   const fxTier = showReasoningFx
-    ? displayIndex === LADDER_MAX_INDEX
+    ? displayIndex === maxIndex
       ? 'ultraTask'
       : displayIndex === 6
         ? 'ultracode'
@@ -1192,7 +1210,7 @@ export function ReasoningLadderSlider({
     : null
   // A tick beside every stop this model offers and a faint dot at every level
   // it doesn't, so a jump over a gap is legible before the drag starts.
-  const marks = buildLadderMarks(ladder.enabledIndices, displayIndex, LADDER_MAX_INDEX)
+  const marks = buildLadderMarks(ladder.enabledIndices, displayIndex, maxIndex)
 
   useEffect(() => {
     setHeldIndex(null)
@@ -1200,7 +1218,7 @@ export function ReasoningLadderSlider({
 
   const dragRail = (rect: DOMRect) => ({
     enabledIndices: ladder.enabledIndices,
-    maxIndex: LADDER_MAX_INDEX,
+    maxIndex,
     deadbandFraction: ladderDeadbandFraction(rect.height, LADDER_TRACK_INSET)
   })
   const showDragIndex = (next: number | null): void => {
@@ -1250,7 +1268,7 @@ export function ReasoningLadderSlider({
         tabIndex={interactive ? 0 : -1}
         aria-label="Reasoning effort"
         aria-valuemin={0}
-        aria-valuemax={LADDER_MAX_INDEX}
+        aria-valuemax={maxIndex}
         aria-valuenow={displayIndex}
         aria-valuetext={currentLabel}
         aria-disabled={interactive ? undefined : true}
@@ -1285,7 +1303,7 @@ export function ReasoningLadderSlider({
               resolveLadderPointerStop({
                 fraction,
                 enabledIndices: ladder.enabledIndices,
-                maxIndex: LADDER_MAX_INDEX
+                maxIndex
               })
             )
             return
@@ -1348,7 +1366,7 @@ export function ReasoningLadderSlider({
                     ? 'true'
                     : undefined
                 }
-                style={{ bottom: ladderStopBottom(mark.index) }}
+                style={{ bottom: ladderStopBottom(mark.index, maxIndex) }}
               />
             ))}
           </div>

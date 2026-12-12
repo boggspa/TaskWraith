@@ -1,4 +1,5 @@
 import { isKimiManagedRuntimeModelId } from '../../../shared/kimiModels'
+import { CODEX_63_ASTRA_MODEL } from '../../../shared/codexModelCatalog'
 /*
  * ensembleProviderDefaults — per-provider model + reasoning + fast-tier
  * options for the ensemble participant chip flyouts. Mirrors the
@@ -320,9 +321,9 @@ function museReasoningOptions(
 
 const CODEX_MODEL_ROWS: CombinedModelPickerModelOption[] = [
   // The default leads this fallback list (modelOptions[0] is defaultModelId):
-  // GPT-6.1 Sol (2026-09-29), then the GPT-6.2 pair (2026-11-17), above
-  // Astra and the 6.0 pair.
+  // GPT-6.1 Sol, then GPT-6.3 Astra and the GPT-6.2 pair.
   { id: 'gpt-6.1-sol', label: 'GPT-6.1-Sol' },
+  CODEX_63_ASTRA_MODEL,
   { id: 'gpt-6.2-astra', label: 'GPT-6.2-Astra' },
   { id: 'gpt-6.2-sol', label: 'GPT-6.2-Sol' },
   { id: 'gpt-6-astra', label: 'GPT-6-Astra' },
@@ -638,6 +639,7 @@ const OLLAMA_MODELS = withCuratedUltraTaskSupport(OLLAMA_MODEL_ROWS)
 
 const CODEX_FAST_CAPABLE = new Set<string>([
   'gpt-5.5',
+  CODEX_63_ASTRA_MODEL.id,
   // The GPT-6.2, GPT-6.1 and GPT-6 rows below support Codex Fast mode.
   'gpt-6.2-astra',
   'gpt-6.2-sol',
@@ -742,11 +744,19 @@ export function getEnsembleReasoningOptions(
     supportedReasoningEfforts?: CombinedModelPickerModelOption['supportedReasoningEfforts']
   } | null
 ): CombinedModelPickerReasoningOption[] {
-  if (modelMetadata?.supportedReasoningEfforts) {
-    return modelMetadata.supportedReasoningEfforts.map(({ reasoningEffort, ...flags }) => ({
+  const isAstra63 = provider === 'codex' && modelId?.trim().toLowerCase() === CODEX_63_ASTRA_MODEL.id
+  const efforts =
+    modelMetadata?.supportedReasoningEfforts ??
+    (isAstra63 ? CODEX_63_ASTRA_MODEL.supportedReasoningEfforts : undefined)
+  if (efforts) {
+    return efforts.map(({ reasoningEffort, ...flags }) => ({
       ...flags,
       value: reasoningEffort,
-      label: reasoningEffort === 'xhigh' ? 'Extra High' : reasoningEffort[0].toUpperCase() + reasoningEffort.slice(1)
+      label: isAstra63
+        ? codexReasoningDisplayLabel(reasoningEffort)
+        : reasoningEffort === 'xhigh'
+          ? 'Extra High'
+          : reasoningEffort[0].toUpperCase() + reasoningEffort.slice(1)
     }))
   }
   switch (provider) {
@@ -1249,8 +1259,7 @@ const EFFORT_LADDER_RANK: Readonly<Record<string, number>> = {
   ultracode: 6,
   // Muse Meta ceiling stop (shared Ultracode index).
   ultra: 6,
-  // CombinedModelPicker LADDER_STOPS index 7. Token is normalized lowercase;
-  // pickers persist camelCase `ultraTask`.
+  persistent: 6.5,
   ultratask: 7,
   // Kimi binary thinking rides Light when mapping onto the shared ladder.
   on: 1
