@@ -24,8 +24,8 @@ export const CURSOR_RETIRED_MESSAGE =
 
 /**
  * Canonical STATIC offer/run set. Known ids omitted here may still be offered
- * through an independently authorized conditional path (currently
- * AntiGravity), or may be retained only for historical decode/rendering
+ * through an independently authorized conditional path, or may be
+ * retained only for historical decode/rendering
  * (Gemini and Cursor). Never infer either state from absence here alone.
  *
  * Membership is product intent, independent of run-management maturity.
@@ -68,12 +68,7 @@ export function isLiveSelectableProvider(
 
 /**
  * True for providers an ENSEMBLE seat may carry and be dispatched/targeted
- * with. Superset of the static live set: AntiGravity is admitted dynamically
- * (BYO gemini-api key or agy opt-in — enforced at admission time by
- * `selectableProviderIds`/the renderer snapshot), so seat-level gates that
- * filtered on `isLiveSelectableProvider` alone silently excluded valid,
- * already-admitted AntiGravity seats from fan-out targeting and per-seat
- * affordances. Use THIS predicate for seat gates; keep
+ * with. Use this predicate for seat gates; keep
  * `isLiveSelectableProvider` for static offer surfaces.
  */
 export function isEnsembleSeatProvider(provider: string | null | undefined): boolean {

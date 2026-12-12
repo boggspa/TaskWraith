@@ -7,10 +7,10 @@ app**. Provider seats can share a transcript or work in isolated sub-threads,
 with explicit authority and inspectable evidence kept by the app; qualified
 tool-capable seats also receive workspace-scoped tools and approvals.
 
-That is stronger and more useful than “provider switching,” but it is not a
-claim of category leadership, universal native-tool parity, or enterprise
-compliance. The proof standard is live behaviour at a named version, not the
-size of the feature list.
+For example, give an implementation agent a task, ask a second agent to review
+the change, then inspect the diff and test results together. The agents can use
+different providers and work under different permissions. Check the
+[model catalogue](MODEL_CATALOGUE.md) for availability and tool limits.
 
 ## What is different
 
@@ -23,10 +23,6 @@ size of the feature list.
   loading vary, so their containment claims require version-pinned live
   canaries. A Read-only label is not, by itself, proof that a hostile native MCP
   server cannot start.
-  Managed Cursor participates as a normal solo, Ensemble, or delegated seat:
-  TaskWraith-mediated calls follow the selected policies and grants, while
-  Cursor-native actions remain provider-owned and sandbox-bounded. Treat that
-  native sandbox as a partial backstop, not a full egress seal.
 - **Honesty is part of the product:** Cache behaviour is labelled Guaranteed
   only where TaskWraith controls the API request, Automatic where a provider
   reports observed implicit caching, and Best-effort on opaque CLI paths.
@@ -49,10 +45,7 @@ context, so extra participants add cost and noise as well as perspective.
 Start with **Boss + Captain + one Specialist**. Add a second Specialist only
 when the task crosses domains, and add one **Outsider** when independent dissent
 is worth the extra turn. Keep one write-capable seat by default; give review and
-outsider seats the read-only Ask posture until the task requires more. Cursor seats run
-with the same TaskWraith policy and grant controls for mediated tools; start
-outsider Cursor seats in Ask for the same least-authority reason as any other
-provider.
+outsider seats the read-only Ask posture until the task requires more.
 
 - **Delivery (3–4):** Boss, Captain/writer, test Specialist, optional Outsider.
 - **Risky change (4–5):** Boss, Captain/writer, security Specialist, test

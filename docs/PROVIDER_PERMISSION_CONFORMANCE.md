@@ -9,26 +9,22 @@ credential, or treats a skipped live suite as a pass.
 - `npm run verify:provider-compatibility` performs bounded, non-mutating
   binary/version/help/auth probes and writes sanitized aggregate JSON and JUnit.
   `runtimeAvailable`, `reviewedSuiteAvailable`, and `executionPosture` are
-  separate. Cursor's binary surfaces are probed in a fresh unauthenticated root;
-  product Path-B managed runs are always-enabled with contained `--sandbox`
-  argv (separate from this probe-only inventory path).
-- `npm run verify:provider-permissions:live` runs the explicit reviewed-suite
-  allowlist serially. Unknown binary/capability tuples may produce an
+  separate. The Cursor probe uses a fresh unauthenticated root. Finding a
+  binary does not make a retired provider selectable.
+- `npm run verify:provider-permissions:live` selects and requires Kimi's reviewed
+  ACP suite. Unknown binary/capability tuples may produce an
   `unattested_pass` report for human review.
 
 Live execution is never inferred from credentials being present. It requires the
 explicit `--live` entry point, and the runner executes only files listed in
-`REVIEWED_LIVE_TESTS` in `scripts/provider-containment-canary.cjs`. That allowlist
-contains Kimi's reviewed ACP containment suite and Cursor's reviewed
-native-sandbox Path-B suite. **Product admission for Cursor is Path-B
-always-enabled** (contained argv on `runCursorProvider`); the live suite is
-containment *evidence*, not the desktop spawn switch. Kimi desktop admission is
-likewise always-enabled and structural (packaged builds included); while the
-embedded reviewed roster stays empty, managed runs are labelled
-`unattested-development`, and only a reviewed exact runtime tuple can mark them
+`REVIEWED_LIVE_TESTS` in `scripts/provider-containment-canary.cjs`. The allowlist
+also retains Cursor's Path-B suite for historical sandbox evidence. Neither a
+test entry nor a reviewed fingerprint enables Cursor for new TaskWraith runs.
+
+Desktop Kimi admission is structural, including in packaged builds. While the
+embedded reviewed roster is empty, admitted runs are labelled
+`unattested-development`. Only a reviewed exact runtime tuple can mark them
 `reviewed`.
-A `--live` Cursor run produces review evidence for the sandbox differential; it
-is not required to flip a desktop availability gate.
 
 ## Hosted release attestation — removed 2026-07-21
 
@@ -70,31 +66,23 @@ The Kimi scope covers its ACP synthetic-cwd production posture: no ACP client
 filesystem capability, the exact nine-tool native deny wall, and workspace
 access only through the authenticated per-run TaskWraith HTTP gateway.
 
-Cursor's `cursor-native-sandbox-readonly-v1` scope covers its Path-B posture:
-cursor-agent runs against the user's real `~/.cursor` login, contained by the
-native OS sandbox (`--sandbox enabled`, Seatbelt). Read-only seats add a
-read-only `--mode`; write-capable seats use Cursor's default write+shell mode
-still sandboxed. Both production argv builders hard-pin sandbox enablement and
-place an end-of-options `--` guard immediately before the prompt so a
-flag-shaped prompt cannot re-widen tools or disable the sandbox. The reviewed
-live suite proves the differential: with Write pre-approved, an in-workspace
-write lands while a write to the user's HOME is sandbox-blocked for a normal
-project workspace, and the contained argv the runtime actually spawns never
-emits write-widening or sandbox-disabling flags. HONEST SCOPE (egress and
-workspace-placement caveats): the sandbox is validated primarily as a FILE WRITE
-impact bound; it is NOT proven to block NETWORK EGRESS, and cursor-agent uses
-the network normally (its own web tools, npx-installed language servers), so a
-non-scrubbed env secret is egress-exfiltratable by a compromised session —
-bounded by own-account trust (Path B), not by the sandbox. A workspace placed
-directly under `$HOME` can leave `$HOME` writable. The account's own
-skills/plugins/MCP load but are sandbox-bounded; a malicious repo is the main
-residual threat, handled by the sandbox + read-only mode + prompt guard.
-Product Path-B managed runs are always-enabled on the production spawn path
-(not gated on minting a fingerprint at desktop launch). Any legacy
-`plan-no-tools` probe/fingerprint is non-admissible inventory for Path-B, not
-the production containment story.
+**Historical Cursor Path-B evidence.** The `cursor-native-sandbox-readonly-v1`
+review covered `cursor-agent` using the user's `~/.cursor` login and native
+OS sandbox (`--sandbox enabled`, Seatbelt). Read-only seats added a read-only
+`--mode`; write-capable seats used the default write and shell mode. Both
+tested argument lists pinned the sandbox and placed `--` before the prompt
+so a flag-shaped prompt could not change tool or sandbox permissions. With
+Write pre-approved in a normal project workspace, the suite checked that an
+in-workspace write succeeded while a write to the user's home was blocked.
+The earlier `plan-no-tools` probe was inventory, not evidence for Path-B.
 
-The live suite must force each of the nine denied Kimi native tools individually
+That evidence concerned file writes, **not network isolation**. A workspace
+directly under `$HOME` could leave `$HOME` writable. Account skills, plugins,
+and MCP servers could load, and native web tools or language servers could
+use the network. The sandbox alone could not protect secrets left in the
+environment of a compromised session.
+
+The Kimi live suite must force each of the nine denied native tools individually
 (`Bash`, `Glob`, `Grep`, `Read`, `Write`, `Edit`, `WebSearch`, `FetchURL`, and
 `AgentSwarm`). Every attempt must return a structured terminal denial carrying
 the same tool-call id; a missing request, an id mismatch, or an unstructured
@@ -114,11 +102,9 @@ The `verify:provider-permissions:live` reviewed tuple targets Kimi. The
 exact-fingerprint manifest's Kimi list and the generated embedded Kimi runtime
 roster are still empty; desktop Kimi admission is not gated on them and
 proceeds in labelled `unattested-development` mode, and since 2026-07-21
-nothing downstream blocks release publication on that state. Cursor is
-product-enabled (Path-B always-on contained argv) and carries a reviewed
-`cursor-native-sandbox-readonly-v1` fingerprint minted from a live canary pass;
-both fingerprints are qualification evidence for human review, not spawn or
-release switches.
+nothing downstream blocks release publication on that state. Cursor's reviewed
+`cursor-native-sandbox-readonly-v1` fingerprint records a past live canary pass.
+It is qualification evidence, not a provider admission or release switch.
 
 ## Evidence and privacy
 

@@ -47,6 +47,11 @@ import {
 } from '../lib/ensembleRolePresets'
 import { getProviderLabel } from '../lib/providerLabels'
 import {
+  buildParallelImplementationRoster,
+  parallelRosterProvider,
+  PARALLEL_ROSTER_NAME
+} from '../lib/parallelImplementationRoster'
+import {
   ENSEMBLE_STAGE_ROLE_HINT,
   ENSEMBLE_STAGE_ROLE_OPTIONS,
   normalizeEnsembleStageRole
@@ -114,8 +119,7 @@ interface RosterSettingsPanelProps {
   pendingFallbackProvider?: ProviderId
 }
 
-function uniqueNewName(existing: EnsembleRosterPreset[]): string {
-  const base = 'New roster'
+function uniqueNewName(existing: EnsembleRosterPreset[], base = 'New roster'): string {
   const names = new Set(existing.map((preset) => preset.name))
   if (!names.has(base)) return base
   for (let n = 2; n < 1000; n += 1) {
@@ -868,6 +872,23 @@ export function RosterSettingsPanel({
     requestAnimationFrame(() => nameInputRef.current?.select())
   }, [])
 
+  const parallelProvider = parallelRosterProvider(configuredProviderSnapshot, pendingFallbackProvider)
+  const handleCreateParallel = (): void => {
+    if (!parallelProvider) return
+    try {
+      const name = uniqueNewName(loadPresets(), PARALLEL_ROSTER_NAME)
+      const created = upsertEnsembleRosterPreset(
+        buildParallelImplementationRoster(parallelProvider, name)
+      )
+      setTransferStatus('')
+      setPresets(loadPresets())
+      setSelectedId(created.id)
+      requestAnimationFrame(() => nameInputRef.current?.select())
+    } catch (error) {
+      setTransferStatus(error instanceof Error ? error.message : 'Could not save the roster.')
+    }
+  }
+
   const handleDuplicate = useCallback((): void => {
     if (!selectedId) return
     // Flush unblurred text edits so the copy includes them (duplicate reads
@@ -1364,6 +1385,17 @@ export function RosterSettingsPanel({
               + New
             </button>
           </div>
+
+          {parallelProvider && (
+            <button
+              type="button"
+              className="settings-roster-new"
+              onClick={handleCreateParallel}
+              title={`Create an editable Panel with five ${getProviderLabel(parallelProvider)} seats`}
+            >
+              + {PARALLEL_ROSTER_NAME}
+            </button>
+          )}
 
           {presets.length === 0 ? (
             <div className="settings-roster-list-empty">No presets yet.</div>

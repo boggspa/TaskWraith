@@ -339,11 +339,12 @@ offline until `/host restart`.
 ### Current boundary
 
 The Node Host owns private discovery/token/socket artifacts and the versioned
-local protocol (`node-host-v1`). Standalone production composes the nine live
-providers — Codex, Claude, Kimi, Cursor, Grok, Ollama, Pi, Mistral, Muse —
-through [`HostNodeProductionFactory.ts`](../host-node/HostNodeProductionFactory.ts).
-That membership is exactly `LIVE_SELECTABLE_PROVIDER_IDS`; the registry rejects
-any other id. The operator-facing matrix lives in
+local protocol (`node-host-v1`). The standalone Host includes the ten providers
+in [`LIVE_SELECTABLE_PROVIDER_IDS`](../shared/retiredProviders.ts) — Codex,
+Claude, AntiGravity, Kimi, Grok, Ollama, Pi, Mistral, Muse, and Devin.
+[`HostNodeProductionFactory.ts`](../host-node/HostNodeProductionFactory.ts)
+sets up the providers. Which models can run depends on each provider's setup
+and runtime checks. The operator-facing matrix lives in
 [`HostStandaloneProviderMatrix.ts`](../host-shared/HostStandaloneProviderMatrix.ts).
 
 The TUI is a **solo**, multi-provider client (Pi/OMP-shaped): `/new` and cold
@@ -356,20 +357,22 @@ Host. It deliberately omits arbitrary AppStore writes, permission bodies,
 credentials, raw provider payloads, desktop-only drag/drop/canvas/glass
 surfaces, and unbounded terminal control.
 
-**AntiGravity / AGY** uses the official CLI. The standalone Host offers its
-authenticated models for Plan runs and opens the CLI for Google sign-in.
+**AntiGravity / AGY** on the standalone Host supports **Plan** runs only.
+Sign in through the official `agy` CLI so the Host can discover the models
+available to your account.
 
-**Cursor** is retired in TaskWraith. Saved Cursor chat history remains readable.
+**Cursor and standalone Gemini** are retired. Saved chats remain readable.
 
 **Auth alternatives**
 
 | Provider                                   | Manual TTY login                                                         | Env-key alternative                                           |
 | ------------------------------------------ | ------------------------------------------------------------------------ | ------------------------------------------------------------- |
-| Codex, Claude, Kimi, Cursor, Mistral, Muse | Catalog `*:login` when a launcher is present                             | None advertised                                               |
+| Codex, Claude, Kimi, Mistral, Muse         | Catalog `*:login` when a launcher is present                             | None advertised                                               |
+| AntiGravity                                | `antigravity:login` opens the official `agy` CLI                         | None advertised                                               |
+| Devin                                      | `devin:login` (`devin auth login`) when a launcher is present            | `WINDSURF_API_KEY` or `DEVIN_API_KEY`                         |
 | Grok                                       | `grok:login` (`grok login`) when a launcher is present                   | `XAI_API_KEY` or `GROK_API_KEY`                               |
 | Pi                                         | None — `authFlows` stays empty; `beginAuth` refuses a fabricated handoff | Allowed upstream keys on the Host env (`PI_UPSTREAM_KEY_ENV`) |
-| Ollama                                     | None — daemon reachability is the auth evidence                          | None advertised                                               |
-| AntiGravity                                | Not a standalone provider                                                | Desktop consent only                                          |
+| Ollama                                     | Local models need no account. Use `ollama signin` for Cloud.             | `OLLAMA_API_KEY` for Cloud                                    |
 
 A detached Host still does not advertise an invisible manual-auth flow.
 

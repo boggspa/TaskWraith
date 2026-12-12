@@ -26,14 +26,12 @@ rather than embedding or re-encoding them.
 - Label requested derivatives explicitly and retain their source relationship,
   transform, hash, and alpha verification in the manifest.
 - Keep official light/dark variants when supplied.
-- Track all twelve stable provider identities. The ten static-live providers
-  are Codex, Claude, Kimi, Cursor, Grok, Ollama, Pi, Mistral, Muse, and Devin;
-  AntiGravity is conditionally offered, and Gemini is labelled historical
-  because it is retained for old chats but retired for new runs. Cursor's
-  live membership is a user-approved product decision; Path-B containment
-  is separate runtime assurance. Canonical identity still does not imply
-  runtime admission:
-  structurally admitted Kimi runs without a reviewed roster tuple are labelled
+- Track all twelve stable provider identities. The [provider registry](../../src/shared/retiredProviders.ts)
+  lists ten selectable providers — Codex, Claude, AntiGravity, Kimi, Grok,
+  Ollama, Pi, Mistral, Muse, and Devin. Keep the Cursor and standalone Gemini
+  logos for historical chats. The manifest records provider status for
+  reference. Each runtime checks readiness separately. For example, structurally
+  admitted Kimi runs without a reviewed roster tuple are labelled
   `unattested-development`.
 - Supplemental upstream-brand files may sit alongside the canonical provider
   set for design evaluation. Those marked `runtimeIntegrated` may be bundled

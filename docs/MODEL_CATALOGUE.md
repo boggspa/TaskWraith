@@ -6,12 +6,16 @@ TaskWraith's model picker is provider-aware: choose a provider, then a model,
 the reasoning level it supports, and (where offered) a Fast tier. This page is
 the concise, public reference for the curated picker catalogue.
 
-> **Snapshot: 7 September 2026.** Your actual picker is still governed by the
-> provider CLI, your account and plan, and (for Ollama) the models installed on
-> your machine. Codex is refreshed from its live provider catalogue when
-> available; the rows below describe TaskWraith's curated fallback and the
-> standard options it presents. Rows added or corrected after the current
-> public `master` tag describe this checkout and are not a release guarantee.
+The [provider registry](../src/shared/retiredProviders.ts) lists ten providers
+for new runs in this checkout. They are Codex, Claude, AntiGravity, Kimi, Grok,
+Ollama, Pi, Mistral Vibe, Muse Code and Devin. Cursor and standalone Gemini
+remain available in [historical records](#historical-standalone-providers).
+
+> **Check your installed version.** Your provider CLI, account, plan and local
+> models determine what you can run. Codex refreshes its catalogue when
+> available. The tables include curated fallback options and may contain work
+> newer than the latest release. See [Trust & Safety](TRUST_AND_SAFETY.md)
+> for differences in tool access across providers.
 
 ## Reading the catalogue
 
@@ -145,7 +149,7 @@ its row, and the bare `haiku` alias is still passed through to the CLI.
     <td width="54" align="center" valign="middle">
       <img src="../design-assets/provider-logos/png/provider-logo-kimi.png" alt="Kimi logo" width="34" />
     </td>
-    <td valign="middle"><strong>Kimi / Moonshot</strong><br /><sub>Blue provider hue · catalogued for admitted runtimes; packaged source-ahead builds await a commissioned tuple</sub></td>
+    <td valign="middle"><strong>Kimi / Moonshot</strong><br /><sub>Blue provider hue · runtime checks required. Runs without a reviewed fingerprint are labelled unattested-development, including in packaged builds.</sub></td>
   </tr>
 </table>
 
@@ -180,33 +184,8 @@ history still reads correctly. The `k3.1-pro-highspeed` sibling is not offered.
 | **Grok 4.5 Fast** `grok-4.5`                        | Low · Medium · High | Included | Previous default; retained as a selectable row.      |
 
 Grok Composer 2.5 Fast (`grok-composer-2.5-fast`) was **retired on 2026-09-18**.
-It was xAI's resale row; Cursor's own `composer-2.5` / `composer-2.5-fast` pair
-is a different provider and is unaffected. Persisted Grok seats pinned to it
-migrate to Grok 4.7.
-
-<table>
-  <tr>
-    <td width="10" bgcolor="#8C7508"></td>
-    <td width="54" align="center" valign="middle">
-      <img src="../design-assets/provider-logos/png/provider-logo-cursor-on-light.png" alt="Cursor logo" width="34" />
-    </td>
-    <td valign="middle"><strong>Cursor</strong><br /><sub>Mustard provider hue · managed runs with native and TaskWraith tools</sub></td>
-  </tr>
-</table>
-
-Managed Cursor is selectable for new runs and supports both Cursor's native
-tools and TaskWraith's governed tool gateway. The selected permission posture
-and workspace Tool Grants apply to TaskWraith-mediated calls; see
-[Trust & Safety](TRUST_AND_SAFETY.md) for provider-native boundaries.
-
-| Model                                                   | Reasoning           | Fast     | Notes                                                 |
-| ------------------------------------------------------- | ------------------- | -------- | ----------------------------------------------------- |
-| **Composer 2.5 Fast** `composer-2.5-fast` **(Default)** | —                   | Included | Fast route is encoded in the selected model row.      |
-| **Composer 2.5** `composer-2.5`                         | —                   | Pair     | Select this normal row or its Fast counterpart above. |
-| **Cursor Grok 4.6** `grok-4.6`                          | Low · Medium · High · Extra-high | Toggle | First-party Cursor model pool with 256K context.       |
-
-Cursor Grok 4.5 is retired: Cursor's catalogue no longer carries the family and
-rejects its wire ids. Stored 4.5 seats migrate onto 4.6 before launch.
+Grok seats pinned to this former xAI resale model migrate to Grok 4.7.
+The separate Cursor provider is also retired.
 
 <table>
   <tr>
@@ -214,12 +193,12 @@ rejects its wire ids. Stored 4.5 seats migrate onto 4.6 before launch.
     <td width="54" align="center" valign="middle">
       <img src="../design-assets/provider-logos/png/provider-logo-antigravity.png" alt="AntiGravity logo" width="34" />
     </td>
-    <td valign="middle"><strong>AntiGravity / Google</strong><br /><sub>Green provider hue · consented official CLI + separately billed Gemini API-key lanes</sub></td>
+    <td valign="middle"><strong>AntiGravity / Google</strong><br /><sub>Green provider hue · official CLI and separately billed Gemini API key</sub></td>
   </tr>
 </table>
 
-The separately consented official `agy` CLI lane follows the signed-in
-AntiGravity subscription catalogue. Its newest families are:
+The official `agy` CLI uses your signed-in AntiGravity subscription. Your
+account determines which of these model families are available.
 
 | Model                                                           | Reasoning           | Fast | Notes                                                                      |
 | --------------------------------------------------------------- | ------------------- | ---- | -------------------------------------------------------------------------- |
@@ -586,7 +565,21 @@ tool, vision, and thinking capabilities remain model-specific.
 | Llama 3.2 (3B Param)       | `llama3.2:3b`        | 131K; tools.                                    |
 | Custom model ID            | `custom`             | Enter a compatible locally installed model tag; it is remembered as a picker row. |
 
-## Historical standalone provider
+## Historical standalone providers
+
+<table>
+  <tr>
+    <td width="10" bgcolor="#8C7508"></td>
+    <td width="54" align="center" valign="middle">
+      <img src="../design-assets/provider-logos/png/provider-logo-cursor-on-light.png" alt="Cursor logo" width="34" />
+    </td>
+    <td valign="middle"><strong>Cursor</strong><br /><sub>Mustard provider hue · historical chats only</sub></td>
+  </tr>
+</table>
+
+TaskWraith retired Cursor for new runs on December 4, 2026. Existing chats
+and usage records keep their Cursor attribution, including Composer 2.5,
+Composer 2.5 Fast and Cursor Grok models. Grok remains a separate provider.
 
 <table>
   <tr>

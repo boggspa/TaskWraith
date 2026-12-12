@@ -105,23 +105,16 @@ moving out of `Unreleased`, plus published artifacts.
   approval gates. Gemini is retained for historical chats and decode paths
   only. See `src/main/ProviderCapabilities.ts` and
   `src/main/mcp/McpSessionProfileFence.ts`.
-- **Managed Cursor Path-B (shipped in v1.8.5; residual risk still disclosed)** —
-  Cursor's membership in `LIVE_SELECTABLE_PROVIDER_IDS` is a user-approved
-  product decision, independent of run-management maturity. Its current
-  production route has no brittle per-build fingerprint gate. Restricted
-  tiers use hard-pinned `--sandbox enabled` argv builders; read-only vs
-  write-capable shapes follow the seat permission. The 1.9.9 / 0.1.0
-  source adds `--sandbox disabled --force --approve-mcps` only for verified,
-  human-selected Full Access. It does not add yolo or resume-token argv.
-  Restricted-tier `--force` still requires the registered TaskWraith broker.
-  Path B uses the user's real `~/.cursor` login; account skills/plugins/MCP
-  may load under the selected posture (own-account trust).
-  TaskWraith mediates brokered gateway calls and their workspace grants, not
-  Cursor-native actions. Honest partial backstop: sandbox blocks many `$HOME`-root
-  sensitive writes for a normal project workspace, but a workspace placed
-  directly under `$HOME` can leave `$HOME` writable, and network egress is not
-  proven blocked. See `CHANGELOG.md`, `src/main/cursor/CursorCliArgs.ts`, and
-  `docs/SECURITY_ENGINEERING_LEDGER.md` (TW-SEC-2026-003).
+- **Historical Managed Cursor Path-B** shipped in v1.8.5. Cursor retired for
+  new runs on December 4, 2026. The historical adapter and saved chats remain.
+  Verify membership against `scripts/provider-intent.json` and
+  `src/shared/retiredProviders.ts`. On Path B, workspace grants applied to
+  brokered calls. Cursor controlled native actions and could load account
+  skills, plugins and MCP servers. A workspace under `$HOME` could leave home
+  files writable, and network containment remained unproven. Preserve this
+  qualification when interpreting old traces. See `CHANGELOG.md`,
+  `src/main/cursor/CursorCliArgs.ts` and `docs/SECURITY_ENGINEERING_LEDGER.md`
+  (TW-SEC-2026-003).
 - **Source-ahead `canvas_eval` surface window + audit minimisation** — outside
   verified human-selected Full Access, the first permitted eval on a live Canvas
   requires exact transient desktop review and opens a 12-hour in-memory window

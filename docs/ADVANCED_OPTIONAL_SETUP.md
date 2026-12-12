@@ -20,7 +20,7 @@ tool-capable providers.
 | Ollama local models           | Install Ollama and pull at least one supported model.                                                                                                                                                                                                                   | Supported optional path                                                                                                        |
 | Kimi                          | Use `kimi login` (device-code OAuth), configure a provider key directly in `~/.kimi-code/config.toml`, or save a Kimi API key in TaskWraith Settings (used for managed runs only when no Kimi Code login or key is present, and requires the provider an earlier `kimi login` provisioned). Credentials do not qualify the runtime, and there is no non-ACP fallback. | Setup supported; structural ACP admission runs in every build, with unreviewed admitted runs labelled `unattested-development` |
 | Claude API-key mode           | Paste an Anthropic API key instead of using Claude Code login.                                                                                                                                                                                                          | Supported optional auth mode                                                                                                   |
-| Cursor                        | Install `cursor-agent` and run `cursor-agent login`.                                                                                                                                                                                                                    | Supported live provider; current Path-B route has native and TaskWraith tools                                                  |
+| AntiGravity                   | Sign in through the official `agy` CLI. For the separate Gemini API route, supply your own key and acknowledge the billing, project limits, and data-use terms.                                                                                                         | The official CLI and ACP work without a Gemini API key.                                                                        |
 | Image generation              | Enable the tool and paste an OpenAI or xAI image API key.                                                                                                                                                                                                               | Optional, off by default                                                                                                       |
 | iOS Remote                    | Install the companion app, pair it with the Mac, optionally add Tailscale for off-LAN access.                                                                                                                                                                           | Working beta / TestFlight phased                                                                                               |
 | Screen Watch                  | Grant macOS window/screen capture permission when attaching a window.                                                                                                                                                                                                   | Optional advanced surface                                                                                                      |
@@ -112,8 +112,8 @@ Important limits:
 - **Claude Code, runtime-admitted Kimi, and Grok** are **Best effort** opaque
   transports. TaskWraith records cache stats only when emitted and cannot force
   provider-side caching.
-- **Cursor** is a **Best effort** opaque CLI: record cache stats only when
-  emitted.
+- Historical **Cursor** runs used **Best effort** caching. TaskWraith recorded
+  only the cache statistics the CLI emitted.
 - A **Guaranteed** badge is reserved for a transport where TaskWraith actually
   owns and controls the API request; the current Claude/Kimi paths do not meet
   that boundary.
@@ -342,18 +342,16 @@ passthrough** section to set per-provider posture:
 - **Suppress native** — keep today's fail-safe clamps (Claude empty
   `--setting-sources`, Pi `--no-skills`, Kimi empty isolated `skills/` dir).
 
-Defaults: Claude / Pi / Kimi suppress both; Cursor allows native both; Codex and
-other providers are tw-only. Cursor Path-B cannot fully suppress account
-skills/hooks under `~/.cursor` — the Settings UI discloses that limit when
-suppress is selected.
+By default, Claude, Pi, and Kimi suppress both native skills and hooks. The
+other selectable providers use `tw-only`. The retired Cursor Path-B integration
+allowed native skills and hooks by default and could not fully suppress them
+under `~/.cursor`.
 
 ## Custom External MCP Servers
 
 TaskWraith's own tool parity does not require users to install custom MCP
 servers manually. Qualified provider runtimes receive the TaskWraith-owned tool
-surface through the app's brokered integration. Managed Cursor can use this
-built-in gateway alongside its native tools; no manual TaskWraith MCP install is
-required.
+surface through the app's brokered integration.
 
 Custom external MCP servers are managed in the app at **Settings -> Integrations
 -> MCP Servers**. You can add stdio, HTTP, or SSE servers; import Claude/Cursor
@@ -376,13 +374,14 @@ access:
 4. Keep provider config changes reviewable.
 5. Remove servers you no longer use.
 
-Provider configuration is not itself a TaskWraith approval boundary. Cursor may
-load account/project skills, plugins, or MCP under its own account trust — do
-not assume TaskWraith mediates every provider-native action merely because the
-seat is labelled Read-only. Disable untrusted project servers or use a
-disposable workspace outside `$HOME` when that risk matters. Cursor JSON
-import/export remains useful for configuration interchange outside TaskWraith
-as well.
+Provider configuration is not itself a TaskWraith approval boundary. A Read-only
+label does not mean TaskWraith mediates every provider-native action. Disable
+untrusted project servers or use a disposable workspace outside `$HOME` when
+that risk matters.
+
+Cursor JSON import and export are for sharing server configurations with other
+tools. They do not enable Cursor runs. Cursor and standalone Gemini are retired.
+You can still read their saved chats.
 
 ## Recommended Order
 

@@ -100,19 +100,15 @@ false`, and a narrow preload bridge.
   TaskWraith-owned home/config roots and advertise only the sanctioned surface.
   A legacy adapter that must mutate provider configuration must restore the
   exact original bytes afterward and fail closed on unsafe config targets.
-- Managed Cursor (Path-B) is always-enabled with containment on the argv:
-  hard-pinned `--sandbox enabled`, seat-routed read-only vs write shapes, and
-  never sandbox-disabled / yolo / approve-all-MCP / resume-token from the
-  production entry. `--force` is bridge-gated: it appears only after the
-  TaskWraith-owned broker is registered and enabled, while broker calls still
-  pass through host policy and the approval ledger. Path B accepts own-account
-  trust (real `~/.cursor` login; account skills/plugins/MCP may load but are
-  sandbox-bounded), and Cursor-native actions are not promoted into the
-  broker's per-tool guarantee. The sandbox is an honest partial backstop — it
-  blocks many `$HOME`-root sensitive writes for a normal project workspace, but
-  a workspace under `$HOME` can leave `$HOME` writable, and network egress is
-  not proven blocked. Prefer project workspaces outside `$HOME` when untrusted
-  repos matter.
+- **Retired providers:** Cursor and standalone Gemini are retained for reading
+  saved chats, not for new runs. AntiGravity is a separate selectable provider.
+  Historical Cursor Path-B checks covered `--sandbox enabled` with read-only
+  and write-capable seats. In that configuration, `--force` required an active
+  TaskWraith broker. Host policy and the approval ledger covered brokered calls,
+  not Cursor-native actions. The user's `~/.cursor` login could load account
+  skills, plugins, and MCP servers. The sandbox blocked many writes outside a
+  project but could leave `$HOME` writable for a workspace directly under it.
+  These checks did not establish network isolation.
 - The production Host runs as a standalone pure-Node process (`taskwraith-host
 serve --mode production`), not inside Electron main; Desktop attaches to it by
   default (`TASKWRAITH_DESKTOP_EXTERNAL_HOST !== '0'`). Its control surface is a

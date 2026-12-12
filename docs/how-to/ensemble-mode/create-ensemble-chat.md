@@ -5,9 +5,10 @@
 ## What it is
 A Panel chat is a single thread where multiple provider agents take part in
 the same conversation. A Boss/coordinator assigns work and dispatches peers as
-appropriate. Every seat
-still passes its runtime checks before it can speak. Cursor participates like any other admitted seat and
-can use `ensemble_yield` when its TaskWraith tool gateway is active.
+appropriate. Each seat must pass its runtime checks before it can speak.
+Participants can hand off a turn with `ensemble_yield` when their tools support
+it. Cursor and standalone Gemini remain visible in older chats but cannot
+join a new Panel.
 
 ## Where to find it
 Open a new draft and choose **Panel** in the composer before your first send,

@@ -51,6 +51,19 @@ describe('RosterSettingsPanel', () => {
     expect(html).toContain('No presets yet')
   })
 
+  it('offers the parallel template only after a configured provider is available', () => {
+    expect(renderToStaticMarkup(<RosterSettingsPanel />)).not.toContain('Lead + 4 workers')
+    const html = renderToStaticMarkup(
+      <RosterSettingsPanel
+        configuredProviderSnapshot={{ ready: true, providerIds: ['codex', 'claude'] }}
+        pendingFallbackProvider="claude"
+      />
+    )
+    expect(html).toContain('Lead + 4 workers')
+    expect(html).toContain('Create an editable Panel with five Claude')
+    expect(fake.store.size).toBe(0)
+  })
+
   it('renders JSON import/export controls', () => {
     const html = renderToStaticMarkup(<RosterSettingsPanel />)
     expect(html).toContain('Import JSON')

@@ -41,7 +41,7 @@ TaskWraith coordinates coding agents from multiple providers in one desktop app.
 Stay focused with one agent, isolate parallel work in sub-threads, or invite a
 small Ensemble to deliberate and review in a shared transcript.
 
-- **Every model, one thread.** Bring compatible provider seats together without
+- **Multiple providers, one thread.** Bring compatible provider seats together without
   losing the conversation, workspace timeline, or review trail.
 - **Nothing lands without you.** Give every seat explicit authority, then review
   TaskWraith-brokered approvals, activity, and diffs in one place.
@@ -77,7 +77,9 @@ small Ensemble to deliberate and review in a shared transcript.
    it against the release's `SHA256SUMS-<version>.txt`.
 2. **Bring a provider.** Install and sign in to the provider CLI or account you
    want to use; TaskWraith does not bundle those credentials or bypass provider
-   authentication. Local Ollama models are supported too.
+   authentication. Local Ollama models are supported too. Check the
+   [model catalogue](docs/MODEL_CATALOGUE.md) for supported providers and
+   historical records. Cursor and standalone Gemini are not new-run options.
 3. **Begin somewhere safe.** Add a scratch repository, start with Ask or a
    read-only posture, and widen access only after you are comfortable reviewing
    approvals, activity, and diffs.
@@ -99,6 +101,31 @@ npm run dev
 > **Source-ahead note:** this checkout may contain work newer than the latest
 > public tag. The top `CHANGELOG.md` entry describes source-ahead changes; they
 > are not shipped until a new tag and matching artifacts are published.
+
+### Reproduce a local evaluation
+
+These diagnostics are **not an ADEMark score**. Record the package version,
+hardware, workload and provider settings with each result. Keep raw reports
+and session logs private. Run the scripts from a checkout after `npm ci`.
+
+- **Launch and typing (macOS):** Run `node scripts/perf/packagedInput.cjs --app /path/to/TaskWraith.app`
+  against a trusted package. Leave the window visible and untouched. The probe
+  uses disposable profiles and a mock Keychain. It reports when the field accepts
+  text and when the letter first appears in a captured frame. First use includes
+  dismissing Welcome; relaunch reuses the profile. Neither clears OS caches.
+  The typing test sends 60 keys while five local scripted Ollama responses stream.
+  It measures browser input to compositor pixels, not native display latency.
+- **Memory (macOS with Swift):** Follow `node scripts/perf/processFootprint.cjs --help`
+  to sample the same app instance with five idle threads, five active streams
+  and twenty idle threads. Report app and agent memory together for the first
+  two tests. Compare app-only medians for the additional cost per idle thread.
+  Verify stream overlap and any detached provider processes separately.
+- **Claude usage:** `node scripts/perf/claudeTokenBaseline.cjs --help` describes
+  the three fresh sessions per task and the offline report formats. Local logs
+  measure the main thread only. Use scored live rows to include side calls.
+- **Parallel delivery:** [Set up one lead and four workers](docs/how-to/ensemble-mode/fan-out.md).
+  Check that all four workers overlapped, returned their changes and passed
+  the combined acceptance checks on the target branch.
 
 ## Find your way
 

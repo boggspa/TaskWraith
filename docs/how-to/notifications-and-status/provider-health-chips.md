@@ -17,7 +17,7 @@ Chips appear in the **composer chips row**, just above the prompt input, alongsi
 
 ## Tips & related
 - For Ollama, readiness appears alongside the standard permission picker (Plan, Ask, Accept Edits, Full WS Access, or Full Access) and the run-profile control — local models use the same permission roles as cloud providers.
-- Cursor becomes runnable once `cursor-agent` is installed and signed in; its chips report ordinary setup, binary, and login readiness.
+- Cursor and standalone Gemini are retired. You can still read their saved chats. Signing in will not restore them for new runs.
 - [Provider, Model, and Permissions Pickers](../composer/provider-model-permissions-pickers.md) — the composer chips these health warnings sit alongside.
 - [Participant health](participant-health.md) — the equivalent per-participant check inside Ensemble chats.
 - [Provider agentic policies](../approvals-and-permissions/provider-agentic-policies.md) — the settings behind blocked-tool and blocked-network warnings.

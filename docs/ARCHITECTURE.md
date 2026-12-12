@@ -92,17 +92,18 @@ Core measuring primitives (`EventLoopLagMeter`, `WorkSpanRecorder`) have been re
 2. Main process verifies workspace safety, resolves the effective provider
    (including paused-provider failover and retired-provider fallback), applies
    active goal context, and starts the selected provider command, SDK,
-   app-server, or Ollama harness. Architecturally supported selectable provider
-   ids are Codex, Claude, AntiGravity, Kimi, Cursor, Grok, Pi, Mistral Vibe,
-   Muse Code (which defaults to the MSP transport), Devin, and local Ollama, but a run still requires provider-specific admission. The older standalone
-   Gemini provider id is retained for historical chats/configuration and decode
-   paths only; AntiGravity is the live Gemini API/CLI integration. Managed
-   Cursor uses Path-B: the shared CLI transport always-enables `cursor-agent`
-   with hard-pinned `--sandbox enabled` argv (read-only vs write by seat) and
-   registers a TaskWraith-owned MCP broker before enabling headless gateway
-   calls. Brokered calls use host policy and grants; native Cursor actions
-   remain provider-owned. Kimi
-   Code, when admitted, runs over its `kimi acp` (Agent Client Protocol)
+   app-server, or Ollama harness. The [provider registry](../src/shared/retiredProviders.ts)
+   lists ten selectable providers — Codex, Claude, AntiGravity, Kimi, Grok,
+   Ollama, Pi, Mistral Vibe, Muse Code (MSP by default), and Devin. Each run
+   still has to pass the selected provider's runtime checks.
+   AntiGravity supports the official Google CLI and ACP, plus a separately
+   billed Gemini API route. Standalone Gemini and Cursor are retired for new
+   runs. Their IDs let TaskWraith display historical chats. The former Cursor
+   Path-B integration used a native sandbox and a TaskWraith MCP broker. Host
+   policy and grants applied only to brokered calls. Cursor controlled its
+   native actions.
+
+   Kimi Code, when admitted, runs over its `kimi acp` (Agent Client Protocol)
    transport inside a seat-isolated `KIMI_CODE_HOME`. Chats,
    delegated sub-threads, and ensemble participants use durable seat homes and
    native ACP session resume; legacy probes may still use a per-run home. ACP

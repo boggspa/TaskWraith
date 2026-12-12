@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { describe, expect, it } from 'vitest'
 
@@ -58,6 +59,26 @@ describe('provider-intent guard', () => {
     expect(sets.intentIds.length).toBeGreaterThan(0)
     expect(sets.tsRetired.length).toBeGreaterThan(0)
     expect(evaluateProviderIntent(sets)).toEqual([])
+  })
+
+  it('keeps public catalogue sections and logo status aligned with provider intent', () => {
+    const { intentIds, tsRetired } = collectProviderSets()
+    const catalogue = readFileSync(new URL('../docs/MODEL_CATALOGUE.md', import.meta.url), 'utf8')
+    const [current, historical] = catalogue.split(/^## Historical standalone providers$/m)
+    expect(historical).toBeDefined()
+    const { providers } =
+      require('../design-assets/provider-logos/provider-logos.manifest.json') as {
+        providers: { id: string; status: string }[]
+      }
+    function checkSection(section: string, status: string, expected: string[]): void {
+      const titles = section.matchAll(/<td\b[^>]*>\s*<strong>([\w-]+)/g)
+      const headers = Array.from(titles, (match) => match[1].toLowerCase())
+      const logos = providers.filter((provider) => provider.status === status)
+      expect(headers.sort()).toEqual([...expected].sort())
+      expect(logos.map((provider) => provider.id).sort()).toEqual([...expected].sort())
+    }
+    checkSection(current, 'live', intentIds)
+    checkSection(historical, 'retired', tsRetired)
   })
 
   describe('TypeScript source parsing', () => {
