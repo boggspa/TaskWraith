@@ -1,3 +1,5 @@
+import { CODEX_63_ASTRA_MODEL } from './codexModelCatalog'
+
 /**
  * Codex model lifecycle policy shared by main-process launch gates and the
  * renderer's pre-IPC fallback catalog.
@@ -108,6 +110,8 @@ export function activeCodexModelRows<T extends { id: string }>(
 
 // Desktop and Host append these during staged CLI rollout when discovery omits them.
 export const CODEX_STAGED_ROLLOUT_MODEL_IDS: ReadonlySet<string> = new Set([
+  // GPT-6.3 Astra rolls out across eligible accounts. A live row takes precedence.
+  CODEX_63_ASTRA_MODEL.id,
   // GPT-6 Astra (launched 2026-09-03). Codex CLI 0.153.1 bundles the catalog
   // entry, but the app-server withholds the row from `model/list` entirely
   // while rollout is per-organisation — verified 2026-09-03 against 0.153.1:

@@ -1,6 +1,7 @@
 import { isPiXiaomiUltraspeedWireId } from '../../shared/piXiaomiModelId'
 import { isKimiManagedRuntimeModelId } from '../../shared/kimiModels'
 import { claudeRuntimeWireModelId } from '../../shared/claudeRuntimeModelId'
+import { CODEX_63_ASTRA_EXTENDED_EFFORTS, CODEX_63_ASTRA_MODEL } from '../../shared/codexModelCatalog'
 import type { ProviderId } from '../store/types'
 import { ANTIGRAVITY_GEMINI_API_MODEL_PREFIX } from '../antigravity/AntigravityGeminiApiModelDiscovery'
 import { antigravityGeminiApiStaticModels } from '../antigravity/AntigravityGeminiApiStaticModels'
@@ -141,6 +142,10 @@ export const CODEX_LONG_CONTEXT_WINDOW = 1_050_000
 export const CODEX_LONG_CONTEXT_AUTO_COMPACT_LIMIT = 850_000
 
 const CODEX_MODEL_CONTEXT_CONFIGS: Readonly<Record<string, CodexModelContextConfig>> = {
+  [CODEX_63_ASTRA_MODEL.id]: {
+    model_context_window: CODEX_LONG_CONTEXT_WINDOW,
+    model_auto_compact_token_limit: CODEX_LONG_CONTEXT_AUTO_COMPACT_LIMIT
+  },
   // Request the long-context policy explicitly; the native runtime may report
   // a smaller effective window, which must remain authoritative in telemetry.
   'gpt-6-astra': {
@@ -218,6 +223,17 @@ export interface CodexReasoningEffortOption {
   disabledReason?: string
 }
 
+interface CodexStaticModel {
+  id: string
+  label: string
+  description?: string
+  isDefault?: boolean
+  supportedReasoningEfforts: CodexReasoningEffortOption[]
+  defaultReasoningEffort: string
+  additionalSpeedTiers?: string[]
+  ultraTaskSupported: boolean
+}
+
 export function codexModelSupportsLightReasoning(modelId?: string | null): boolean {
   const id = String(modelId || '')
     .trim()
@@ -289,9 +305,9 @@ export function codexModelSupportsUltracodeReasoning(modelId?: string | null): b
 }
 
 /**
- * Map TaskWraith's internal reasoning-effort token to the Codex API wire value.
+ * Map TaskWraith's internal reasoning-effort token to the Codex runtime value.
  *
- * The Codex `reasoning.effort` enum tops out at `xhigh`; the API hard-rejects
+ * The legacy `reasoning.effort` enum tops out at `xhigh`; older routes reject
  * anything higher with a 400 that the app-server relays and the run surfaces as
  * "Codex failed · exit 1":
  *
@@ -300,12 +316,13 @@ export function codexModelSupportsUltracodeReasoning(modelId?: string | null): b
  *
  * TaskWraith's internal ladder carries higher tiers — `max`, and the shared
  * `ultracode`/`ultra` top tier — so every above-`xhigh` tier is clamped to
- * `xhigh` (the deepest reasoning the wire actually accepts). This stops a
+ * `xhigh` on the legacy path. This stops a
  * Max/Ultra seat — or a stale persisted `max` effort that leaked onto a model
  * that never listed it (e.g. gpt-5.5, captured in the durable run-event log
  * 2026-07-12) — from 400ing the turn. Internal tokens are untouched, so the
  * picker and persisted composer state keep their tiers; only the outbound wire
- * value is normalized. Mirrors ClaudeCliArgs' internal→wire mapping.
+ * value is normalized. GPT-6.3 Astra's Codex runtime supports native Max,
+ * Ultra, and Persistent, so preserve those exact efforts on that model.
  *
  * An explicit effort is normalized onto that finite wire enum. Missing,
  * whitespace-only, and unknown values resolve to the same effective default
@@ -325,11 +342,16 @@ export const CODEX_WIRE_REASONING_EFFORTS = [
   'xhigh'
 ] as const
 
-export type CodexWireReasoningEffort = (typeof CODEX_WIRE_REASONING_EFFORTS)[number]
+export type CodexWireReasoningEffort =
+  | (typeof CODEX_WIRE_REASONING_EFFORTS)[number]
+  | (typeof CODEX_63_ASTRA_EXTENDED_EFFORTS)[number]
 
 const CODEX_WIRE_REASONING_EFFORT_SET: ReadonlySet<string> = new Set(CODEX_WIRE_REASONING_EFFORTS)
 
-function explicitCodexWireReasoningEffort(effort?: string | null): CodexWireReasoningEffort | null {
+function explicitCodexWireReasoningEffort(
+  effort?: string | null,
+  modelId?: string | null
+): CodexWireReasoningEffort | null {
   const normalized = String(effort || '')
     .trim()
     .toLowerCase()
@@ -337,6 +359,11 @@ function explicitCodexWireReasoningEffort(effort?: string | null): CodexWireReas
   if (normalized === 'off') return 'none'
   if (normalized === 'light') return 'low'
   if (normalized === 'extra') return 'xhigh'
+  if (normalizeCodexModel(modelId) === CODEX_63_ASTRA_MODEL.id) {
+    const nativeEffort = normalized === 'ultracode' ? 'ultra' : normalized
+    const extendedEffort = CODEX_63_ASTRA_EXTENDED_EFFORTS.find((tier) => tier === nativeEffort)
+    if (extendedEffort) return extendedEffort
+  }
   // Above-`xhigh` internal tiers are not in the API's reasoning.effort enum.
   // 'ultratask' is TaskWraith's top-of-ladder tier; like 'ultracode'/'ultra'
   // it clamps to the API's highest wire effort instead of being dropped
@@ -356,7 +383,7 @@ function fallbackCodexWireReasoningEffort(modelId?: string | null): CodexWireRea
     ...new Set(
       (model?.supportedReasoningEfforts || [])
         .filter((option) => !('disabled' in option) || !option.disabled)
-        .map((option) => explicitCodexWireReasoningEffort(option.reasoningEffort))
+        .map((option) => explicitCodexWireReasoningEffort(option.reasoningEffort, normalizedModel))
         .filter((effort): effort is CodexWireReasoningEffort => effort !== null)
     )
   ]
@@ -366,7 +393,10 @@ function fallbackCodexWireReasoningEffort(modelId?: string | null): CodexWireRea
   // it. Explicit model-selection paths still persist the model's own default.
   if (supported.includes('medium')) return 'medium'
 
-  const modelDefault = explicitCodexWireReasoningEffort(model?.defaultReasoningEffort)
+  const modelDefault = explicitCodexWireReasoningEffort(
+    model?.defaultReasoningEffort,
+    normalizedModel
+  )
   if (modelDefault && (supported.length === 0 || supported.includes(modelDefault))) {
     return modelDefault
   }
@@ -377,7 +407,7 @@ export function codexWireReasoningEffort(
   effort?: string | null,
   modelId?: string | null
 ): CodexWireReasoningEffort {
-  return explicitCodexWireReasoningEffort(effort) || fallbackCodexWireReasoningEffort(modelId)
+  return explicitCodexWireReasoningEffort(effort, modelId) || fallbackCodexWireReasoningEffort(modelId)
 }
 
 export function codexReasoningEffortsForModel<T extends CodexReasoningEffortOption>(
@@ -482,7 +512,8 @@ export function mergeCodexLiveModelRows<
 // three, and the top `ultra` tier (TaskWraith-internal token: 'ultracode')
 // exists on Sol + Terra only — codexReasoningEffortsForModel appends those two
 // tiers per the codexModelSupports* predicates.
-export const CODEX_STATIC_MODELS = [
+export const CODEX_STATIC_MODELS: CodexStaticModel[] = [
+  CODEX_63_ASTRA_MODEL,
   {
     // GPT-6.2 Astra (2026-11-17). Official model page
     // (developers.openai.com/api/docs/models/gpt-6.2-astra): 1,050,000

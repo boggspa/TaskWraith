@@ -145,4 +145,25 @@ describe('resolveCodexOutboundReasoning', () => {
       summary: 'auto'
     })
   })
+
+  it.each([
+    ['max', 'max'],
+    ['ultracode', 'ultra'],
+    ['ultra', 'ultra'],
+    ['persistent', 'persistent']
+  ])('sends Astra %s as native %s on every dispatch surface', (selected, effort) => {
+    const reasoning = resolveCodexOutboundReasoning('gpt-6.3-astra', selected)
+    expect(reasoning.turnParams).toEqual({ effort, summary: 'auto' })
+    expect(buildCodexThreadResumeRequest('astra-session', reasoning).config).toEqual({
+      model_context_window: 1_050_000,
+      model_auto_compact_token_limit: 850_000,
+      model_reasoning_effort: effort
+    })
+    expect(reasoning.execConfigArgs).toEqual([
+      '-c',
+      `model_reasoning_effort="${effort}"`,
+      ...longContextArgs
+    ])
+    expect(resolveCodexOutboundReasoning('gpt-6.2-astra', selected).effort).toBe('xhigh')
+  })
 })

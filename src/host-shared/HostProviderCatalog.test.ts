@@ -261,9 +261,10 @@ describe('HostProviderCatalog', () => {
     ).toEqual(['low', 'medium', 'high'])
   })
 
-  it('offers the GPT-6.2 pair, GPT-6.1 Sol (the default), Terra, GPT-6 Sol and Luna as the leading Codex rows on the standard ladder', () => {
+  it('leads the Host Codex picker with GPT-6.3 Astra and preserves GPT-6.1 Sol as default', () => {
     const codex = hostProviderCatalogEntry('codex')
-    expect(codex?.models.map((model) => model.modelId).slice(0, 7)).toEqual([
+    expect(codex?.models.map((model) => model.modelId).slice(0, 8)).toEqual([
+      'gpt-6.3-astra',
       'gpt-6.2-astra',
       'gpt-6.2-sol',
       'gpt-6.1-sol',
@@ -271,6 +272,15 @@ describe('HostProviderCatalog', () => {
       'gpt-6-sol',
       'gpt-6-luna',
       'gpt-5.6-sol'
+    ])
+    expect(codex?.models[0]?.reasoning.map((entry) => entry.reasoningId)).toEqual([
+      'low',
+      'medium',
+      'high',
+      'xhigh',
+      'max',
+      'ultra',
+      'persistent'
     ])
     for (const [modelId, label] of [
       ['gpt-6.1-sol', 'GPT-6.1-Sol'],

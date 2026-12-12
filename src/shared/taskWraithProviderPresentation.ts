@@ -7,6 +7,7 @@ import { matchOllamaBrand } from './ollamaBrandTable'
 import { ollamaCloudModelDisplayName } from './ollamaModelAvailability'
 import { cursorGrokBaseModelId, isGrokReasoningModelId } from './grok45Models'
 import { DEVIN_MODEL_LABELS } from './devinModelCatalog'
+import { CODEX_63_ASTRA_MODEL } from './codexModelCatalog'
 import {
   KIMI_K27_HIGHSPEED_MODEL_LABEL,
   KIMI_K28_MODEL_LABEL,
@@ -147,6 +148,7 @@ function canonicalAccentKey(value: string): ProviderAccentKey | null {
 }
 
 const KNOWN_MODEL_LABELS: Record<string, string> = {
+  [CODEX_63_ASTRA_MODEL.id]: CODEX_63_ASTRA_MODEL.label,
   'gpt-6.2-astra': 'GPT-6.2-Astra',
   'gpt-6.2-sol': 'GPT-6.2-Sol',
   'gpt-6.1-sol': 'GPT-6.1-Sol',

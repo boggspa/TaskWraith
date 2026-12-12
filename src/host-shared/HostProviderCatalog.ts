@@ -11,6 +11,7 @@
  */
 
 import { createHash } from 'node:crypto'
+import { CODEX_63_ASTRA_MODEL, CODEX_63_ASTRA_WIRE_EFFORTS } from '../shared/codexModelCatalog'
 import {
   MISTRAL_DEEPSEEK_API_ROW,
   MISTRAL_DEEPSEEK_THINKING_LEVELS,
@@ -176,7 +177,9 @@ const EFFORT_LABELS: Readonly<Record<string, string>> = {
   medium: 'Medium',
   high: 'High',
   xhigh: 'Extra High',
-  max: 'Max'
+  max: 'Max',
+  ultra: 'Ultra',
+  persistent: 'Persistent'
 }
 
 /**
@@ -253,9 +256,12 @@ const CATALOG: Readonly<Record<string, Omit<HostProviderCatalogEntry, 'providerI
       displayProvider: 'Codex',
       shortCode: 'CODEX',
       models: [
-        // GPT-6.2 Astra and Sol (2026-11-17) lead the offers; GPT-6.1 Sol
-        // (2026-09-29) keeps the default flag, matching the Codex default
-        // everywhere else; GPT-6 Sol and Luna (from 2026-09-22) follow.
+        model(
+          CODEX_63_ASTRA_MODEL.id,
+          CODEX_63_ASTRA_MODEL.label,
+          derivedReasoning(CODEX_63_ASTRA_WIRE_EFFORTS)
+        ),
+        // GPT-6.1 Sol carries the default flag independently of offer order.
         model('gpt-6.2-astra', 'GPT-6.2-Astra', STANDARD_REASONING),
         model('gpt-6.2-sol', 'GPT-6.2-Sol', STANDARD_REASONING),
         model('gpt-6.1-sol', 'GPT-6.1-Sol', STANDARD_REASONING, true),

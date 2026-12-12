@@ -1356,6 +1356,7 @@ import {
 } from '../shared/previewModelCatalog'
 import { createClaudeRuntimeCatalog } from './providers/ClaudeRuntimeCatalog'
 import { claudeRuntimeWireModelId } from '../shared/claudeRuntimeModelId'
+import { CODEX_63_ASTRA_MODEL } from '../shared/codexModelCatalog'
 import { discoverCodexRuntimeModels, type CodexRuntimeModel } from '../host-shared/CodexModelDiscovery'
 import { RuntimeModelCatalog, runtimeModelCatalogFileIdentity } from '../host-shared/RuntimeModelCatalog'
 import {
@@ -9374,10 +9375,7 @@ async function previewModelAccessProvenForPayload(payload: AgentRunPayload): Pro
 // This is the single choke point the renderer picker AND the iOS broadcast
 // both read, so ordering it here fixes both platforms.
 const CODEX_PICKER_LEAD_ORDER = [
-  // GPT-6.2 Astra and Sol (2026-11-17) lead: the Codex models page lists them
-  // first and starts new chats on Sol. An id absent from this list ranks
-  // last, so a TaskWraith-appended row would otherwise sink below the
-  // generation it supersedes.
+  CODEX_63_ASTRA_MODEL.id,
   'gpt-6.2-astra',
   'gpt-6.2-sol',
   // GPT-6 Astra leads from its 2026-09-03 launch.

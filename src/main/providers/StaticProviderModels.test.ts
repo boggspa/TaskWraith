@@ -538,12 +538,8 @@ describe('getStaticProviderModels (provider-specific catalogs)', () => {
     const models = getStaticProviderModels('codex') as StaticModelShape[]
     expect(models.find((model) => model.isDefault)?.id).toBe('gpt-6.1-sol')
     const ids = models.map((model) => model.id)
-    // GPT-6.2 Astra and Sol (2026-11-17) lead from their launch; GPT-6 Astra
-    // (2026-09-03) follows but must NOT take the default: upstream shipped it
-    // "without changing the default model".
-    // GPT-6.1 Sol and Terra, then GPT-6 Sol and Luna (2026-09-22), follow
-    // Astra, above the 5.6 generation.
-    expect(ids.slice(0, 10)).toEqual([
+    expect(ids.slice(0, 11)).toEqual([
+      'gpt-6.3-astra',
       'gpt-6.2-astra',
       'gpt-6.2-sol',
       'gpt-6-astra',
@@ -915,10 +911,13 @@ describe('getStaticProviderModels (provider-specific catalogs)', () => {
     expect(codexWireReasoningEffort(undefined, 'future-codex-model')).toBe('medium')
   })
 
-  it('maps every advertised static tier onto the finite accepted wire enum', () => {
-    const accepted = new Set<string>(CODEX_WIRE_REASONING_EFFORTS)
+  it('maps every advertised static tier onto the model’s accepted wire enum', () => {
     const models = getStaticProviderModels('codex') as StaticModelShape[]
     for (const model of models) {
+      const accepted = new Set<string>(CODEX_WIRE_REASONING_EFFORTS)
+      if (model.id === 'gpt-6.3-astra') {
+        for (const effort of ['max', 'ultra', 'persistent']) accepted.add(effort)
+      }
       expect(accepted.has(codexWireReasoningEffort(undefined, model.id))).toBe(true)
       for (const option of model.supportedReasoningEfforts || []) {
         expect(accepted.has(codexWireReasoningEffort(option.reasoningEffort, model.id))).toBe(true)
@@ -926,10 +925,7 @@ describe('getStaticProviderModels (provider-specific catalogs)', () => {
     }
   })
 
-  it('clamps above-xhigh tiers regardless of the target model', () => {
-    // The enum ceiling is API-wide, so model identity no longer changes the wire
-    // value. Regression: a stale 'max' effort leaked onto gpt-5.5 (which never
-    // listed 'max') and 400'd the turn — it must clamp to 'xhigh'.
+  it('clamps above-xhigh tiers on the legacy path', () => {
     expect(codexWireReasoningEffort('max', 'gpt-5.5')).toBe('xhigh')
     expect(codexWireReasoningEffort('ultracode', 'gpt-5.6-sol')).toBe('xhigh')
     expect(codexWireReasoningEffort('ultracode', 'gpt-5.6-terra')).toBe('xhigh')
@@ -965,6 +961,7 @@ describe('mergeCodexLiveModelRows', () => {
     // Sol is GA (2026-10-07) and comes from the live list, never from an append.
     expect(merged?.map((model) => model.id)).toEqual([
       'gpt-5.5',
+      'gpt-6.3-astra',
       'gpt-6.2-astra',
       'gpt-6.2-sol',
       'gpt-6-astra',
@@ -994,6 +991,7 @@ describe('mergeCodexLiveModelRows', () => {
 
   it('appends nothing extra once live discovery carries every managed row', () => {
     const live = [
+      { id: 'gpt-6.3-astra' },
       { id: 'gpt-6.2-astra' },
       { id: 'gpt-6.2-sol' },
       { id: 'gpt-6-astra' },
@@ -1011,8 +1009,9 @@ describe('mergeCodexLiveModelRows', () => {
     const merged = mergeCodexLiveModelRows(live, staticFallback, {
       includePreviewAppends: true
     })
-    expect(merged).toHaveLength(13)
+    expect(merged).toHaveLength(14)
     expect(merged?.map((model) => model.id)).toEqual([
+      'gpt-6.3-astra',
       'gpt-6.2-astra',
       'gpt-6.2-sol',
       'gpt-6-astra',
