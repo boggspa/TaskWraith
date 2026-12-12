@@ -2029,6 +2029,15 @@ struct ProviderModelPickerPanel<TopContent: View>: View {
                     reasoningEffort = effort
                 })
         }
+        if provider == "codex" {
+            let efforts = twReasoningOptions(in: currentCatalog, modelId: modelId)
+                .filter { $0.disabled != true }.map(\.reasoningEffort)
+            if efforts.contains("ultra"), !efforts.contains("ultracode") {
+                return Binding(
+                    get: { reasoningEffort },
+                    set: { reasoningEffort = $0 == "ultracode" ? "ultra" : $0 })
+            }
+        }
         return $reasoningEffort
     }
 
@@ -2295,7 +2304,7 @@ private struct TWReasoningStop: Identifiable {
 private let twFastToggleModelIds: Set<String> = [
     // Codex (GPT-6.2 Astra and Sol, GPT-6.1 Sol, GPT-6 Sol and Luna sit on
     // OpenAI's Fast-mode pricing table)
-    "gpt-6.2-astra", "gpt-6.2-sol",
+    "gpt-6.3-astra", "gpt-6.2-astra", "gpt-6.2-sol",
     "gpt-6.1-sol", "gpt-6.1-terra", "gpt-6-sol", "gpt-6-luna",
     "gpt-5.6-sol", "gpt-5.6-terra", "gpt-5.6-luna", "gpt-5.5", "gpt-5.4",
     // Claude (supported Opus base + 1M variants; Fable 5.2 is the first Fable
@@ -2379,6 +2388,7 @@ private let twReasoningStops: [TWReasoningStop] = [
     TWReasoningStop(index: 4, effort: "xhigh", label: "Extra"),
     TWReasoningStop(index: 5, effort: "max", label: "Max"),
     TWReasoningStop(index: 6, effort: "ultracode", label: "Ultracode"),
+    TWReasoningStop(index: 7, effort: "persistent", label: "Persistent"),
 ]
 
 /// Pi exposes a distinct seven-value ladder. Keep every wire value on its own
@@ -2412,6 +2422,8 @@ func twLadderIndex(for effort: String?, provider: String? = nil) -> Int? {
         if token == "minimal" { return 0 }
         if token == "ultra" { return 6 }
     }
+    if token == "persistent" { return provider?.lowercased() == "codex" ? 7 : nil }
+    if token == "ultra", provider?.lowercased() == "codex" { return 6 }
     let normalized = twNormalizeLadderEffort(token)
     if normalized == "on" { return 1 }
     return twReasoningStops.first(where: { $0.effort == normalized })?.index
@@ -2431,7 +2443,8 @@ func twLadderWireEffort(index: Int, provider: String?) -> String {
         default: break
         }
     }
-    return twReasoningStops[max(0, min(twReasoningStops.count - 1, index))].effort
+    let maxIndex = provider?.lowercased() == "codex" ? 7 : 6
+    return twReasoningStops[max(0, min(maxIndex, index))].effort
 }
 
 /// Display label for a ladder stop, resolving Muse floor/ceiling and the top
@@ -2613,7 +2626,7 @@ struct TWReasoningLadderEffectProfile: Equatable, Sendable {
     }
 }
 
-/// Vertical gradient "ladder" reasoning slider: 7 fixed stops from Off (bottom,
+/// Vertical gradient "ladder" reasoning slider: stops from Off (bottom,
 /// faint gray) to the top 'ultracode' stop (shimmering provider hue; labelled
 /// "Ultracode" on Claude, "Ultra" on Codex), mirroring the Electron reasoning
 /// picker's gray→provider ramp. The metallic-rect thumb snaps only to the
@@ -2656,6 +2669,8 @@ private struct ReasoningLadder: View {
         Self.clampedIndex(for: reasoningEffort, enabled: enabledIndices, provider: provider)
     }
 
+    private var maxIndex: CGFloat { enabledIndices.contains(7) ? 7 : 6 }
+
     /// The stop the thumb sits on: the current effort's stop when it's enabled,
     /// else the NEAREST enabled stop (a carried-over disabled effort — e.g.
     /// 'xhigh' on Sonnet 4.6 — must never park the thumb on a disabled stop).
@@ -2679,7 +2694,7 @@ private struct ReasoningLadder: View {
             let trackW: CGFloat = 24
             // Coloured fill reaches up to the thumb (its centre offset from the
             // bottom); above that stays the neutral empty rail.
-            let fillH = 9 + max(1, h - 18) * CGFloat(currentIndex) / 6
+            let fillH = 9 + max(1, h - 18) * CGFloat(currentIndex) / maxIndex
             let effects = TWReasoningLadderEffectProfile.forIndex(currentIndex)
             ZStack {
                 // Empty base track (unfilled rail above the thumb).
@@ -2773,14 +2788,14 @@ private struct ReasoningLadder: View {
     private func yFor(_ index: Int, height: CGFloat) -> CGFloat {
         let inset: CGFloat = 9
         let usable = max(1, height - inset * 2)
-        return inset + usable * (1 - CGFloat(index) / 6)
+        return inset + usable * (1 - CGFloat(index) / maxIndex)
     }
 
     private func snap(toY y: CGFloat, height: CGFloat) {
         let inset: CGFloat = 9
         let usable = max(1, height - inset * 2)
         let frac = max(0, min(1, 1 - (y - inset) / usable))
-        let raw = Int((frac * 6).rounded())
+        let raw = Int((frac * maxIndex).rounded())
         guard
             let nearest = enabledIndices.min(by: {
                 let d0 = abs($0 - raw), d1 = abs($1 - raw)

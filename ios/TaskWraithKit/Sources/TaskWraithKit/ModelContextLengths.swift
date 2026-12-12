@@ -62,6 +62,7 @@ public enum ModelContextLengths {
                 // ensembleProviderDefaults.ts lists between gpt-6-astra (which
                 // has no iOS row) and the 5.6 trio.
                 (id: "gpt-6.1-sol",          label: "GPT-6.1-Sol"),
+                (id: "gpt-6.3-astra",       label: "GPT-6.3-Astra"),
                 // GPT-6.2 Astra and Sol (2026-11-17) — mirrors the rows that
                 // ensembleProviderDefaults.ts lists directly above GPT-6
                 // Astra (which has no iOS row).

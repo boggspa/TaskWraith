@@ -59,6 +59,7 @@ public enum ContextWindows {
         // model pages — mirrors src/shared/contextWindows.ts.
         "gpt-6.2-astra": 1_050_000,
         "gpt-6.2-sol": 1_050_000,
+        "gpt-6.3-astra": 1_050_000,
         // GPT-6.1 Terra (2026-10-27): 1,050,000 on its official model page.
         "gpt-6.1-terra": 1_050_000,
         // GPT-5.6 trio (GA 2026-07-09): official raw API window is 1,050,000 on

@@ -41,6 +41,14 @@ struct IosParityFixesTests {
         #expect(twModelUsesFastToggle("grok-4.6"))
     }
 
+    @Test func codexAstraExposesFastAndDistinctPersistentStop() {
+        #expect(twModelUsesFastToggle("gpt-6.3-astra"))
+        #expect(twLadderIndex(for: "ultra", provider: "codex") == 6)
+        #expect(twLadderIndex(for: "persistent", provider: "codex") == 7)
+        #expect(twLadderWireEffort(index: 7, provider: "codex") == "persistent")
+        #expect(twLadderIndex(for: "persistent", provider: "claude") == nil)
+    }
+
     @MainActor
     @Test func offlineDemoGrokCatalogsMatchDesktopFallback() {
         let model = makeRemoteSessionModel()

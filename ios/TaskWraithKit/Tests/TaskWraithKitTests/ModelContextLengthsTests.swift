@@ -163,11 +163,12 @@ struct ModelContextLengthsTests {
         #expect(row?.formatted == "1.1M")
     }
 
-    @Test("GPT-6.2, GPT-6.1 and GPT-6 rows retain their 1_050_000 context windows and ordering")
+    @Test("GPT-6 models retain their 1_050_000 context windows and ordering")
     func codexGpt6SolAndLuna() {
         let codex = ModelContextLengths.buildGroups().first { $0.provider == "codex" }?.models ?? []
         for (modelId, label) in [
-            ("gpt-6.1-sol", "GPT-6.1-Sol"), ("gpt-6.2-astra", "GPT-6.2-Astra"),
+            ("gpt-6.1-sol", "GPT-6.1-Sol"), ("gpt-6.3-astra", "GPT-6.3-Astra"),
+            ("gpt-6.2-astra", "GPT-6.2-Astra"),
             ("gpt-6.2-sol", "GPT-6.2-Sol"), ("gpt-6.1-terra", "GPT-6.1 Terra"),
             ("gpt-6-sol", "GPT-6-Sol"),
             ("gpt-6-luna", "GPT-6-Luna"),
@@ -178,16 +179,17 @@ struct ModelContextLengthsTests {
             #expect(row?.contextWindow == 1_050_000)
             #expect(row?.formatted == "1.1M")
         }
-        // Mirrors the TS order: gpt-5.5 first, GPT-6.1 Sol, the GPT-6.2 pair,
+        // GPT-5.5 first, GPT-6.1 Sol, GPT-6.3 Astra, the GPT-6.2 pair,
         // Terra and the GPT-6 pair, then the 5.6 trio.
         let ids = codex.map(\.modelId)
         #expect(ids.firstIndex(of: "gpt-6.1-sol") == 1)
-        #expect(ids.firstIndex(of: "gpt-6.2-astra") == 2)
-        #expect(ids.firstIndex(of: "gpt-6.2-sol") == 3)
-        #expect(ids.firstIndex(of: "gpt-6.1-terra") == 4)
-        #expect(ids.firstIndex(of: "gpt-6-sol") == 5)
-        #expect(ids.firstIndex(of: "gpt-6-luna") == 6)
-        #expect(ids.firstIndex(of: "gpt-5.6-sol") == 7)
+        #expect(ids.firstIndex(of: "gpt-6.3-astra") == 2)
+        #expect(ids.firstIndex(of: "gpt-6.2-astra") == 3)
+        #expect(ids.firstIndex(of: "gpt-6.2-sol") == 4)
+        #expect(ids.firstIndex(of: "gpt-6.1-terra") == 5)
+        #expect(ids.firstIndex(of: "gpt-6-sol") == 6)
+        #expect(ids.firstIndex(of: "gpt-6-luna") == 7)
+        #expect(ids.firstIndex(of: "gpt-5.6-sol") == 8)
     }
 
     @Test("codex drops the rows retired on 2026-09-18")
