@@ -390,6 +390,26 @@ function holderBeat(
     .heartbeats.find((heartbeat) => heartbeat.instanceId === instanceId)
 }
 
+/** A live holder can replace its sidecar between the reader's identity checks. */
+async function waitForHolderBeat(
+  persistence: NodeWorkspaceLockPersistence,
+  instanceId: string,
+  timeoutMs = 5_000
+): Promise<WorkspaceLockHolderHeartbeat> {
+  const deadline = Date.now() + timeoutMs
+  for (;;) {
+    const snapshot = persistence.readHolderHeartbeats()
+    const heartbeat = snapshot.heartbeats.find((entry) => entry.instanceId === instanceId)
+    if (heartbeat) return heartbeat
+    if (Date.now() >= deadline) {
+      throw new Error(
+        `Timed out reading holder heartbeat for ${instanceId}: ${snapshot.errors.join(', ') || 'no readable heartbeat'}`
+      )
+    }
+    await sleep(20)
+  }
+}
+
 function readReclaimAudit(persistence: NodeWorkspaceLockPersistence): Record<string, unknown>[] {
   const file = path.join(persistence.holdersDirectory(), WORKSPACE_LOCK_RECLAIM_AUDIT_FILENAME)
   if (!fs.existsSync(file)) return []
@@ -545,7 +565,7 @@ describe.skipIf(HOLDER_LEASE_SKIP !== null)(
     it('frees a SIGKILLed holder at the next scan, without the reclaimer reopening, labelled owner_dead', async () => {
       const h = makeHarness()
       const s = await startLeaseHolderAndReclaimer(h)
-      expect(holderBeat(h.persistence, s.holderInstanceId)).toBeDefined()
+      await waitForHolderBeat(h.persistence, s.holderInstanceId)
 
       const killedAt = Date.now()
       s.holder.child.kill('SIGKILL')
@@ -585,8 +605,7 @@ describe.skipIf(HOLDER_LEASE_SKIP !== null)(
     it('frees a SIGSTOPped holder only after the TTL and the grace, and the resumed holder learns it lost the lease', async () => {
       const h = makeHarness()
       const s = await startLeaseHolderAndReclaimer(h)
-      const firstBeat = holderBeat(h.persistence, s.holderInstanceId)
-      expect(firstBeat).toBeDefined()
+      const firstBeat = await waitForHolderBeat(h.persistence, s.holderInstanceId)
 
       // Alive and beating: however long the reclaimer scans, nothing changes.
       await sleep(DESIGNED_RECLAIM_BOUND_MS)
@@ -596,9 +615,8 @@ describe.skipIf(HOLDER_LEASE_SKIP !== null)(
         holderLiveness: { [s.leaseId]: { instanceScope: 'other', liveness: 'live' } }
       })
       expect(s.reclaimer.messages.some((message) => message.type === 'acquired')).toBe(false)
-      expect(holderBeat(h.persistence, s.holderInstanceId)!.beatSeq).toBeGreaterThan(
-        firstBeat!.beatSeq
-      )
+      const liveBeat = await waitForHolderBeat(h.persistence, s.holderInstanceId)
+      expect(liveBeat.beatSeq).toBeGreaterThan(firstBeat.beatSeq)
       expect(await ask(s.holder, { type: 'verify' }, 'verified')).toMatchObject({ ok: true })
 
       const stoppedAt = Date.now()
