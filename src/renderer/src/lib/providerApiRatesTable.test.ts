@@ -16,6 +16,32 @@ import {
 } from './providerRateEstimate'
 
 describe('buildProviderApiRateGroups', () => {
+  it('shows verified GPT-6.3 Astra pricing without changing Codex fallback rates', () => {
+    const snapshot = { rateTableVersion: RATE_TABLE_VERSION, baseline: BAKED_IN_RATES }
+    const group = buildProviderApiRateGroups(snapshot).find((entry) => entry.provider === 'codex')!
+    const astra = group.rows.find((row) => row.modelId === 'gpt-6.3-astra')!
+
+    expect(astra).toMatchObject({
+      inputUsdPerMillion: 8,
+      cachedInputUsdPerMillion: 0.4,
+      outputUsdPerMillion: 40,
+      longContextThresholdTokens: 272_001,
+      longContextInputUsdPerMillion: 16,
+      longContextCachedInputUsdPerMillion: 0.8,
+      longContextOutputUsdPerMillion: 60,
+      sourceUrl: 'https://developers.openai.com/api/docs/models/gpt-6.3-astra',
+      lastVerified: '2026-12-12',
+      status: 'baseline'
+    })
+    expect(astra.pricingPending).not.toBe(true)
+    const rates = normalizeProviderRates(snapshot)
+    for (const model of ['gpt-6.3-astra', 'GPT-6.3-ASTRA', 'gpt-6.3-astra-2026-12-12']) {
+      expect(resolveModelRate(rates, 'codex', model)?.modelId).toBe('gpt-6.3-astra')
+    }
+    expect(resolveModelRate(rates, 'codex', 'unknown-model')?.modelId).toBe('gpt-5.6-sol')
+    expect(resolveModelRate(rates, 'codex', 'auto')?.modelId).toBe('gpt-6.1-sol')
+  })
+
   it('keeps unpublished Wonder Full pricing distinct from Wonder and a free API route', () => {
     const snapshot = { rateTableVersion: RATE_TABLE_VERSION, baseline: BAKED_IN_RATES }
     const group = buildProviderApiRateGroups(snapshot).find((entry) => entry.provider === 'muse')!

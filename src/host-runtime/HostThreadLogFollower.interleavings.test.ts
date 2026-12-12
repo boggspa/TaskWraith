@@ -706,15 +706,12 @@ describe('the steps played', () => {
         {
           name: 'the sync settles and the sealed segment goes',
           journal: async () => {
+            // Join the active compaction before releasing its sync. The file
+            // can disappear before the unlink promise and observer settle.
+            const checkpointed = journal.checkpointDeferred!(CHAT)
             compactor.releaseSync()
-            await until(
-              () => !fs.existsSync(path.join(journalDirectory, NAMES.sealed)),
-              'the sealed segment is unlinked'
-            )
-            // And the turns its own step takes after the unlink.
-            for (let turn = 0; turn < 10; turn += 1) {
-              await new Promise((resolve) => setImmediate(resolve))
-            }
+            await expect(checkpointed).resolves.toBe('checkpointed')
+            expect(fs.existsSync(path.join(journalDirectory, NAMES.sealed))).toBe(false)
           },
           steps: [unlinkSealed]
         },

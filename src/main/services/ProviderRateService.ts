@@ -347,6 +347,22 @@ export const BAKED_IN_RATES: Record<ProviderId, ProviderRateTable> = {
         sourceUrl: 'https://developers.openai.com/api/docs/models/gpt-5.6-luna',
         lastVerified: RATE_TABLE_VERSION
       },
+      {
+        modelId: 'gpt-6.3-astra',
+        inputUsdPerMillion: 8.0,
+        outputUsdPerMillion: 40.0,
+        cachedInputUsdPerMillion: 0.4,
+        // The estimator's threshold is inclusive; OpenAI bills long context
+        // only above 272,000 input tokens.
+        longContextThresholdTokens: 272_001,
+        longContextInputUsdPerMillion: 16.0,
+        longContextOutputUsdPerMillion: 60.0,
+        longContextCachedInputUsdPerMillion: 0.8,
+        sourceUrl: 'https://developers.openai.com/api/docs/models/gpt-6.3-astra',
+        lastVerified: '2026-12-12',
+        notes:
+          'Standard tier; prompts with more than 272K input tokens bill the full request at the long-context tier. Fast mode bills 2x upstream; table keeps the standard tier. Codex CLI typically billed via ChatGPT subscription, not per-token.'
+      },
       // GPT-6.2 Astra and Sol — 2026-11-17. The pricing page publishes both
       // tiers outright: prompts with more than 272K input tokens bill at 2x
       // input/cache and 1.5x output for the full request. Both sit on the

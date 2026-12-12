@@ -343,6 +343,25 @@ describe('estimateRunCostUsd', () => {
     expect(estimateRunCostUsd(rates, 'grok', 'grok-4.6', 0, 1_000_000)).toBeCloseTo(6, 6)
   })
 
+  it.each([
+    [272_000, 0, 2.216],
+    [272_001, 0, 4.412016],
+    [172_000, 100_000, 1.456],
+    [172_001, 100_000, 2.892016]
+  ])(
+    'prices GPT-6.3 Astra with %i fresh and %i cached input tokens at the published tier',
+    (inputTokens, cacheReadInputTokens, expectedUsd) => {
+      const rates = normalizeProviderRates({ baseline: BAKED_IN_RATES })
+      // Above 272K total prompt tokens, every input/cache/output token uses
+      // the long-context tier. Output tokens never trigger that threshold.
+      expect(
+        estimateRunCostUsd(rates, 'codex', 'gpt-6.3-astra', inputTokens, 1_000, {
+          cacheReadInputTokens
+        })
+      ).toBeCloseTo(expectedUsd, 8)
+    }
+  )
+
   it('projects Cursor Grok 4.6 Fast against its permanently higher rate row', () => {
     expect(
       estimateRunCostUsd(RATES, 'cursor', 'cursor-grok-4.6-high', 1_000_000, 1_000_000)
