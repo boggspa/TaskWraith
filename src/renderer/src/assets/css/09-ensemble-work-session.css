@@ -1188,31 +1188,15 @@
 }
 
 /* Codex ensemble row ONLY — the reduced shell width left the first (centred)
- * chip cramped against the strip's left edge while the +/- buttons kept their
- * full 10px gaps. Tighten the row gap and group the +/- into one segmented pill
- * (the − abuts the +, sharing the +'s right border as the divider) so the
+ * chip cramped against the strip's left edge. Tighten the row gap so the
  * flex:1 chip strip reclaims that slack and its centred chips re-balance. No
- * overall width change. Sibling-guarded so it only kicks in when BOTH buttons
- * are present (e.g. not at the cap, where the + is hidden). */
+ * overall width change. */
 :is([data-composer-style="codex"], [data-composer-style="chatgpt"]) .ensemble-above-row {
   gap: 6px;
 }
 :is([data-composer-style="codex"], [data-composer-style="chatgpt"]) .ensemble-above-row-controls,
 :is([data-composer-style="codex"], [data-composer-style="chatgpt"]) .ensemble-above-row-roster-actions {
   gap: 6px;
-}
-:is([data-composer-style="codex"], [data-composer-style="chatgpt"]) .ensemble-above-row-roster-actions
-  > .ensemble-above-add-participant:has(+ .ensemble-above-remove-participant) {
-  border-top-right-radius: 0;
-  border-bottom-right-radius: 0;
-}
-:is([data-composer-style="codex"], [data-composer-style="chatgpt"]) .ensemble-above-row-roster-actions
-  > .ensemble-above-add-participant
-  + .ensemble-above-remove-participant {
-  margin-left: -6px;
-  border-left: 0;
-  border-top-left-radius: 0;
-  border-bottom-left-radius: 0;
 }
 
 /* Slice F v2 (1.0.3) — the chip wrapper is now a `<div>` (not a
@@ -1359,39 +1343,6 @@
 }
 
 .ensemble-above-add-participant:disabled {
-  cursor: default;
-  opacity: 0.45;
-}
-
-/* 1.0.5-EW22 — "-" remove-selected sibling button. Same shape as
- * `+` so the pair reads as a unified roster control. Hover tints
- * a soft destructive red rather than the accent so the gesture's
- * irreversibility is signalled visually before the click lands. */
-.ensemble-above-remove-participant {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  flex: 0 0 26px;
-  width: 26px;
-  height: 26px;
-  margin-left: 4px;
-  border: 1px solid color-mix(in srgb, var(--border-color) 72%, transparent);
-  border-radius: 999px;
-  background: color-mix(in srgb, var(--surface-elevated) 55%, transparent);
-  color: var(--text-secondary);
-  cursor: pointer;
-  font-size: 17px;
-  font-weight: 700;
-  line-height: 1;
-}
-
-.ensemble-above-remove-participant:hover:not(:disabled) {
-  border-color: color-mix(in srgb, #e5484d 55%, var(--border-color));
-  color: #e5484d;
-  background: color-mix(in srgb, #e5484d 10%, transparent);
-}
-
-.ensemble-above-remove-participant:disabled {
   cursor: default;
   opacity: 0.45;
 }
@@ -2195,39 +2146,12 @@
   gap: 8px;
 }
 
-/* ── Double-click chip seat-role picker (2026-08 tactile roles) ─────
- * The compact vertical role list that opens when a participant chip in
- * the above row is double-clicked. It reuses the composer's
- * `.composer-combined-picker-popover` shell for the frosted glass
- * material (glass bg, backdrop material, sheen/refraction pseudo-elements,
- * degrade chain, 10060 portaled band) and `.composer-combined-picker-row`
- * for row hover/selected/disabled states — these rules only add the
- * narrow geometry, the authority/stage divider, and the brief editor's
- * column geometry. */
-.ensemble-chip-role-picker {
-  /* Wide enough for the participant's brief textarea and its preset row.
-     The legacy overflow popover uses a 296px shell; this one stays a little
-     narrower so the compact picker still reads as a chip flyout. */
-  width: 288px;
-  /* Fallback bound before the flyout is measured. The inline max-height the
-     component sets is the real one: it clamps the flyout to the space
-     available on the side it opens on, so a flip above the chip cannot push
-     its top off-screen. box-sizing keeps the padding and border inside that
-     clamp, so the bound is the flyout's outer edge. */
-  max-height: calc(100dvh - 16px);
-  box-sizing: border-box;
-  overflow-y: auto;
-}
-
-.composer-combined-picker-popover.ensemble-chip-role-picker {
-  flex-direction: column;
-}
-
-.ensemble-chip-role-picker .composer-combined-picker-column {
-  min-width: 0;
-  padding: 2px 0;
-}
-
+/* ── Seat details (the roster strip's in-picker seat settings) ──────
+ * `EnsembleSeatSettingsPanel` renders inside the composer model picker and
+ * reuses `.composer-combined-picker-row` for row hover/selected/disabled
+ * states; these rules add the name field, the authority/stage divider, and
+ * the brief editor's column geometry. The panel's own geometry lives in
+ * 49-picker-roster-strip.css. */
 .ensemble-chip-role-picker-name {
   display: flex;
   flex-direction: column;

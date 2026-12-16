@@ -4,35 +4,32 @@ import { describe, expect, it } from 'vitest'
 import {
   BOSS_AUTO_APPROVAL_CONSENT_MESSAGE,
   ENSEMBLE_CHIP_GRID_TRACKS,
-  EnsembleAddParticipantFields,
   EnsembleAnyStageIcon,
   EnsembleChipBriefField,
   EnsembleChipNameField,
-  EnsembleParticipantDuplicateRow,
   EnsembleParticipantAuthorityControls,
   EnsembleParticipantStageControl,
   EnsembleParticipantsAboveRow,
+  EnsembleSeatSettingsPanel,
   resolveEnsembleChipBriefPatch,
   resolveEnsembleChipBriefSync,
-  resolveEnsembleChipRolePickerPlacement,
   resolveEnsembleChipRolePickerRows,
   resolveEnsembleChipStageRolePatch,
   resolveEnsembleParticipantNamePatch,
-  applyEnsembleAddReasoningSelection,
-  buildEnsembleAddProviderGroups,
   buildEnsembleParticipantAddition,
   computeEnsembleChipGridSpans,
   computeEnsembleChipRowDistribution,
   createEnsembleParticipantAddConfiguration,
   createEnsembleParticipantAddDetails,
-  createEnsembleParticipantDuplicateDraft,
-  getEnsembleAddReasoningOptions,
+  createEnsembleQuickAddDraft,
   resolveEnsembleAddProviderGroups,
   resolveEnsembleParticipantAddAuthorityPatch,
   resolveEnsembleParticipantAuthorityPatch,
-  resolveParticipantSelectionAfterRemoval,
-  retargetEnsembleParticipantAddDetails
+  resolveParticipantSelectionAfterRemoval
 } from './EnsembleParticipantsAboveRow'
+import { createEnsembleRosterEditor } from '../lib/ensembleRosterEditing'
+import { MainSourceProbe } from '../../../main/mainSourceProbe.testutil'
+import type { CombinedModelPickerProviderGroup } from './CombinedModelPicker'
 import type { ChatRecord, EnsembleParticipant } from '../../../main/store/types'
 import { MAX_ENSEMBLE_PARTICIPANTS } from '../../../shared/ensembleLimits'
 import { groupAntigravityModelRows } from '../../../shared/antigravityAgyModelGrouping'
@@ -50,6 +47,10 @@ function makeParticipant(overrides: Partial<EnsembleParticipant>): EnsembleParti
     permissionPresetId: 'read_only',
     ...overrides
   }
+}
+
+function codexProviderGroups(): CombinedModelPickerProviderGroup[] {
+  return [{ provider: 'codex', label: 'Codex', modelOptions: CODEX_DEFAULT_MODELS }]
 }
 
 function makeChat(participants: EnsembleParticipant[]): ChatRecord {
@@ -113,7 +114,7 @@ describe('EnsembleParticipantsAboveRow', () => {
     )
   })
 
-  describe('double-click chip seat-role picker', () => {
+  describe('seat details (the model picker roster strip)', () => {
     it('edits the participant name through a buffered field above the picker controls', () => {
       const html = renderToStaticMarkup(
         <EnsembleChipNameField
@@ -136,17 +137,57 @@ describe('EnsembleParticipantsAboveRow', () => {
       expect(resolveEnsembleParticipantNamePatch('Explorer', 'Explorer', false)).toBeNull()
       expect(resolveEnsembleParticipantNamePatch('Explorer', 'Boardmaster', true)).toBeNull()
 
-      const source = readFileSync(
-        new URL('./EnsembleParticipantsAboveRow.tsx', import.meta.url),
-        'utf8'
+      const panel = renderToStaticMarkup(
+        <EnsembleSeatSettingsPanel
+          participant={makeParticipant({ role: 'Explorer' })}
+          mentionParticipants={[]}
+          isBossman={false}
+          isSecondInCommand={false}
+          captainAssignmentDisabled={false}
+          hasLeadership={false}
+          autoApprovalsEnabled={false}
+          onPatch={() => undefined}
+          onSetAuthority={() => undefined}
+          onToggleBossmanAutoApprovals={() => undefined}
+          locked={false}
+          showNameField
+        />
       )
-      const pickerSource = source.slice(
-        source.indexOf('export function EnsembleChipRolePicker('),
-        source.indexOf('export function EnsembleParticipantOverflowPopover(')
+      expect(panel.indexOf('aria-label="Edit name for Claude"')).toBeLessThan(
+        panel.indexOf('ensemble-chip-role-picker-toggles')
       )
-      expect(pickerSource.indexOf('<EnsembleChipNameField')).toBeLessThan(
-        pickerSource.indexOf('ensemble-chip-role-picker-toggles')
+      // The roster strip owns the name in its own row, so by default the
+      // details panel leaves it out.
+      expect(
+        renderToStaticMarkup(
+          <EnsembleSeatSettingsPanel
+            participant={makeParticipant({ role: 'Explorer' })}
+            mentionParticipants={[]}
+            isBossman={false}
+            isSecondInCommand={false}
+            captainAssignmentDisabled={false}
+            hasLeadership={false}
+            autoApprovalsEnabled={false}
+            onPatch={() => undefined}
+            onSetAuthority={() => undefined}
+            onToggleBossmanAutoApprovals={() => undefined}
+            locked={false}
+          />
+        )
+      ).not.toContain('participant-name')
+
+      const inline = renderToStaticMarkup(
+        <EnsembleChipNameField
+          participantId="ensemble-claude"
+          name="Explorer"
+          providerLabel="Claude"
+          locked={false}
+          onPatch={() => undefined}
+          variant="inline"
+        />
       )
+      expect(inline).toContain('<label class="ensemble-roster-name-field"><span class="ensemble-above-overflow-label">Name</span>')
+      expect(inline).toContain('value="Explorer"')
 
       const css = readFileSync(
         new URL('../assets/css/09-ensemble-work-session.css', import.meta.url),
@@ -291,7 +332,7 @@ describe('EnsembleParticipantsAboveRow', () => {
       )
       const briefFieldSource = source.slice(
         source.indexOf('export function EnsembleChipBriefField('),
-        source.indexOf('export function EnsembleChipRolePicker(')
+        source.indexOf('export function EnsembleSeatSettingsPanel(')
       )
       // Keystrokes stay local (no onChatChange round-trip per key); the draft
       // is committed on blur, on the editor's Save action, and on unmount.
@@ -349,138 +390,54 @@ describe('EnsembleParticipantsAboveRow', () => {
       ).toBeNull()
     })
 
-    it('wires the brief editor into the picker against the shared instructions field', () => {
-      const source = readFileSync(
-        new URL('./EnsembleParticipantsAboveRow.tsx', import.meta.url),
-        'utf8'
+    it('wires the brief editor into the seat details against the shared instructions field', () => {
+      const html = renderToStaticMarkup(
+        <EnsembleSeatSettingsPanel
+          participant={makeParticipant({ instructions: 'Watch the migration seam.' })}
+          mentionParticipants={[makeParticipant({ id: 'ensemble-codex', role: 'Codex' })]}
+          isBossman={false}
+          isSecondInCommand={false}
+          captainAssignmentDisabled={false}
+          hasLeadership={false}
+          autoApprovalsEnabled={false}
+          onPatch={() => undefined}
+          onSetAuthority={() => undefined}
+          onToggleBossmanAutoApprovals={() => undefined}
+          locked={false}
+        />
       )
-      const pickerSource = source.slice(
-        source.indexOf('export function EnsembleChipRolePicker('),
-        source.indexOf('export function EnsembleParticipantOverflowPopover(')
-      )
-      expect(pickerSource).toContain('<EnsembleChipBriefField')
-      expect(pickerSource).toContain("brief={participant.instructions ?? ''}")
-      expect(pickerSource).toContain('participants={mentionParticipants}')
-      // The picker grew: geometry constants must match the new size or the
-      // "flip above the chip when there isn't room" test uses stale numbers.
-      expect(pickerSource).toContain('const flyoutWidth = Math.min(288, window.innerWidth - 16)')
-      expect(pickerSource).toContain('const estimatedHeight = 600')
+      expect(html).toContain('Goal / brief')
+      expect(html).toContain('>Watch the migration seam.</textarea>')
 
       const css = readFileSync(
         new URL('../assets/css/09-ensemble-work-session.css', import.meta.url),
         'utf8'
       )
-      expect(css).toMatch(/\.ensemble-chip-role-picker\s*\{[^}]*width: 288px;/)
       expect(css).toMatch(/\.ensemble-chip-role-picker-brief\s*\{/)
     })
-  });
 
-  describe('chip role picker flyout placement', () => {
-    const anchor = { anchorTop: 300, anchorBottom: 340, anchorLeft: 100 }
-
-    it('opens below the chip and bounds the flyout by the space underneath', () => {
-      const placement = resolveEnsembleChipRolePickerPlacement({
-        ...anchor,
-        viewportWidth: 1280,
-        viewportHeight: 1200,
-        flyoutWidth: 288,
-        estimatedHeight: 600
-      })
-
-      expect(placement.above).toBe(false)
-      expect(placement.top).toBe(346)
-      expect(placement.maxHeight).toBe(846)
-      expect(placement.top + placement.maxHeight).toBe(1192)
-    })
-
-    it('flips above the chip and keeps the flyout inside the viewport', () => {
-      // A short window, or a tall composer holding the strip near the middle
-      // of it: the content cannot fit underneath, and the flip must not push
-      // the top of the flyout — name field, authority controls — off-screen,
-      // where scrolling the flyout cannot bring it back.
-      const placement = resolveEnsembleChipRolePickerPlacement({
-        ...anchor,
-        viewportWidth: 1280,
-        viewportHeight: 900,
-        flyoutWidth: 288,
-        estimatedHeight: 600
-      })
-
-      expect(placement.above).toBe(true)
-      expect(placement.top).toBe(292)
-      expect(placement.maxHeight).toBe(284)
-      // The flyout's top edge lands exactly on the viewport margin.
-      expect(placement.top - placement.maxHeight).toBe(8)
-    })
-
-    it('stays below rather than flipping into a gap with no room', () => {
-      const placement = resolveEnsembleChipRolePickerPlacement({
-        anchorTop: 10,
-        anchorBottom: 50,
-        anchorLeft: 100,
-        viewportWidth: 1280,
-        viewportHeight: 650,
-        flyoutWidth: 288,
-        estimatedHeight: 600
-      })
-
-      expect(placement.above).toBe(false)
-      expect(placement.top).toBe(56)
-      expect(placement.maxHeight).toBe(586)
-      expect(placement.top + placement.maxHeight).toBe(642)
-    })
-
-    it('keeps the flyout inside the viewport on whichever side it opens', () => {
-      for (const viewportHeight of [400, 650, 900, 1200]) {
-        for (const anchorTop of [10, 120, 300, viewportHeight - 100]) {
-          const placement = resolveEnsembleChipRolePickerPlacement({
-            anchorTop,
-            anchorBottom: anchorTop + 40,
-            anchorLeft: 100,
-            viewportWidth: 1280,
-            viewportHeight,
-            flyoutWidth: 288,
-            estimatedHeight: 600
-          })
-          const outerTop = placement.above ? placement.top - placement.maxHeight : placement.top
-          expect(outerTop).toBeGreaterThanOrEqual(8)
-          expect(outerTop + placement.maxHeight).toBeLessThanOrEqual(viewportHeight - 8)
-        }
-      }
-    })
-
-    it('clamps the left edge inside the viewport', () => {
-      const right = resolveEnsembleChipRolePickerPlacement({
-        ...anchor,
-        anchorLeft: 1270,
-        viewportWidth: 1280,
-        viewportHeight: 1200,
-        flyoutWidth: 288,
-        estimatedHeight: 600
-      })
-
-      expect(right.left).toBe(984)
-      expect(right.left + 288).toBe(1272)
-    })
-
-    it('binds the measured height to the flyout', () => {
-      const source = readFileSync(
-        new URL('./EnsembleParticipantsAboveRow.tsx', import.meta.url),
-        'utf8'
+    it('shows a Team seat only Enabled and its brief', () => {
+      const html = renderToStaticMarkup(
+        <EnsembleSeatSettingsPanel
+          peerOnly
+          participant={makeParticipant({ role: 'Explorer' })}
+          mentionParticipants={[]}
+          isBossman={false}
+          isSecondInCommand={false}
+          captainAssignmentDisabled={false}
+          hasLeadership={false}
+          autoApprovalsEnabled={false}
+          onPatch={() => undefined}
+          onSetAuthority={() => undefined}
+          onToggleBossmanAutoApprovals={() => undefined}
+          locked={false}
+        />
       )
-      const pickerSource = source.slice(
-        source.indexOf('export function EnsembleChipRolePicker('),
-        source.indexOf('export function EnsembleParticipantOverflowPopover(')
-      )
-      expect(pickerSource).toContain('maxHeight: `${position.maxHeight}px`')
-
-      const css = readFileSync(
-        new URL('../assets/css/09-ensemble-work-session.css', import.meta.url),
-        'utf8'
-      )
-      // The clamp must include the padding and border, or the flyout's outer
-      // edge sits past the bound the component measured.
-      expect(css).toMatch(/\.ensemble-chip-role-picker\s*\{[^}]*box-sizing: border-box;/)
+      expect(html).toContain('aria-label="Team participant settings for Explorer"')
+      expect(html).toContain('aria-label="Enabled in Team rounds for Claude"')
+      expect(html).not.toContain('Thread-wide Auto Approvals')
+      expect(html).not.toContain('>Boss</span>')
+      expect(html).toContain('Goal / brief')
     })
   });
 
@@ -739,33 +696,41 @@ describe('EnsembleParticipantsAboveRow', () => {
     ]
 
     it('keeps remove live at the floor and explains that it ends Ensemble mode', () => {
-      const html = renderToStaticMarkup(
-        <EnsembleParticipantsAboveRow
-          chat={makeChat(twoSeats)}
-          selectedParticipantId="ensemble-codex"
-          onSelectParticipant={() => undefined}
-          onChatChange={() => undefined}
-          onCollapseToSolo={() => undefined}
-        />
-      )
-      const removeButton = html.slice(html.indexOf('ensemble-above-remove-participant'))
-      expect(removeButton.slice(0, removeButton.indexOf('>'))).not.toContain('disabled')
-      expect(html).toContain('the thread switches Panel off')
+      const collapsed: Array<[string, ChatRecord | null]> = []
+      const saved: ChatRecord[] = []
+      const editor = createEnsembleRosterEditor({
+        chat: makeChat(twoSeats),
+        participants: twoSeats,
+        selectedParticipantId: 'ensemble-codex',
+        onSelectParticipant: () => undefined,
+        onChatChange: (next) => saved.push(next),
+        onCollapseToSolo: (survivor, chatWithSeatRemoved) =>
+          collapsed.push([survivor.id, chatWithSeatRemoved])
+      })!
+      const control = editor.removeControl('ensemble-codex')
+      expect(control.disabled).toBe(false)
+      expect(control.title).toContain('the thread switches Panel off')
+
+      editor.removeParticipant('ensemble-codex')
+      expect(saved).toEqual([])
+      expect(collapsed).toHaveLength(1)
+      expect(collapsed[0][0]).toBe('ensemble-claude')
+      expect(collapsed[0][1]?.ensemble?.participants.map((seat) => seat.id)).toEqual([
+        'ensemble-claude'
+      ])
     })
 
     it('disables remove at the floor when the mode change is not wired', () => {
       // Harness/side-chat mounts pass no `onCollapseToSolo`; without it the only
-      // honest outcome would be a one-seat roster, so the button must not act.
-      const html = renderToStaticMarkup(
-        <EnsembleParticipantsAboveRow
-          chat={makeChat(twoSeats)}
-          selectedParticipantId="ensemble-codex"
-          onSelectParticipant={() => undefined}
-          onChatChange={() => undefined}
-        />
-      )
-      const removeButton = html.slice(html.indexOf('ensemble-above-remove-participant'))
-      expect(removeButton.slice(0, removeButton.indexOf('>'))).toContain('disabled')
+      // honest outcome would be a one-seat roster, so the control must not act.
+      const editor = createEnsembleRosterEditor({
+        chat: makeChat(twoSeats),
+        participants: twoSeats,
+        selectedParticipantId: 'ensemble-codex',
+        onSelectParticipant: () => undefined,
+        onChatChange: () => undefined
+      })!
+      expect(editor.removeControl('ensemble-codex').disabled).toBe(true)
     })
   })
 
@@ -791,235 +756,45 @@ describe('EnsembleParticipantsAboveRow', () => {
       })
     })
 
-    it('retargets untouched provider defaults without erasing authored details', () => {
-      const participants = [
-        makeParticipant({ id: 'claude-1', provider: 'claude', role: 'Claude', order: 1 })
-      ]
-      const defaults = createEnsembleParticipantAddDetails('claude', participants)
-      expect(
-        retargetEnsembleParticipantAddDetails(defaults, 'claude', 'codex', participants)
-      ).toMatchObject({
-        role: 'Codex',
-        instructions: 'Contribute as Codex for this ensemble.'
-      })
-
-      expect(
-        retargetEnsembleParticipantAddDetails(
-          {
-            ...defaults,
-            stageRole: 'reviewer',
-            role: 'Release reviewer',
-            instructions: 'Review the final diff.'
-          },
-          'claude',
-          'codex',
-          participants
-        )
-      ).toMatchObject({
-        stageRole: 'reviewer',
-        role: 'Release reviewer',
-        instructions: 'Review the final diff.'
-      })
-    })
-
-    it('duplicates every picker-visible setting into a fresh, uniquely named draft', () => {
-      const participant = makeParticipant({
-        id: 'reviewer-1',
+    it('adds a seat on the selected seat\'s model with a fresh identity', () => {
+      const source = makeParticipant({
+        id: 'ensemble-builder',
         provider: 'codex',
-        enabled: false,
-        role: 'Release reviewer',
-        instructions: 'Review the final diff.',
-        model: 'gpt-5.6-sol',
-        stageRole: 'reviewer',
-        reasoningEffort: 'high',
-        fastModeEnabled: true,
-        serviceTier: 'fast'
-      })
-      const autoApprovals = {
-        enabled: true,
-        mode: 'permission_preset_once' as const,
-        confirmedAt: '2026-08-11T20:00:00.000Z'
-      }
-
-      expect(
-        createEnsembleParticipantDuplicateDraft(
-          participant,
-          [participant],
-          'captain',
-          autoApprovals
-        )
-      ).toMatchObject({
-        provider: 'codex',
-        model: 'gpt-5.6-sol',
-        reasoningEffort: 'high',
-        fastModeEnabled: true,
+        role: 'Builder',
+        instructions: 'Own the migration.',
+        model: 'gpt-5.5',
+        reasoningEffort: 'xhigh',
         serviceTier: 'fast',
-        enabled: false,
-        authority: 'captain',
-        autoApprovalsEnabled: true,
-        autoApprovalsConfirmedAt: '2026-08-11T20:00:00.000Z',
-        stageRole: 'reviewer',
-        role: 'Release reviewer 2',
-        instructions: 'Review the final diff.'
+        fastModeEnabled: true,
+        stageRole: 'worker'
+      })
+      const draft = createEnsembleQuickAddDraft(
+        source,
+        [source, makeParticipant({ id: 'ensemble-codex', role: 'Codex' })],
+        { enabled: true, mode: 'permission_preset_once', confirmedAt: '2026-12-16T00:00:00.000Z' },
+        codexProviderGroups()
+      )
+
+      expect(draft).toMatchObject({
+        provider: 'codex',
+        model: 'gpt-5.5',
+        reasoningEffort: 'xhigh',
+        serviceTier: 'fast',
+        fastModeEnabled: true,
+        role: 'Codex 2',
+        instructions: 'Contribute as Codex for this ensemble.',
+        authority: 'agent',
+        stageRole: undefined,
+        enabled: true
       })
     })
 
-    it('falls back from a legacy duplicated model to a visible live-catalog default', () => {
-      const participant = makeParticipant({
-        provider: 'claude',
-        model: 'auto-claude-3',
-        role: 'Legacy reviewer'
-      })
-
-      expect(
-        createEnsembleParticipantDuplicateDraft(
-          participant,
-          [participant],
-          'agent',
-          undefined,
-          [
-            {
-              provider: 'claude',
-              modelOptions: [{ id: 'claude-sonnet-5', label: 'Sonnet 5' }]
-            }
-          ]
-        ).model
-      ).toBe('claude-sonnet-5')
-    })
-
-    it('renders the existing participants as a horizontally scrollable duplicate rail', () => {
-      const participants = [
-        makeParticipant({ id: 'planner', role: 'Planner', model: 'claude-opus-4-7' }),
-        makeParticipant({
-          id: 'builder',
-          provider: 'codex',
-          role: 'Builder',
-          model: 'gpt-5.6-sol',
-          order: 2
-        })
-      ]
-      const html = renderToStaticMarkup(
-        <EnsembleParticipantDuplicateRow
-          participants={participants}
-          selectedSourceId="builder"
-          duplicableProviderIds={new Set(['claude', 'codex'])}
-          disabled={false}
-          onDuplicate={() => undefined}
-        />
-      )
-
-      expect(html).toContain('>Duplicate</span>')
-      expect(html).toContain('aria-label="Duplicate configuration from Planner"')
-      expect(html).toContain('aria-label="Duplicate configuration from Builder"')
-      expect(html).toMatch(/data-participant-id="builder"[^>]*aria-pressed="true"/)
-      expect(html).toContain('>GPT-5.6-Sol</span>')
-    })
-
-    it('renders duplicate seats without pill chrome', () => {
-      const css = readFileSync(
-        new URL('../assets/css/09-ensemble-work-session.css', import.meta.url),
-        'utf8'
-      )
-      const duplicateSeatRule = css.match(
-        /\.ensemble-add-participant-duplicate-chip\s*\{([^}]*)\}/
-      )?.[1]
-
-      expect(duplicateSeatRule).toBeDefined()
-      expect(duplicateSeatRule).toContain('border: 0;')
-      expect(duplicateSeatRule).toContain('border-bottom: 1px solid transparent;')
-      expect(duplicateSeatRule).toContain('border-radius: 0;')
-      expect(duplicateSeatRule).toContain('background: transparent;')
-      expect(duplicateSeatRule).not.toContain('999px')
-    })
-
-    it('keeps unavailable legacy providers visible but disables their duplicate action', () => {
-      const html = renderToStaticMarkup(
-        <EnsembleParticipantDuplicateRow
-          participants={[
-            makeParticipant({ id: 'legacy-gemini', provider: 'gemini', role: 'Legacy Gemini' })
-          ]}
-          selectedSourceId={null}
-          duplicableProviderIds={new Set(['codex'])}
-          disabled={false}
-          onDuplicate={() => undefined}
-        />
-      )
-
-      expect(html).toContain('data-participant-id="legacy-gemini"')
-      expect(html).toContain('disabled=""')
-      expect(html).toContain('Cannot duplicate configuration from Legacy Gemini: provider unavailable')
-    })
-
-    it('renders every participant field in the Add-only top section', () => {
-      const participants = [makeParticipant({ id: 'claude-1', order: 1 })]
-      const html = renderToStaticMarkup(
-        <EnsembleAddParticipantFields
-          provider="claude"
-          participants={participants}
-          details={{
-            enabled: true,
-            authority: 'agent',
-            autoApprovalsEnabled: false,
-            stageRole: undefined,
-            role: 'Release reviewer',
-            instructions: 'Review the final diff.'
-          }}
-          rolePresetId="custom"
-          hasLeadership={false}
-          captainAssignmentDisabled={false}
-          disabled={false}
-          onDetailsChange={() => undefined}
-          onRolePresetIdChange={() => undefined}
-          onAutoApprovalsChange={() => undefined}
-        />
-      )
-
-      expect(html).toContain('class="ensemble-add-participant-fields"')
-      expect(html).toContain('>Enabled</button>')
-      expect(html).toContain('>Auto</button>')
-      expect(html.match(/role="radio"/g) || []).toHaveLength(8)
-      expect(html).toContain('>Boss</span>')
-      expect(html).toContain('>Captain</span>')
-      expect(html).toContain('>Any</button>')
-      expect(html).toContain('>Scout</button>')
-      expect(html).toContain('>Work</button>')
-      expect(html).toContain('>Review</button>')
-      expect(html).toContain('>BG</button>')
-      expect(html).toContain('<option value="custom" selected="">Custom…</option>')
-      expect(html).toContain('value="Release reviewer"')
-      expect(html).toContain('Brief preset…')
-      expect(html).toContain('>Save preset</button>')
-      expect(html).toContain('>Rename</button>')
-      expect(html).toContain('Review the final diff.')
-      expect(html).not.toContain('>Save</button>')
-      expect(html).not.toContain('Model, provider, reasoning, fast mode')
-    })
-
-    it('prevents Boss or Captain authority on a background addition', () => {
-      const html = renderToStaticMarkup(
-        <EnsembleAddParticipantFields
-          provider="codex"
-          participants={[]}
-          details={{
-            enabled: true,
-            authority: 'agent',
-            autoApprovalsEnabled: false,
-            stageRole: 'background',
-            role: 'Background worker',
-            instructions: ''
-          }}
-          rolePresetId="custom"
-          hasLeadership={false}
-          captainAssignmentDisabled={false}
-          disabled={false}
-          onDetailsChange={() => undefined}
-          onRolePresetIdChange={() => undefined}
-          onAutoApprovalsChange={() => undefined}
-        />
-      )
-
-      expect(html).toMatch(/data-segmented-control-value="boss"[^>]*disabled=""/)
-      expect(html).toMatch(/data-segmented-control-value="captain"[^>]*disabled=""/)
+    it('starts a seat on a connected provider when the source\'s is not connected', () => {
+      const source = makeParticipant({ provider: 'claude', role: 'Planner' })
+      const draft = createEnsembleQuickAddDraft(source, [source], undefined, codexProviderGroups())
+      expect(draft?.provider).toBe('codex')
+      expect(draft?.role).toBe('Codex')
+      expect(createEnsembleQuickAddDraft(source, [source], undefined, [])).toBeNull()
     })
 
     it('scopes the four-part layout to the Ensemble Add picker', () => {
@@ -1053,30 +828,6 @@ describe('EnsembleParticipantsAboveRow', () => {
       expect(css).toContain('.ensemble-add-participant-duplicate-list')
       expect(css).toContain('overflow-x: auto')
       expect(css).toContain('height: 100%')
-    })
-
-    it('uses the live provider order and omits retired providers and synthetic custom models', () => {
-      // Every statically live provider shows regardless of which ids the
-      // discovery snapshot lists (resolveProviderRows never hides a live
-      // provider). The snapshot intentionally lists fewer than the live set.
-      const providerOrder = [
-        'codex', 'claude', 'antigravity', 'kimi', 'grok', 'ollama', 'pi', 'mistral', 'muse', 'devin'
-      ]
-      expect(
-        buildEnsembleAddProviderGroups(false, false, {
-          snapshot: { ready: true, providerIds: ['codex', 'claude', 'kimi', 'ollama'] }
-        }).map((group) => group.provider)
-      ).toEqual(providerOrder)
-      const expanded = buildEnsembleAddProviderGroups(true, true, {
-        snapshot: {
-          ready: true,
-          providerIds: ['codex', 'claude', 'kimi', 'grok', 'cursor', 'ollama']
-        }
-      })
-      expect(expanded.map((group) => group.provider)).toEqual(providerOrder)
-      expect(
-        expanded.every((group) => group.modelOptions.every((model) => model.id !== 'custom'))
-      ).toBe(true)
     })
 
     it('normalizes provider-specific reasoning, thinking, and Fast defaults', () => {
@@ -1193,70 +944,6 @@ describe('EnsembleParticipantsAboveRow', () => {
       })
     })
 
-    it('offers the full ladder in the Add Participant popover fallback', () => {
-      // Was pinned on Spark until the user retired it on 2026-09-18; gpt-5.5
-      // carries the same low/medium/high/xhigh ladder plus UltraTask.
-      const providerGroups = [
-        {
-          provider: 'codex' as const,
-          label: 'Codex',
-          modelOptions: CODEX_DEFAULT_MODELS.filter((model) => model.id === 'gpt-5.5')
-        }
-      ]
-
-      expect(providerGroups[0].modelOptions).toHaveLength(1)
-      expect(
-        getEnsembleAddReasoningOptions('codex', 'gpt-5.5', providerGroups).map(
-          (option) => option.value
-        )
-      ).toEqual(['low', 'medium', 'high', 'xhigh', 'ultraTask'])
-    })
-
-    it('derives UltraTask options without mutating shared provider ladders', () => {
-      const providerGroups = [
-        {
-          provider: 'mistral' as const,
-          label: 'Mistral',
-          modelOptions: [
-            { id: 'devstral-small', label: 'Devstral Small', ultraTaskSupported: true }
-          ]
-        },
-        {
-          provider: 'pi' as const,
-          label: 'Pi',
-          modelOptions: [
-            {
-              id: 'mistral/devstral-small',
-              label: 'Devstral Small (Pi)',
-              ultraTaskSupported: true
-            }
-          ]
-        }
-      ]
-
-      const first = getEnsembleAddReasoningOptions(
-        'mistral',
-        'devstral-small',
-        providerGroups
-      )
-      const second = getEnsembleAddReasoningOptions(
-        'mistral',
-        'devstral-small',
-        providerGroups
-      )
-      const pi = getEnsembleAddReasoningOptions(
-        'pi',
-        'mistral/devstral-small',
-        providerGroups
-      )
-
-      for (const options of [first, second, pi]) {
-        expect(options.filter((option) => option.value === 'ultraTask')).toHaveLength(1)
-      }
-      expect(first).not.toBe(second)
-      expect(first).not.toBe(pi)
-    })
-
     it('keeps live models and honors their reasoning metadata', () => {
       const providerGroups = [
         {
@@ -1292,14 +979,9 @@ describe('EnsembleParticipantsAboveRow', () => {
         thinkingEnabled: undefined,
         serviceTier: ''
       })
-      expect(
-        getEnsembleAddReasoningOptions('codex', 'gpt-next-live', providerGroups).map(
-          (option) => option.value
-        )
-      ).toEqual(['low', 'high'])
     })
 
-    it('uses AntiGravity model variants as an effort ladder and preserves the selected wire id', () => {
+    it('keeps the selected AntiGravity wire id for a new seat', () => {
       const providerGroups = [
         {
           provider: 'antigravity' as const,
@@ -1325,14 +1007,6 @@ describe('EnsembleParticipantsAboveRow', () => {
       ]
 
       expect(
-        getEnsembleAddReasoningOptions('antigravity', 'gemini-3.6-flash-medium', providerGroups)
-      ).toEqual([
-        { value: 'low', label: 'Low' },
-        { value: 'medium', label: 'Medium' },
-        { value: 'high', label: 'High' },
-        { value: 'ultraTask', label: 'UltraTask' }
-      ])
-      expect(
         createEnsembleParticipantAddConfiguration(
           'antigravity',
           'gemini-3.6-flash-medium',
@@ -1342,21 +1016,6 @@ describe('EnsembleParticipantsAboveRow', () => {
         provider: 'antigravity',
         model: 'gemini-3.6-flash-medium',
         reasoningEffort: undefined
-      })
-      expect(
-        applyEnsembleAddReasoningSelection(
-          createEnsembleParticipantAddConfiguration(
-            'antigravity',
-            'gemini-3.6-flash-medium',
-            providerGroups
-          ),
-          'ultraTask',
-          providerGroups
-        )
-      ).toMatchObject({
-        provider: 'antigravity',
-        model: 'gemini-3.6-flash-high',
-        reasoningEffort: 'ultraTask'
       })
     })
 
@@ -1576,7 +1235,6 @@ describe('EnsembleParticipantsAboveRow', () => {
     expect(html.indexOf('data-participant-id="ensemble-codex"')).toBeLessThan(
       html.indexOf('data-participant-id="ensemble-claude"')
     )
-    expect(html).toContain('aria-haspopup="dialog"')
     // Two `status-idle` pills should appear (one per participant when no
     // active round).
     const idleHits = html.match(/status-idle/g) || []
@@ -1978,6 +1636,24 @@ describe('EnsembleParticipantsAboveRow', () => {
     expect(html).not.toContain('ensemble-above-mode-button')
   })
 
+  it('hands a seat to the composer model picker from a chip double-click and from +', () => {
+    // SSR cannot click, so this proves the wiring; the editing itself is
+    // tested through createEnsembleRosterEditor and the roster strip.
+    const probe = new MainSourceProbe(
+      'EnsembleParticipantsAboveRow.tsx',
+      new URL('./EnsembleParticipantsAboveRow.tsx', import.meta.url)
+    )
+    const row = probe.fn('EnsembleParticipantsAboveRow')
+    const doubleClick = probe.guard(
+      row,
+      'lastTap && lastTap.id === participant.id && now - lastTap.at <= 400'
+    )
+    expect(probe.text(doubleClick)).toContain('onOpenSeatEditor?.(participant.id)')
+    const quickAdd = probe.fn('quickAddParticipant')
+    expect(probe.callsTo(quickAdd, 'createEnsembleQuickAddDraft')).toHaveLength(1)
+    expect(probe.text(probe.guard(quickAdd, 'addedId'))).toContain('onOpenSeatEditor?.(addedId)')
+  })
+
   it('renders the add-participant affordance while the roster is below the cap', () => {
     const chat = makeChat([
       makeParticipant({ id: 'ensemble-claude', provider: 'claude', role: 'Explorer', order: 1 }),
@@ -2056,14 +1732,13 @@ describe('EnsembleParticipantsAboveRow', () => {
         onChatChange={() => undefined}
         onPatchParticipant={() => undefined}
         onLiveRosterMutation={() => undefined}
-        providerGroups={buildEnsembleAddProviderGroups(false, false, {
-          snapshot: { ready: true, providerIds: ['codex'] }
-        })}
+        providerGroups={codexProviderGroups()}
       />
     )
 
     expect(html).toMatch(/class="ensemble-above-add-participant"(?![^>]*disabled)/)
-    expect(html).toMatch(/class="ensemble-above-remove-participant"(?![^>]*disabled)/)
+    // Removing lives in the model picker's roster strip, not this row.
+    expect(html).not.toContain('Remove selected Panel participant')
     expect(html).toContain('Pending role')
     expect(html).toContain('Add this participant to the remaining live roster.')
     expect(html).not.toContain('Participant changes are locked while a round is running.')
@@ -2098,16 +1773,33 @@ describe('EnsembleParticipantsAboveRow', () => {
         onChatChange={() => undefined}
         onPatchParticipant={() => undefined}
         onLiveRosterMutation={() => undefined}
-        providerGroups={buildEnsembleAddProviderGroups(false, false, {
-          snapshot: { ready: true, providerIds: ['codex'] }
-        })}
+        providerGroups={codexProviderGroups()}
       />
     )
 
     expect(html).toMatch(/class="ensemble-above-add-participant"(?![^>]*disabled)/)
-    expect(html).toMatch(/class="ensemble-above-remove-participant"(?![^>]*disabled)/)
-    expect(html).toContain('Remove this teammate from the live roster.')
     expect(html).not.toContain('Participant changes are locked while a round is running.')
+
+    // Remove and rename go through the shared roster editor (the strip's `−`
+    // and name field): both route to the live lane during a Team round.
+    const mutations: unknown[] = []
+    const patches: unknown[] = []
+    const editor = createEnsembleRosterEditor({
+      chat,
+      participants: chat.ensemble!.participants,
+      selectedParticipantId: 'ensemble-codex',
+      onSelectParticipant: () => undefined,
+      onChatChange: () => undefined,
+      onPatchParticipant: (id, patch) => patches.push([id, patch]),
+      onLiveRosterMutation: (mutation) => mutations.push(mutation)
+    })!
+    const control = editor.removeControl('ensemble-codex')
+    expect(control.disabled).toBe(false)
+    expect(control.title).toContain('Remove this teammate from the live roster.')
+    editor.updateParticipant('ensemble-codex', { role: 'Reviewer' })
+    editor.removeParticipant('ensemble-codex')
+    expect(patches).toEqual([['ensemble-codex', { role: 'Reviewer' }]])
+    expect(mutations).toEqual([{ action: 'remove', participantId: 'ensemble-codex' }])
   })
 
   it('leaves Team live roster controls disabled when no live mutation lane is wired', () => {
@@ -2140,7 +1832,16 @@ describe('EnsembleParticipantsAboveRow', () => {
       />
     )
 
-    expect(html).toMatch(/class="ensemble-above-remove-participant"[^>]*disabled/)
+    expect(html).toMatch(/class="ensemble-above-add-participant"[^>]*disabled/)
+    const editor = createEnsembleRosterEditor({
+      chat,
+      participants: chat.ensemble!.participants,
+      selectedParticipantId: 'ensemble-codex',
+      onSelectParticipant: () => undefined,
+      onChatChange: () => undefined
+    })!
+    expect(editor.removeControl('ensemble-codex').disabled).toBe(true)
+    expect(editor.canEditLiveParticipants).toBe(false)
   })
 
   // Boss — a gold crown renders before the assigned participant's role,

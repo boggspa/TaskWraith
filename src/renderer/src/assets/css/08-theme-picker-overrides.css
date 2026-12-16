@@ -6300,17 +6300,13 @@
   box-shadow: none !important;
 }
 
-/* 1.0.5-EW60 — Flatten the ensemble-row add (+) / remove (−)
- * roster buttons. Base rules give each a 26px circular pill
- * with border + surface-elevated fill; Obsidian's satellite
- * read calls for them to look like the rest of the row —
- * floating glyphs, no container chrome.
- *
- * Hover preserves a soft text-color cue (white for +, red for
- * −) since both interactions are destructive-ish (adding a
- * participant changes the panel, removing tears one out). */
-[data-composer-style="obsidian"][data-composer-style="obsidian"] .ensemble-above-add-participant,
-[data-composer-style="obsidian"][data-composer-style="obsidian"] .ensemble-above-remove-participant {
+/* 1.0.5-EW60 — Flatten the ensemble-row add (+) roster button.
+ * Base rules give it a 26px circular pill with border +
+ * surface-elevated fill; Obsidian's satellite read calls for it
+ * to look like the rest of the row — a floating glyph, no
+ * container chrome. Hover keeps a soft white text cue. (The
+ * remove (−) button moved into the model picker's roster strip.) */
+[data-composer-style="obsidian"][data-composer-style="obsidian"] .ensemble-above-add-participant {
   background: transparent !important;
   background-image: none !important;
   border: 0 !important;
@@ -6320,10 +6316,6 @@
 [data-composer-style="obsidian"][data-composer-style="obsidian"] .ensemble-above-add-participant:hover:not(:disabled) {
   background: transparent !important;
   color: #fff !important;
-}
-[data-composer-style="obsidian"][data-composer-style="obsidian"] .ensemble-above-remove-participant:hover:not(:disabled) {
-  background: transparent !important;
-  color: #ff8a8a !important;
 }
 
 /* Send button keeps its capsule but the accent edge picks up
@@ -6619,11 +6611,10 @@
   box-shadow: none !important;
 }
 
-/* Flatten the ensemble-row add/remove roster buttons — same
- * floating-glyphs treatment as obsidian. Hover preserves the
- * semantic color cue (dark for +, soft red for −). */
-[data-composer-style="alabaster"][data-composer-style="alabaster"] .ensemble-above-add-participant,
-[data-composer-style="alabaster"][data-composer-style="alabaster"] .ensemble-above-remove-participant {
+/* Flatten the ensemble-row add (+) roster button — same
+ * floating-glyph treatment as obsidian. Hover keeps a dark
+ * text cue. */
+[data-composer-style="alabaster"][data-composer-style="alabaster"] .ensemble-above-add-participant {
   background: transparent !important;
   background-image: none !important;
   border: 0 !important;
@@ -6633,10 +6624,6 @@
 [data-composer-style="alabaster"][data-composer-style="alabaster"] .ensemble-above-add-participant:hover:not(:disabled) {
   background: transparent !important;
   color: #0a0a0a !important;
-}
-[data-composer-style="alabaster"][data-composer-style="alabaster"] .ensemble-above-remove-participant:hover:not(:disabled) {
-  background: transparent !important;
-  color: #c43a3a !important;
 }
 
 /* Send button — same shape, accent gets a darker inset

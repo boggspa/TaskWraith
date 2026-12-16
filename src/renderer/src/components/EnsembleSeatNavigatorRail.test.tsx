@@ -66,6 +66,26 @@ describe('EnsembleSeatNavigatorRail', () => {
     expect(html).toContain('>GPT-5.6-Sol</span>')
   })
 
+  it('labels a connection-routed seat by the model it routes to', () => {
+    const html = renderToStaticMarkup(
+      <EnsembleSeatNavigatorRail
+        participants={[
+          makeParticipant({
+            id: 'routed',
+            provider: 'codex',
+            role: 'Routed',
+            model: 'provider-route:codex:cli:codex-main:0123456789abcdef01234567:gpt-5.6-sol'
+          })
+        ]}
+        selectedParticipantId="routed"
+        onSelectParticipant={() => undefined}
+      />
+    )
+
+    expect(html).toContain('>GPT-5.6-Sol</span>')
+    expect(html).not.toContain('provider-route:')
+  })
+
   it('keeps a disabled seat selectable — dimmed, never attribute-disabled', () => {
     const html = renderToStaticMarkup(
       <EnsembleSeatNavigatorRail
@@ -90,6 +110,17 @@ describe('EnsembleSeatNavigatorRail', () => {
 
     builderChip.props.onClick()
     expect(onSelectParticipant).toHaveBeenCalledTimes(1)
+  })
+
+  it('scrolls the selected seat into view and leaves the others alone', () => {
+    const [plannerChip, builderChip] = seatChipButtons(participants, 'builder', () => undefined)
+    const ref = (builderChip.props as { ref?: (chip: unknown) => void }).ref
+    expect((plannerChip.props as { ref?: unknown }).ref).toBeUndefined()
+    expect(typeof ref).toBe('function')
+
+    const scrollIntoView = vi.fn()
+    ref?.({ scrollIntoView })
+    expect(scrollIntoView).toHaveBeenCalledWith({ block: 'nearest', inline: 'nearest' })
   })
 
   it('scrolls horizontally and renders seat tabs without pill chrome', () => {
@@ -124,20 +155,42 @@ describe('EnsembleSeatNavigatorRail', () => {
     )
   })
 
-  it('mounts in the model picker and drives the shared chip selection', () => {
+  it('mounts in the model picker as the roster strip and drives the shared chip selection', () => {
     const composerSource = readFileSync(new URL('./Composer.tsx', import.meta.url), 'utf8')
     const modelPicker = composerSource.match(/<CombinedModelPicker\b[\s\S]*?\/>/)?.[0]
     expect(modelPicker).toBeDefined()
-    expect(modelPicker).toContain('bottomContent={renderEnsembleSeatNavigatorRail()}')
-    // Scoped to the helper body: the two strings below also exist elsewhere in
+    expect(modelPicker).toContain('bottomContent={rosterPicker.stripContent}')
+    expect(modelPicker).toContain('bodyOverride={rosterPicker.bodyOverride}')
+    expect(modelPicker).toContain('footerContent={rosterPicker.footerContent}')
+    expect(modelPicker).toContain('openRequest={rosterPicker.openRequest}')
+    expect(modelPicker).toContain('onOpenChange={rosterPicker.onOpenChange}')
+    // Scoped to the hook call: the selection callback also exists elsewhere in
     // Composer.tsx (the above-row chips), so a whole-file match proves nothing.
-    const railHelper = composerSource.match(
-      /const renderEnsembleSeatNavigatorRail[\s\S]*?\n {2}\}/
+    const rosterHook = composerSource.match(
+      /const rosterPicker = useEnsembleRosterPicker\(\{[\s\S]*?\n {2}\}\)/
     )?.[0]
-    expect(railHelper).toBeDefined()
-    expect(railHelper).toContain('<EnsembleSeatNavigatorRail')
-    expect(railHelper).toContain('onSelectParticipant={handleSelectParticipant}')
-    expect(railHelper).toContain('seatParticipants.length < 2')
+    expect(rosterHook).toBeDefined()
+    expect(rosterHook).toContain('onSelectParticipant: handleSelectParticipant')
+    expect(rosterHook).toContain('onChatChange: commitEnsembleRosterChange')
+    expect(rosterHook).toContain('onCollapseToSolo: handleCollapseEnsembleToSolo')
+    // The above-row's double-click and `+` open the same picker on a seat.
+    expect(composerSource).toContain('onOpenSeatEditor={rosterPicker.openSeatEditor}')
+  })
+
+  it('pins caller controls after the scrolling seat list', () => {
+    const html = renderToStaticMarkup(
+      <EnsembleSeatNavigatorRail
+        participants={participants}
+        selectedParticipantId="builder"
+        onSelectParticipant={() => undefined}
+        trailing={<span className="roster-actions-probe">+</span>}
+      />
+    )
+
+    expect(html.indexOf('aria-label="Configure Builder"')).toBeLessThan(
+      html.indexOf('<span class="roster-actions-probe">+</span>')
+    )
+    expect(html).toMatch(/<\/div><span class="roster-actions-probe">\+<\/span><\/div>$/)
   })
 
   it('keeps the permissions picker scoped to the thread instead of a selected seat', () => {

@@ -28,36 +28,35 @@
  * pickers can read it. Auto-follow-active-speaker logic also lives
  * upstream — this component is otherwise display-only beyond click +
  * drag + the overflow editor.
+ *
+ * Roster editing now lives in the composer model picker's roster strip
+ * (EnsembleRosterStrip.tsx): `+` here adds a seat and opens that picker on
+ * it, and double-clicking a chip opens the picker on that seat. Both surfaces
+ * share lib/ensembleRosterEditing.ts.
  */
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   BossmanCrownIcon,
   CaptainHatIcon,
   EnsembleStageRoleIcon
 } from './icons/ParticipantRoleIcon'
 import { createPortal } from 'react-dom'
-import { MAX_ENSEMBLE_PARTICIPANTS } from '../../../shared/ensembleLimits'
 import {
   MAX_ENSEMBLE_CAPTAINS,
-  normalizeEnsembleAuthority,
   type EnsembleParticipantAuthority as SharedEnsembleParticipantAuthority
 } from '../../../shared/ensembleAuthority'
 import type {
   ChatRecord,
-  ComposerStyle,
   ConcurrentLane,
   EnsembleParticipant,
   ProviderId
 } from '../../../main/store/types'
 import type { EnsembleUserRosterMutation } from '../../../main/EnsembleUserRosterMutation'
 import {
-  buildKimiReasoningPickerPatch,
   getDefaultEnsembleParticipantConfig,
   getDefaultEnsembleRoleName,
   getEnsembleModelDefaults,
-  getEnsembleReasoningOptions,
-  normalizeProviderModelSelection,
-  resolveKimiReasoningPickerSelection
+  normalizeProviderModelSelection
 } from '../lib/ensembleProviderDefaults'
 import {
   ENSEMBLE_STAGE_ROLE_HINT,
@@ -73,34 +72,13 @@ import {
 import { ParticipantStatusIcon } from './icons/ParticipantStatusIcon'
 import { buildParticipantTokenChipTooltipLine } from '../lib/participantTokenChip'
 import { resolveProviderBrandLabel, resolveProviderHueClass } from '../lib/ollamaDisplayBrand'
-import { humaniseModelId } from '../lib/modelDisplayName'
-import { withSessionActivityLedger } from '../lib/sessionActivityLedger'
 import { deriveEnsembleParticipantChipStatus } from '../lib/ensembleParticipantChipStatus'
 import {
   resolveEffectiveRoster,
   isExternalSeat,
   type ExternalSeatInput
 } from '../../../shared/effectiveEnsembleRoster'
-import {
-  MIN_LIVE_ENSEMBLE_PARTICIPANTS,
-  resolveEnsembleCollapseTarget
-} from '../lib/ensembleRosterFloor'
-import { isEnsembleActiveRoundDispatchLive } from '../lib/chatBusyState'
-import {
-  claudeReasoningDisplayLabel,
-  codexReasoningDisplayLabel,
-  grokReasoningDisplayLabel
-} from '../lib/composerChipFormat'
-import {
-  resolveProviderRows,
-  type ProviderPickerAvailability
-} from './ComposerProviderPicker'
-import {
-  CombinedModelPicker,
-  type CombinedModelPickerCustomTrigger,
-  type CombinedModelPickerProviderGroup,
-  type CombinedModelPickerReasoningOption
-} from './CombinedModelPicker'
+import { type CombinedModelPickerProviderGroup } from './CombinedModelPicker'
 import {
   ComposerTextareaContextMenu,
   useComposerTextareaContextMenu
@@ -110,16 +88,32 @@ import { EnsembleBriefEditor } from './EnsembleBriefEditor'
 import { PillButton } from './PillButton'
 import { SegmentedControl } from './SegmentedControl'
 import {
-  FAST_MODEL_IDS,
-  antigravityEffortForModelId,
-  antigravityReasoningLadderOptions
-} from '../../../shared/antigravityAgyModelGrouping'
-import { ProviderBrandLogoIcon } from './icons/ProviderBrandLogo'
+  createEnsembleRosterEditor,
+  nextRoleLabel,
+  type EnsembleParticipantAddConfiguration,
+  type EnsembleParticipantAddDetails,
+  type EnsembleParticipantAddDraft
+} from '../lib/ensembleRosterEditing'
+import { buildEnsembleParticipantAddition, resolveParticipantSelectionAfterRemoval } from '../lib/ensembleRosterEditing'
+
+// Moved to lib/ensembleRosterEditing.ts; re-exported for existing importers.
+export {
+  BOSS_AUTO_APPROVAL_CONSENT_MESSAGE,
+  buildEnsembleParticipantAddition,
+  resolveEnsembleParticipantAddAuthorityPatch,
+  resolveEnsembleParticipantAuthorityPatch,
+  resolveParticipantSelectionAfterRemoval
+} from '../lib/ensembleRosterEditing'
+export type {
+  EnsembleParticipantAddConfiguration,
+  EnsembleParticipantAddDetails,
+  EnsembleParticipantAddDraft
+} from '../lib/ensembleRosterEditing'
 
 // 1.0.4-AR2 — global ceiling raised from 6 → 8 so the panel can host
 // the broader then-four-provider roster plus alternates (e.g. two
 // Claudes in different roles; the supported roster is nine providers
-// today). The hard minimum is enforced in `removeParticipant` below.
+// today). The hard minimum is enforced in lib/ensembleRosterEditing.ts.
 //
 // 1.0.5-EW1 — Ceiling raised again 8 → 12. The chip strip now wraps
 // at 7+ participants instead of overflowing horizontally.
@@ -130,12 +124,8 @@ import { ProviderBrandLogoIcon } from './icons/ProviderBrandLogo'
 // 1.7.x — The wrapped layout moved from a fixed six-column grid to
 // balanced rows of AT MOST 5 chips. The shared ceiling now permits up to
 // six rows while keeping role names readable.
-// A one-seat roster is a solo chat wearing ensemble chrome, so the live floor
-// is TWO — see `ensembleRosterFloor.ts` for the rule and its exemptions.
-// Removal does not stop AT the floor: dropping below it switches Ensemble off
-// and hands the thread to the surviving seat (`onCollapseToSolo`), which is why
-// the trash button stays live all the way down.
-const MIN_ENSEMBLE_PARTICIPANTS = MIN_LIVE_ENSEMBLE_PARTICIPANTS
+// The live floor and the cap are enforced by lib/ensembleRosterEditing.ts,
+// shared with the composer model picker's roster strip.
 // Threshold at which the chip strip switches from the centered
 // content-width flex layout to the balanced-rows grid. 6 is the first
 // count that no longer fits the 5-per-row ceiling on a single row.
@@ -150,8 +140,7 @@ const ENSEMBLE_CHIP_ROW_MAX = 5
 // grid — the drag-reorder hit-testing (`resolveReorderDropTarget`) and
 // the per-chip `@container ensemble-chip` queries carry over untouched.
 export const ENSEMBLE_CHIP_GRID_TRACKS = 60
-export const BOSS_AUTO_APPROVAL_CONSENT_MESSAGE =
-  'Allow Boss/Captain Auto Approvals for this Ensemble? Boss remains primary; only the current acting Captain can use this consent when Boss is unavailable. Approvals stay one-shot and limited to the selected participant permission preset and workspace policy. If an eligible shell/file request still opens a modal and the authority is idle, TaskWraith opens a read-only Boss/Captain review turn; the first human, authority, or timeout decision wins. This will not grant session/workspace approval, YOLO, policy changes, external-path escapes, or unclassified requests.'
+
 
 export type EnsembleParticipantAuthority = SharedEnsembleParticipantAuthority
 export type EnsembleParticipantStageChoice =
@@ -182,77 +171,6 @@ const ENSEMBLE_PARTICIPANT_STAGE_OPTIONS: ReadonlyArray<{
   }))
 ]
 
-type EnsembleAuthorityPatch = Pick<
-  NonNullable<ChatRecord['ensemble']>,
-  | 'bossmanParticipantId'
-  | 'captainParticipantIds'
-  | 'secondInCommandParticipantId'
-  | 'bossmanAutoApprovals'
->
-
-/**
- * Atomically moves one participant between the exclusive Boss role, the
- * bounded Captain set, and ordinary Agent authority. Exactly one configured
- * Boss is retained; Captains are canonicalized in roster order and capped at
- * three. Thread-wide auto approval consent belongs to the configured Boss.
- */
-export function resolveEnsembleParticipantAuthorityPatch(
-  state: EnsembleAuthorityPatch,
-  participantId: string,
-  authority: EnsembleParticipantAuthority,
-  participants: readonly EnsembleParticipant[]
-): EnsembleAuthorityPatch {
-  const current = normalizeEnsembleAuthority({
-    participants,
-    bossmanParticipantId: state.bossmanParticipantId,
-    captainParticipantIds: state.captainParticipantIds,
-    secondInCommandParticipantId: state.secondInCommandParticipantId
-  })
-  let bossmanParticipantId = current.bossmanParticipantId
-  let captainParticipantIds = current.captainParticipantIds
-
-  // Removing or demoting the only Boss is not a valid single-seat mutation.
-  // The user can still replace it atomically by assigning Boss to another seat.
-  if (participantId === bossmanParticipantId && authority !== 'boss') {
-    return {
-      bossmanParticipantId,
-      captainParticipantIds,
-      secondInCommandParticipantId: captainParticipantIds[0],
-      bossmanAutoApprovals: state.bossmanAutoApprovals
-    }
-  }
-
-  if (authority === 'boss') {
-    bossmanParticipantId = participantId
-    captainParticipantIds = captainParticipantIds.filter((id) => id !== participantId)
-  } else if (authority === 'captain') {
-    if (
-      !captainParticipantIds.includes(participantId) &&
-      captainParticipantIds.length < MAX_ENSEMBLE_CAPTAINS
-    ) {
-      captainParticipantIds = [...captainParticipantIds, participantId]
-    }
-  } else {
-    captainParticipantIds = captainParticipantIds.filter((id) => id !== participantId)
-  }
-
-  const normalized = normalizeEnsembleAuthority({
-    participants,
-    bossmanParticipantId,
-    captainParticipantIds,
-    recoverBoss: false
-  })
-
-  return {
-    bossmanParticipantId: normalized.bossmanParticipantId,
-    captainParticipantIds: normalized.captainParticipantIds,
-    secondInCommandParticipantId: normalized.secondInCommandParticipantId,
-    bossmanAutoApprovals: normalized.bossmanParticipantId
-      ? state.bossmanAutoApprovals
-      : undefined
-  }
-}
-
 /**
  * Balanced row distribution for the wrapped chip strip: rows hold at
  * most ENSEMBLE_CHIP_ROW_MAX chips, split as evenly as possible, with
@@ -277,54 +195,6 @@ export function computeEnsembleChipGridSpans(count: number): number[] {
   )
 }
 
-/**
- * Draft payload owned by the add-participant picker. It intentionally contains
- * only provider/model execution settings: identity, role, permissions, order,
- * and session linkage remain the roster's responsibility when the draft is
- * committed.
- */
-export interface EnsembleParticipantAddConfiguration {
-  provider: ProviderId
-  model: string
-  reasoningEffort?: string
-  fastModeEnabled?: boolean
-  thinkingEnabled?: boolean
-  serviceTier?: string
-}
-
-export interface EnsembleParticipantAddDetails {
-  enabled: boolean
-  authority: EnsembleParticipantAuthority
-  autoApprovalsEnabled: boolean
-  autoApprovalsConfirmedAt?: string
-  stageRole?: EnsembleParticipant['stageRole']
-  role: string
-  instructions: string
-}
-
-export type EnsembleParticipantAddDraft = EnsembleParticipantAddConfiguration &
-  EnsembleParticipantAddDetails
-
-/** Ordered, synthetic-custom-free catalogs for the Ensemble `+` picker. */
-export function buildEnsembleAddProviderGroups(
-  grokAvailable: boolean,
-  cursorAvailable: boolean,
-  availability: ProviderPickerAvailability
-): CombinedModelPickerProviderGroup[] {
-  return resolveProviderRows(grokAvailable, cursorAvailable, undefined, availability).map((row) => {
-    const defaults = getEnsembleModelDefaults(row.id)
-    return {
-      provider: row.id,
-      label: row.label,
-      modelOptions: (availability.snapshot.runtimeModelsByProvider?.[row.id] ?? defaults.modelOptions)
-        .filter((option) => option.id !== 'custom'),
-      fastModeCapableModelIds: defaults.fastModeCapableModelIds,
-      ...(row.pauseLabel ? { pauseLabel: row.pauseLabel } : {}),
-      ...(row.rerouteLabel ? { rerouteLabel: row.rerouteLabel } : {})
-    }
-  })
-}
-
 export function resolveEnsembleAddProviderGroups(
   providerGroups: readonly CombinedModelPickerProviderGroup[] | undefined,
   grokAvailable: boolean,
@@ -342,21 +212,6 @@ export function resolveEnsembleAddProviderGroups(
   }))
 }
 
-function normalizeReasoningOptionValue(value: string): string {
-  const normalized = value.trim().toLowerCase()
-  if (normalized === 'light') return 'low'
-  if (normalized === 'extra') return 'xhigh'
-  if (normalized === 'ultra') return 'ultracode'
-  return normalized
-}
-
-function reasoningOptionLabel(provider: ProviderId, value: string): string {
-  if (provider === 'codex') return codexReasoningDisplayLabel(value)
-  if (provider === 'claude') return claudeReasoningDisplayLabel(value)
-  if (provider === 'grok' || provider === 'cursor') return grokReasoningDisplayLabel(value)
-  return value.charAt(0).toUpperCase() + value.slice(1)
-}
-
 function findEnsembleAddModelOption(
   provider: ProviderId,
   model: string,
@@ -372,73 +227,6 @@ function findEnsembleAddModelOption(
   )
 }
 
-export function getEnsembleAddReasoningOptions(
-  provider: ProviderId,
-  model: string,
-  providerGroups: readonly CombinedModelPickerProviderGroup[]
-): CombinedModelPickerReasoningOption[] {
-  const modelOptions =
-    providerGroups.find((group) => group.provider === provider)?.modelOptions || []
-  const modelOption = findEnsembleAddModelOption(provider, model, modelOptions)
-  let baseOptions: CombinedModelPickerReasoningOption[]
-  if (provider === 'antigravity') {
-    // AntiGravity owns its whole ladder in the shared helper, UltraTask
-    // included: a variant family lists its variants and a fixed-reasoning row
-    // (claude-sonnet-4-6, claude-opus-4-6-thinking, gpt-oss-120b-medium) lists
-    // its ONE real Thinking/Medium stop rather than falling through to the
-    // generic injection below, which offered those models a fake Off instead.
-    // The grouped row carries the family's variants; the row id itself covers
-    // the fixed-reasoning case, which has none.
-    return antigravityReasoningLadderOptions(
-      [{ id: model }, ...(modelOption?.antigravityVariants ?? [])],
-      model,
-      modelOption?.ultraTaskSupported === true
-    )
-  }
-  if (modelOption?.supportedReasoningEfforts) {
-    baseOptions = modelOption.supportedReasoningEfforts.map((option) => {
-      const value = normalizeReasoningOptionValue(option.reasoningEffort)
-      return {
-        value,
-        label: reasoningOptionLabel(provider, value),
-        ...(option.disabled ? { disabled: true } : {}),
-        ...(option.disabledReason ? { disabledReason: option.disabledReason } : {})
-      }
-    })
-  } else {
-    // The provider helper returns shared catalogue arrays for several
-    // providers. Add owns a derived ladder, so clone before appending the
-    // synthetic UltraTask stop.
-    baseOptions = [...getEnsembleReasoningOptions(provider, model, modelOption)]
-  }
-  // Inject UltraTask option for models that support it. Seed empty ladders
-  // with an Off bottom stop so UltraTask is opt-in at the top of a movable
-  // two-stop ladder rather than the ladder's only (locked/defaulted) stop.
-  if (modelOption?.ultraTaskSupported === true) {
-    if (baseOptions.length === 0) {
-      baseOptions.push({
-        value: 'off',
-        label: 'Off'
-      })
-    }
-    if (!baseOptions.some((option) => option.value.toLowerCase() === 'ultratask')) {
-      baseOptions.push({
-        value: 'ultraTask',
-        label: 'UltraTask'
-      })
-    }
-  }
-  return baseOptions
-}
-
-/**
- * Resolve a fresh provider/model choice to canonical execution defaults.
- * Fast and ordinary reasoning still start clean so a previewed provider does
- * not leak into the draft. UltraTask is the exception: when `previous` is
- * UltraTask and the destination still supports it, keep the synthetic stop
- * (matching ensemble seat-change carry-over). Otherwise snap/drop it so it
- * cannot become the destination default.
- */
 export function createEnsembleParticipantAddConfiguration(
   provider: ProviderId,
   requestedModel?: string,
@@ -489,51 +277,6 @@ export function createEnsembleParticipantAddConfiguration(
   }
 }
 
-/** Apply one reasoning-ladder choice to the Add Participant draft. AntiGravity
- * encodes real effort in its concrete model id, so UltraTask moves the family
- * to its High variant while retaining the explicit synthetic selection. */
-export function applyEnsembleAddReasoningSelection(
-  current: EnsembleParticipantAddConfiguration,
-  value: string,
-  providerGroups: readonly CombinedModelPickerProviderGroup[]
-): EnsembleParticipantAddConfiguration {
-  if (current.provider === 'antigravity') {
-    const modelOptions =
-      providerGroups.find((group) => group.provider === 'antigravity')?.modelOptions || []
-    const targetEffort = value === 'ultraTask' ? 'high' : value
-    const target = findEnsembleAddModelOption(
-      'antigravity',
-      current.model,
-      modelOptions
-    )?.antigravityVariants?.find((variant) => variant.effort === targetEffort)
-    if (value === 'ultraTask') {
-      const next =
-        target && target.id !== current.model
-          ? createEnsembleParticipantAddConfiguration(
-              'antigravity',
-              target.id,
-              providerGroups
-            )
-          : current
-      return { ...next, reasoningEffort: 'ultraTask' }
-    }
-    if (target && target.id !== current.model) {
-      const next = createEnsembleParticipantAddConfiguration(
-        'antigravity',
-        target.id,
-        providerGroups
-      )
-      return { ...next, reasoningEffort: '' }
-    }
-    return current.reasoningEffort === 'ultraTask'
-      ? { ...current, reasoningEffort: '' }
-      : current
-  }
-  return current.provider === 'kimi'
-    ? { ...current, ...buildKimiReasoningPickerPatch(current.model, value) }
-    : { ...current, reasoningEffort: value }
-}
-
 export function createEnsembleParticipantAddDetails(
   provider: ProviderId,
   participants: ReadonlyArray<Pick<EnsembleParticipant, 'role'>>,
@@ -551,125 +294,41 @@ export function createEnsembleParticipantAddDetails(
   }
 }
 
-export function retargetEnsembleParticipantAddDetails(
-  current: EnsembleParticipantAddDetails,
-  previousProvider: ProviderId,
-  nextProvider: ProviderId,
-  participants: ReadonlyArray<Pick<EnsembleParticipant, 'role'>>,
-  autoApprovals?: NonNullable<ChatRecord['ensemble']>['bossmanAutoApprovals']
-): EnsembleParticipantAddDetails {
-  const previousDefaults = createEnsembleParticipantAddDetails(
-    previousProvider,
-    participants,
-    autoApprovals
-  )
-  const nextDefaults = createEnsembleParticipantAddDetails(
-    nextProvider,
-    participants,
-    autoApprovals
-  )
-  return {
-    ...current,
-    role: current.role === previousDefaults.role ? nextDefaults.role : current.role,
-    instructions:
-      current.instructions === previousDefaults.instructions
-        ? nextDefaults.instructions
-        : current.instructions
-  }
-}
-
 /**
- * Copies every setting represented in the Add picker from an existing seat.
- * Models retired from the live catalog fall back to that provider's current
- * default. Runtime identity, permissions, ordering, and session linkage remain
- * fresh-seat concerns; the role is uniquified so the duplicate stays addressable.
+ * The roster strip's and the above-row's one-click `+`: a new seat on the
+ * source seat's model, reasoning and Fast settings, with a fresh identity —
+ * the provider's next free name, its default brief, Agent authority, no stage
+ * and canonical permissions. A source model retired from the live catalog
+ * falls back to that provider's default. Null when no provider is connected.
  */
-export function createEnsembleParticipantDuplicateDraft(
-  participant: EnsembleParticipant,
-  participants: readonly EnsembleParticipant[],
-  authority: EnsembleParticipantAuthority,
+export function createEnsembleQuickAddDraft(
+  source: EnsembleParticipant | undefined,
+  participants: ReadonlyArray<Pick<EnsembleParticipant, 'role'>>,
   autoApprovals?: NonNullable<ChatRecord['ensemble']>['bossmanAutoApprovals'],
   providerGroups?: readonly CombinedModelPickerProviderGroup[]
-): EnsembleParticipantAddDraft {
+): EnsembleParticipantAddDraft | null {
+  const groups = resolveEnsembleAddProviderGroups(providerGroups, false, false)
+  if (groups.length === 0) return null
+  const sourceConnected = source && groups.some((group) => group.provider === source.provider)
+  const provider = sourceConnected ? source.provider : groups[0].provider
   const configuration = createEnsembleParticipantAddConfiguration(
-    participant.provider,
-    participant.model,
-    providerGroups
+    provider,
+    sourceConnected ? source.model : undefined,
+    groups
   )
+  const sameModel = sourceConnected && configuration.model === source.model
   return {
     ...configuration,
-    reasoningEffort: participant.reasoningEffort ?? configuration.reasoningEffort,
-    fastModeEnabled: participant.fastModeEnabled ?? configuration.fastModeEnabled,
-    thinkingEnabled: participant.thinkingEnabled ?? configuration.thinkingEnabled,
-    serviceTier: participant.serviceTier ?? configuration.serviceTier,
-    enabled: participant.enabled,
-    authority: participant.stageRole === 'background' ? 'agent' : authority,
-    autoApprovalsEnabled: autoApprovals?.enabled === true,
-    autoApprovalsConfirmedAt: autoApprovals?.confirmedAt,
-    stageRole: participant.stageRole,
-    role: nextRoleLabel(participant.role, participants),
-    instructions: participant.instructions
-  }
-}
-
-export function resolveEnsembleParticipantAddAuthorityPatch(
-  state: EnsembleAuthorityPatch,
-  participantId: string,
-  authority: EnsembleParticipantAuthority,
-  participants: readonly EnsembleParticipant[],
-  autoApprovals: NonNullable<ChatRecord['ensemble']>['bossmanAutoApprovals']
-): EnsembleAuthorityPatch {
-  const authorityPatch = resolveEnsembleParticipantAuthorityPatch(
-    state,
-    participantId,
-    authority,
-    participants
-  )
-  const hasLeadership = Boolean(authorityPatch.bossmanParticipantId)
-  return {
-    ...authorityPatch,
-    bossmanAutoApprovals: hasLeadership ? autoApprovals : undefined
-  }
-}
-
-/** Pure roster materialization used by the live add flow and focused tests. */
-export function buildEnsembleParticipantAddition(
-  participants: EnsembleParticipant[],
-  selectedParticipantId: string | null,
-  configuration: EnsembleParticipantAddConfiguration & Partial<EnsembleParticipantAddDetails>
-): { participant: EnsembleParticipant; insertIndex: number } {
-  const source =
-    participants.find((participant) => participant.id === selectedParticipantId) ||
-    participants[participants.length - 1]
-  const defaults = getDefaultEnsembleParticipantConfig(configuration.provider)
-  const roleName = getDefaultEnsembleRoleName(configuration.provider)
-  const sourceIndex = source
-    ? participants.findIndex((participant) => participant.id === source.id)
-    : participants.length - 1
-  return {
-    participant: {
-      id: nextParticipantId(participants),
-      provider: configuration.provider,
-      enabled: configuration.enabled ?? true,
-      role:
-        configuration.role !== undefined
-          ? configuration.role
-          : nextRoleLabel(roleName, participants),
-      instructions:
-        configuration.instructions !== undefined
-          ? configuration.instructions
-          : `Contribute as ${roleName} for this ensemble.`,
-      order: participants.length + 1,
-      model: configuration.model || defaults.model,
-      geminiAuthProfileId: null,
-      permissionPresetId: defaults.permissionPresetId,
-      stageRole: configuration.stageRole,
-      reasoningEffort: configuration.reasoningEffort,
-      fastModeEnabled: configuration.fastModeEnabled,
-      thinkingEnabled: configuration.thinkingEnabled,
-      serviceTier: configuration.serviceTier
-    },
-    insertIndex: Math.max(0, sourceIndex + 1)
+    ...(sameModel
+      ? {
+          reasoningEffort: source.reasoningEffort ?? configuration.reasoningEffort,
+          fastModeEnabled: source.fastModeEnabled ?? configuration.fastModeEnabled,
+          thinkingEnabled: source.thinkingEnabled ?? configuration.thinkingEnabled,
+          serviceTier: source.serviceTier ?? configuration.serviceTier
+        }
+      : {}),
+    ...createEnsembleParticipantAddDetails(provider, participants, autoApprovals),
+    authority: 'agent'
   }
 }
 
@@ -781,12 +440,16 @@ interface EnsembleParticipantsAboveRowProps {
    * of the sleeping state.
    */
   onCancelWakeupParticipant?: (wakeupId: string) => void
-  /** Shell token for the portaled add-participant provider picker. */
-  composerStyle?: ComposerStyle
   grokAvailable?: boolean
   cursorAvailable?: boolean
   /** Live ordered provider/model catalog shared with the main composer picker. */
   providerGroups?: readonly CombinedModelPickerProviderGroup[]
+  /**
+   * Open the composer model picker on this seat (its roster strip edits the
+   * seat's name, model and details). Fired by a chip double-click and after
+   * `+` adds a seat. Omitted in harness tests; the gestures then only select.
+   */
+  onOpenSeatEditor?: (participantId: string) => void
   /** Slide the row up from behind the composer on mount (workflow Run-as-ensemble
    *  toggle) — scoped so the row doesn't animate on every ensemble chat. */
   animateEntrance?: boolean
@@ -862,17 +525,6 @@ function escapeSelectorAttributeValue(value: string): string {
   return value.replace(/["\\]/g, '\\$&')
 }
 
-export function resolveParticipantSelectionAfterRemoval(
-  participants: EnsembleParticipant[],
-  removedId: string,
-  selectedParticipantId: string | null
-): string | null {
-  if (selectedParticipantId !== removedId) return selectedParticipantId
-  const removedIndex = participants.findIndex((participant) => participant.id === removedId)
-  if (removedIndex === -1) return null
-  return participants[removedIndex - 1]?.id ?? participants[removedIndex + 1]?.id ?? null
-}
-
 type EnsembleAddMutation = Extract<EnsembleUserRosterMutation, { action: 'add' }>
 type EnsembleRemoveMutation = Extract<EnsembleUserRosterMutation, { action: 'remove' }>
 
@@ -929,22 +581,22 @@ export function EnsembleParticipantsAboveRow({
   onRetryParticipant,
   onWakeNowParticipant,
   onCancelWakeupParticipant,
-  composerStyle = 'default',
   grokAvailable = false,
   cursorAvailable = false,
   providerGroups,
+  onOpenSeatEditor,
   animateEntrance = false
 }: EnsembleParticipantsAboveRowProps): React.JSX.Element | null {
   const chipsContainerRef = useRef<HTMLDivElement | null>(null)
   const pendingFocusParticipantIdRef = useRef<string | null>(null)
   const [overflowOpenId, setOverflowOpenId] = useState<string | null>(null)
-  /* Double-click seat-role picker (2026-08 tactile roles). The compact
-   * permissions-style role picker opens when the user double-clicks a chip;
-   * single taps keep the select gesture. `rolePickerTapRef` timestamps the
-   * last tap so two taps on the same chip inside the window toggle it open
+  /* Double-click a chip to edit that seat. The seat's name, model and
+   * details live in the composer model picker's roster strip, so a double
+   * click selects the seat and opens that picker on it (`onOpenSeatEditor`);
+   * single taps keep the select gesture. `seatEditorTapRef` timestamps the
+   * last tap so two taps on the same chip inside the window open the editor
    * instead of re-selecting. */
-  const [rolePickerOpenId, setRolePickerOpenId] = useState<string | null>(null)
-  const rolePickerTapRef = useRef<{ id: string; at: number } | null>(null)
+  const seatEditorTapRef = useRef<{ id: string; at: number } | null>(null)
   const [dragId, setDragId] = useState<string | null>(null)
   const [dragOverId, setDragOverId] = useState<string | null>(null)
   const [dragGhost, setDragGhost] = useState<ChipDragGhostState | null>(null)
@@ -993,22 +645,39 @@ export function EnsembleParticipantsAboveRow({
 
   if (chat.chatKind !== 'ensemble' || !chat.ensemble) return null
 
-  const isTeam = chat.ensemble.collaborationMode === 'team'
-  const modeLabel = isTeam ? 'Team' : 'Panel'
-  const configuredAuthority = normalizeEnsembleAuthority({
-    participants: isTeam ? [] : participants,
-    bossmanParticipantId: chat.ensemble.bossmanParticipantId,
-    captainParticipantIds: chat.ensemble.captainParticipantIds,
-    secondInCommandParticipantId: chat.ensemble.secondInCommandParticipantId
+  // The roster rules (Boss, floor, cap, live-round routing) are shared with the
+  // model picker's roster strip — see lib/ensembleRosterEditing.ts.
+  const editor = createEnsembleRosterEditor({
+    chat,
+    participants,
+    externalSeatCount: externalSeatChips.length,
+    selectedParticipantId,
+    onSelectParticipant,
+    onChatChange,
+    onPatchParticipant,
+    onLiveRosterMutation,
+    onCollapseToSolo,
+    onSelectionMovedAfterRemoval: (participantId) => {
+      pendingFocusParticipantIdRef.current = participantId
+    },
+    onParticipantRemoved: (participantId) => {
+      if (overflowOpenId === participantId) setOverflowOpenId(null)
+    }
   })
-  const captainParticipantIdSet = new Set(configuredAuthority.captainParticipantIds)
+  if (!editor) return null
+  const {
+    modeLabel,
+    configuredAuthority,
+    captainParticipantIdSet,
+    isRoundRunning,
+    hasLeadership,
+    canEditLiveParticipants,
+    canAddParticipant,
+    updateParticipant,
+    setParticipantAuthority,
+    setBossmanAutoApprovals
+  } = editor
   const activeRound = chat.ensemble.activeRound
-  const isRoundRunning = isEnsembleActiveRoundDispatchLive(activeRound)
-  const hasLeadership = participants.some(
-    (participant) =>
-      participant.stageRole !== 'background' &&
-      participant.id === configuredAuthority.bossmanParticipantId
-  )
   const liveFanoutLanes = Object.values(activeRound?.lanes || {}).filter(isLiveFanoutLane)
   const canSkipReadFanout =
     isRoundRunning &&
@@ -1019,13 +688,6 @@ export function EnsembleParticipantsAboveRow({
   // action. When it is wired, render only that action so read fan-out does not
   // surface two adjacent Skip buttons for the same orchestration moment.
   const hasContextualSkipAction = canSkipReadFanout && onSkipReadFanout !== undefined
-  // Team and Panel share one live lane: while a round runs, add/remove/rename
-  // and seat edits go to main, which applies them at the next safe boundary.
-  // Gating Team out here left those edits blocked for the whole run.
-  const canEditLiveParticipants = !isRoundRunning || onPatchParticipant !== undefined
-  const canMutateLiveRoster = !isRoundRunning || onLiveRosterMutation !== undefined
-  const canAddParticipant =
-    canMutateLiveRoster && participants.length < MAX_ENSEMBLE_PARTICIPANTS
   // Seat-position-aligned `grid-column` spans for the wrapped balanced-rows
   // layout; null in single-row flex mode (≤5 chips) where chips size to their
   // content instead.
@@ -1040,326 +702,29 @@ export function EnsembleParticipantsAboveRow({
       ? computeEnsembleChipGridSpans(totalSeatCount)
       : null
 
-  const updateParticipant = (id: string, patch: Partial<EnsembleParticipant>): void => {
-    if (!canEditLiveParticipants) return
-    if (
-      id === configuredAuthority.bossmanParticipantId &&
-      patch.stageRole === 'background'
-    ) {
-      return
-    }
-    if (onPatchParticipant) {
-      onPatchParticipant(id, patch)
-      return
-    }
-    if (isRoundRunning) return
-    const next = participants.map((p) => (p.id === id ? { ...p, ...patch } : p))
-    persist(next)
-  }
-
-  const patchEnsemble = (
-    patch: Partial<NonNullable<ChatRecord['ensemble']>>,
-    source: ChatRecord = chat
-  ): void => {
-    if (source.chatKind !== 'ensemble' || !source.ensemble) return
-    const nextChat: ChatRecord = {
-      ...source,
-      ensemble: {
-        ...source.ensemble,
-        ...patch,
-        updatedAt: new Date().toISOString()
-      }
-    }
-    onChatChange(withSessionActivityLedger(source, nextChat))
-  }
-
-  const setParticipantAuthority = (
-    participantId: string,
-    authority: EnsembleParticipantAuthority
-  ): void => {
-    if (isTeam) return
-    if (
-      !participants.some(
-        (participant) =>
-          participant.id === participantId && participant.stageRole !== 'background'
-      )
-    ) {
-      return
-    }
-    if (
-      (participantId === configuredAuthority.bossmanParticipantId && authority !== 'boss') ||
-      (authority === 'captain' &&
-        !captainParticipantIdSet.has(participantId) &&
-        configuredAuthority.captainParticipantIds.length >= MAX_ENSEMBLE_CAPTAINS)
-    ) {
-      return
-    }
-    if (isRoundRunning) {
-      onLiveRosterMutation?.({ action: 'set_authority', participantId, authority })
-      return
-    }
-    patchEnsemble(
-      resolveEnsembleParticipantAuthorityPatch(
-        {
-          bossmanParticipantId: chat.ensemble?.bossmanParticipantId,
-          captainParticipantIds: chat.ensemble?.captainParticipantIds,
-          secondInCommandParticipantId: chat.ensemble?.secondInCommandParticipantId,
-          bossmanAutoApprovals: chat.ensemble?.bossmanAutoApprovals
-        },
-        participantId,
-        authority,
-        participants
-      )
-    )
-  }
-
-  const setBossmanAutoApprovals = (enabled: boolean): void => {
-    if (!hasLeadership) {
-      return
-    }
-    if (enabled) {
-      const confirmed = window.confirm(BOSS_AUTO_APPROVAL_CONSENT_MESSAGE)
-      if (!confirmed) return
-    }
-    if (isRoundRunning) {
-      onLiveRosterMutation?.({ action: 'set_auto_approvals', enabled })
-      return
-    }
-    patchEnsemble({
-      bossmanAutoApprovals: enabled
-        ? {
-            enabled: true,
-            mode: 'permission_preset_once',
-            confirmedAt: new Date().toISOString()
-          }
-        : undefined
-    })
-  }
-
-  const buildPersistedChat = (
-    nextParticipants: EnsembleParticipant[],
-    authorityOverride?: EnsembleAuthorityPatch
-  ): ChatRecord => {
-    // 1.0.4-AR2 — preserve any existing per-chat `maxParticipants`
-    // override that's already in range [MIN, MAX]. Pre-AR2 every
-    // persist clobbered the cap to the global ceiling, silently
-    // expanding a user's deliberately-tightened 3-of-N panel back
-    // to the default whenever they toggled a participant. Fall back
-    // to the ceiling only when the stored value is missing /
-    // nonsensical / out of range.
-    //
-    // 1.0.5-EW5 — Bump the stored cap up to at least the current
-    // participant count. Pre-EW5 a chat created on the 8-cap build
-    // (or 6-cap pre-AR2) kept its stale stored cap forever even
-    // after the user added participants past that cap via the
-    // chip strip (the chip strip's add button uses the GLOBAL
-    // MAX_ENSEMBLE_PARTICIPANTS, not the chat's stored max). The
-    // chat ended up with participants.length=12 and
-    // maxParticipants=6 — the chip strip showed all 12 but the
-    // prompt builder's slice cut at 6, so participants 7-12
-    // silently never spoke and never ran the pre-flight health
-    // probe. Ratchet the stored cap up here so the two stay in
-    // sync; we only ever GROW, never shrink, so a user's
-    // deliberately-tightened panel still survives normal toggles.
-    //
-    // The lower bound here is the smallest cap a STORED value may express (1),
-    // deliberately not MIN_ENSEMBLE_PARTICIPANTS: an Agent-MCP or imported
-    // one-seat roster is exempt from the live floor, and widening its cap to
-    // the global ceiling behind its back would undo that exemption.
-    const existingMax = chat.ensemble?.maxParticipants
-    const preservedMax =
-      Number.isFinite(existingMax) &&
-      (existingMax as number) >= 1 &&
-      (existingMax as number) <= MAX_ENSEMBLE_PARTICIPANTS
-        ? (existingMax as number)
-        : MAX_ENSEMBLE_PARTICIPANTS
-    const clampedMax = Math.min(
-      MAX_ENSEMBLE_PARTICIPANTS,
-      Math.max(preservedMax, nextParticipants.length)
-    )
-    const orderedNextParticipants = nextParticipants.map((participant, index) => ({
-      ...participant,
-      order: index + 1
-    }))
-    if (isTeam) {
-      return withSessionActivityLedger(chat, {
-        ...chat,
-        ensemble: {
-          ...chat.ensemble!,
-          maxParticipants: clampedMax,
-          participants: orderedNextParticipants,
-          updatedAt: new Date().toISOString()
-        }
-      })
-    }
-    const authorityState = authorityOverride || {
-      bossmanParticipantId: chat.ensemble?.bossmanParticipantId,
-      captainParticipantIds: chat.ensemble?.captainParticipantIds,
-      secondInCommandParticipantId: chat.ensemble?.secondInCommandParticipantId,
-      bossmanAutoApprovals: chat.ensemble?.bossmanAutoApprovals
-    }
-    const authority = normalizeEnsembleAuthority({
-      participants: orderedNextParticipants,
-      bossmanParticipantId: authorityState.bossmanParticipantId,
-      captainParticipantIds: authorityState.captainParticipantIds,
-      secondInCommandParticipantId: authorityState.secondInCommandParticipantId
-    })
-    const existingSynthesizerParticipantId = chat.ensemble?.synthesizerParticipantId
-    const synthesizerParticipantId =
-      existingSynthesizerParticipantId &&
-      nextParticipants.some(
-        (participant) =>
-          participant.id === existingSynthesizerParticipantId &&
-          participant.stageRole !== 'background'
-      )
-        ? existingSynthesizerParticipantId
-        : undefined
-    const nextChat: ChatRecord = {
-      ...chat,
-      ensemble: {
-        ...chat.ensemble!,
-        maxParticipants: clampedMax,
-        participants: orderedNextParticipants,
-        bossmanParticipantId: authority.bossmanParticipantId,
-        captainParticipantIds: authority.captainParticipantIds,
-        secondInCommandParticipantId: authority.secondInCommandParticipantId,
-        synthesizerParticipantId,
-        bossmanAutoApprovals: authority.bossmanParticipantId
-          ? authorityState.bossmanAutoApprovals
-          : undefined,
-        updatedAt: new Date().toISOString()
-      }
-    }
-    return withSessionActivityLedger(chat, nextChat)
-  }
-
-  const persist = (
-    nextParticipants: EnsembleParticipant[],
-    authorityOverride?: EnsembleAuthorityPatch
-  ): void => {
-    onChatChange(buildPersistedChat(nextParticipants, authorityOverride))
-  }
-
-  const addParticipant = (configuration: EnsembleParticipantAddDraft): void => {
-    if (!canAddParticipant) return
-    // The selected (or last) chip decides only WHERE the new chip is
-    // inserted — never what it contains. Cloning it used to leak
-    // cross-provider config onto the new seat (a Grok model id on a Codex
-    // participant, the previous chip's role name, its permission preset,
-    // its runtime profile). Identity/permission fields come from canonical
-    // provider defaults while model/reasoning/Fast settings come from the
-    // explicit add-picker draft; roster presets and the Agent Pool remain the
-    // only inheritance paths.
-    const { participant: newParticipant, insertIndex } = buildEnsembleParticipantAddition(
+  // `+` adds a seat on the selected seat's model straight away, then hands it
+  // to the composer's model picker, where its name, model and details are
+  // edited. Identity and permissions still come from provider defaults.
+  const quickAddParticipant = (): void => {
+    const source =
+      participants.find((participant) => participant.id === selectedParticipantId) ||
+      participants[participants.length - 1]
+    const draft = createEnsembleQuickAddDraft(
+      source,
       participants,
-      selectedParticipantId,
-      configuration
+      chat.ensemble?.bossmanAutoApprovals,
+      providerGroups
     )
-    const next = [...participants]
-    next.splice(insertIndex, 0, newParticipant)
-    const desiredAutoApprovals =
-      configuration.autoApprovalsEnabled && configuration.autoApprovalsConfirmedAt
-        ? {
-            enabled: true as const,
-            mode: 'permission_preset_once' as const,
-            confirmedAt: configuration.autoApprovalsConfirmedAt
-          }
-        : undefined
-    const authorityPatch = resolveEnsembleParticipantAddAuthorityPatch(
-      {
-        bossmanParticipantId: chat.ensemble?.bossmanParticipantId,
-        captainParticipantIds: chat.ensemble?.captainParticipantIds,
-        secondInCommandParticipantId: chat.ensemble?.secondInCommandParticipantId,
-        bossmanAutoApprovals: chat.ensemble?.bossmanAutoApprovals
-      },
-      newParticipant.id,
-      configuration.authority,
-      next,
-      desiredAutoApprovals
-    )
-    if (isRoundRunning) {
-      onLiveRosterMutation?.({
-        action: 'add',
-        participant: newParticipant,
-        authority: configuration.authority,
-        autoApprovalsEnabled: configuration.autoApprovalsEnabled
-      })
-      onSelectParticipant(newParticipant.id)
-      return
-    }
-    persist(next, authorityPatch)
-    onSelectParticipant(newParticipant.id)
-  }
-
-  const removeParticipant = (id: string): void => {
-    if (!canMutateLiveRoster || id === configuredAuthority.bossmanParticipantId) return
-    if (isTeam && participants.length <= 1) return
-    const nextSelectedParticipantId = resolveParticipantSelectionAfterRemoval(
-      participants,
-      id,
-      selectedParticipantId
-    )
-    if (isRoundRunning) {
-      onLiveRosterMutation?.({ action: 'remove', participantId: id })
-      if (selectedParticipantId === id && nextSelectedParticipantId) {
-        pendingFocusParticipantIdRef.current = nextSelectedParticipantId
-        onSelectParticipant(nextSelectedParticipantId)
-      }
-      if (overflowOpenId === id) setOverflowOpenId(null)
-      return
-    }
-    // At (or below) the floor the roster cannot shrink any further and stay an
-    // Ensemble, so the removal becomes a mode change instead: hand the thread
-    // to the seat that survives and switch Ensemble off. Same transcript, same
-    // thread — see `handleCollapseEnsembleToSolo` in App.tsx.
-    // Externals count toward the floor: one agent plus one person IS a panel,
-    // and collapsing it would switch Ensemble off under somebody who is sitting
-    // in the thread. Muted seats still count — they hold their position.
-    const collapseTarget = !isTeam && resolveEnsembleCollapseTarget(
-      participants,
-      id,
-      externalSeatChips.length
-    )
-    if (collapseTarget) {
-      // Hand over the post-removal roster too. Ensemble-off stashes whatever
-      // roster it finds so a later Ensemble-on can restore it, so collapsing
-      // without recording the removal first would resurrect the seat the user
-      // just deleted. Null when nothing survives the removal — an empty roster
-      // would trip normalizeChatRecord's default-panel auto-fill on save.
-      const remaining = participants.filter((participant) => participant.id !== id)
-      onCollapseToSolo?.(collapseTarget, remaining.length > 0 ? buildPersistedChat(remaining) : null)
-      return
-    }
-    const next = participants.filter((participant) => participant.id !== id)
-    persist(next)
-    if (selectedParticipantId === id && nextSelectedParticipantId) {
-      pendingFocusParticipantIdRef.current = nextSelectedParticipantId
-      onSelectParticipant(nextSelectedParticipantId)
-    }
-    if (overflowOpenId === id) {
-      setOverflowOpenId(null)
-    }
+    if (!draft) return
+    const addedId = editor.addParticipant(draft)
+    if (addedId) onOpenSeatEditor?.(addedId)
   }
 
   const handleReorder = (sourceId: string, targetId: string | null): void => {
     setDragId(null)
     setDragOverId(null)
     setDragGhost(null)
-    if (!canMutateLiveRoster || !targetId || sourceId === targetId) return
-    const fromIdx = participants.findIndex((p) => p.id === sourceId)
-    const toIdx = participants.findIndex((p) => p.id === targetId)
-    if (fromIdx === -1 || toIdx === -1) return
-    const next = [...participants]
-    const [moved] = next.splice(fromIdx, 1)
-    next.splice(toIdx, 0, moved)
-    if (isRoundRunning) {
-      onLiveRosterMutation?.({
-        action: 'reorder',
-        participantIds: next.map((participant) => participant.id)
-      })
-      return
-    }
-    persist(next)
+    editor.moveParticipant(sourceId, targetId)
   }
 
   return (
@@ -1443,25 +808,18 @@ export function EnsembleParticipantsAboveRow({
               isDragOver={dragOverId === participant.id && dragId !== participant.id}
               isDragging={dragId === participant.id}
               overflowOpen={false}
-              rolePickerOpen={rolePickerOpenId === participant.id}
-              peerOnly={isTeam}
-              onCloseRolePicker={() => setRolePickerOpenId(null)}
               onClick={() => {
                 const now = Date.now()
-                const lastTap = rolePickerTapRef.current
+                const lastTap = seatEditorTapRef.current
                 if (lastTap && lastTap.id === participant.id && now - lastTap.at <= 400) {
-                  // Double-click on a chip → toggle the compact seat-role
-                  // picker instead of re-selecting.
-                  rolePickerTapRef.current = null
-                  setRolePickerOpenId((current) =>
-                    current === participant.id ? null : participant.id
-                  )
+                  // Double-click on a chip → open the composer model picker on
+                  // this seat, with its name field focused.
+                  seatEditorTapRef.current = null
+                  onSelectParticipant(participant.id)
+                  onOpenSeatEditor?.(participant.id)
                   return
                 }
-                rolePickerTapRef.current = { id: participant.id, at: now }
-                // A lone tap that isn't the start of a double-click closes
-                // any open picker for this chip before (re-)selecting.
-                setRolePickerOpenId((current) => (current === participant.id ? null : current))
+                seatEditorTapRef.current = { id: participant.id, at: now }
                 onSelectParticipant(participant.id)
               }}
               onCloseOverflow={() => undefined}
@@ -1640,73 +998,25 @@ export function EnsembleParticipantsAboveRow({
         }`}
       >
         <div className="ensemble-above-row-roster-actions">
-          <EnsembleAddParticipantButton
-            disabled={!canAddParticipant}
-            peerOnly={isTeam}
-            title={
-              participants.length >= MAX_ENSEMBLE_PARTICIPANTS
-                ? `${isTeam ? 'Teams' : 'Panels'} support up to ${MAX_ENSEMBLE_PARTICIPANTS} participants.`
-                : isRoundRunning
-                  ? 'Add this participant to the remaining live roster.'
-                  : 'Add another participant'
-            }
-            composerStyle={composerStyle}
-            grokAvailable={grokAvailable}
-            cursorAvailable={cursorAvailable}
-            providerGroups={providerGroups}
-            participants={participants}
-            hasLeadership={hasLeadership}
-            bossmanParticipantId={configuredAuthority.bossmanParticipantId}
-            captainParticipantIds={configuredAuthority.captainParticipantIds}
-            captainAssignmentDisabled={
-              configuredAuthority.captainParticipantIds.length >= MAX_ENSEMBLE_CAPTAINS
-            }
-            bossmanAutoApprovals={chat.ensemble?.bossmanAutoApprovals}
-            initialProvider={
-              participants.find((participant) => participant.id === selectedParticipantId)
-                ?.provider ||
-              participants[participants.length - 1]?.provider ||
-              'codex'
-            }
-            onAdd={addParticipant}
-          />
+          {/*
+            Removing, renaming and seat details live in the composer model
+            picker's roster strip. `+` adds a seat on the selected seat's
+            model and opens that picker on it.
+          */}
           <button
             type="button"
-            className="ensemble-above-remove-participant"
-            onClick={() => {
-              if (selectedParticipantId) removeParticipant(selectedParticipantId)
-            }}
-            disabled={
-              !selectedParticipantId ||
-              !canMutateLiveRoster ||
-              (isTeam && participants.length <= 1) ||
-              selectedParticipantId === configuredAuthority.bossmanParticipantId ||
-              (!isTeam && (isRoundRunning
-                ? participants.length <= 1
-                : participants.length <= MIN_ENSEMBLE_PARTICIPANTS && !onCollapseToSolo))
-            }
+            className="ensemble-above-add-participant"
+            onClick={quickAddParticipant}
+            disabled={!canAddParticipant || resolveEnsembleAddProviderGroups(providerGroups, grokAvailable, cursorAvailable).length === 0}
             title={
-              !selectedParticipantId
-                ? 'Select a participant chip first.'
-                : selectedParticipantId === configuredAuthority.bossmanParticipantId
-                  ? 'Assign another Boss before removing this participant.'
-                : isTeam
-                  ? participants.length <= 1
-                    ? 'A Team must retain one participant.'
-                    : isRoundRunning
-                      ? 'Remove this teammate from the live roster. An executing seat is removed when its current execution finishes.'
-                      : 'Remove the selected teammate.'
-                  : isRoundRunning
-                  ? participants.length <= 1
-                    ? 'A Panel must retain one participant.'
-                    : 'Remove this participant from the live roster. An executing seat is removed when its current execution finishes.'
-                  : participants.length <= MIN_ENSEMBLE_PARTICIPANTS
-                    ? 'Removing this leaves no Panel — the thread switches Panel off and continues with the remaining agent.'
-                    : 'Remove the selected participant'
+              canAddParticipant &&
+              resolveEnsembleAddProviderGroups(providerGroups, grokAvailable, cursorAvailable).length === 0
+                ? 'Connect a provider before adding a participant.'
+                : editor.addTitle
             }
-            aria-label={`Remove selected ${modeLabel} participant`}
+            aria-label={`Add ${modeLabel} participant`}
           >
-            −
+            +
           </button>
         </div>
         <div className="ensemble-above-row-actions">
@@ -1747,602 +1057,7 @@ export function EnsembleParticipantsAboveRow({
   )
 }
 
-export function EnsembleAddParticipantButton({
-  disabled,
-  peerOnly = false,
-  addDisabled = false,
-  title,
-  composerStyle,
-  grokAvailable,
-  cursorAvailable,
-  providerGroups,
-  participants,
-  hasLeadership,
-  bossmanParticipantId,
-  captainParticipantIds,
-  captainAssignmentDisabled,
-  bossmanAutoApprovals,
-  initialProvider,
-  onAdd,
-  customTrigger,
-  popoverClassName,
-  managementContent
-}: {
-  disabled: boolean
-  peerOnly?: boolean
-  addDisabled?: boolean
-  title: string
-  composerStyle: ComposerStyle
-  grokAvailable: boolean
-  cursorAvailable: boolean
-  providerGroups?: readonly CombinedModelPickerProviderGroup[]
-  participants: EnsembleParticipant[]
-  hasLeadership: boolean
-  bossmanParticipantId?: string
-  captainParticipantIds: readonly string[]
-  captainAssignmentDisabled: boolean
-  bossmanAutoApprovals?: NonNullable<ChatRecord['ensemble']>['bossmanAutoApprovals']
-  initialProvider: ProviderId
-  onAdd: (configuration: EnsembleParticipantAddDraft) => void
-  customTrigger?: CombinedModelPickerCustomTrigger
-  popoverClassName?: string
-  managementContent?: ReactNode
-}): React.JSX.Element {
-  const availableProviderGroups = useMemo(
-    () => resolveEnsembleAddProviderGroups(providerGroups, grokAvailable, cursorAvailable),
-    [cursorAvailable, grokAvailable, providerGroups]
-  )
-  const pickerDisabled =
-    disabled || (availableProviderGroups.length === 0 && managementContent === undefined)
-  const addCommitDisabled = pickerDisabled || addDisabled || availableProviderGroups.length === 0
-  const duplicableProviderIds = useMemo(
-    () =>
-      new Set(
-        availableProviderGroups
-          .filter((group) => group.modelOptions.some((option) => !option.disabled))
-          .map((group) => group.provider)
-      ),
-    [availableProviderGroups]
-  )
-  const resolvedInitialProvider = availableProviderGroups.some(
-    (group) => group.provider === initialProvider
-  )
-    ? initialProvider
-    : availableProviderGroups[0]?.provider || 'codex'
-  const [draft, setDraft] = useState<EnsembleParticipantAddConfiguration>(() =>
-    createEnsembleParticipantAddConfiguration(
-      resolvedInitialProvider,
-      undefined,
-      availableProviderGroups
-    )
-  )
-  const initialDetails = createEnsembleParticipantAddDetails(
-    resolvedInitialProvider,
-    participants,
-    bossmanAutoApprovals
-  )
-  const [detailsDraft, setDetailsDraft] = useState<EnsembleParticipantAddDetails>(initialDetails)
-  const [rolePresetId, setRolePresetId] = useState(() => resolveRolePresetId(initialDetails.role))
-  const [duplicateSourceId, setDuplicateSourceId] = useState<string | null>(null)
-  const displayProviderGroups = useMemo(
-    () =>
-      availableProviderGroups.map((group) =>
-        group.provider !== 'antigravity' || draft.provider !== 'antigravity'
-          ? group
-          : {
-              ...group,
-              modelOptions: group.modelOptions.map((option) =>
-                option.antigravityVariants?.some((variant) => variant.id === draft.model)
-                  ? { ...option, id: draft.model }
-                  : option
-              )
-            }
-      ),
-    [availableProviderGroups, draft.model, draft.provider]
-  )
-  const selectedGroup =
-    displayProviderGroups.find((group) => group.provider === draft.provider) ||
-    displayProviderGroups[0]
-  const selectedDefaults = getEnsembleModelDefaults(draft.provider)
-  const reasoningOptions = useMemo(
-    () =>
-      getEnsembleAddReasoningOptions(
-        draft.provider,
-        draft.model,
-        availableProviderGroups
-      ),
-    [availableProviderGroups, draft.model, draft.provider]
-  )
-  const selectedReasoning =
-    draft.provider === 'antigravity'
-      ? draft.reasoningEffort === 'ultraTask'
-        ? 'ultraTask'
-        : (antigravityEffortForModelId(draft.model) ?? '')
-      : draft.provider === 'kimi'
-        ? resolveKimiReasoningPickerSelection(draft.model, draft.reasoningEffort)
-        : draft.reasoningEffort || ''
-  const fastModeEnabled =
-    draft.provider === 'codex'
-      ? draft.serviceTier === 'fast'
-      : draft.provider === 'grok'
-        ? true
-        : draft.provider === 'antigravity' && FAST_MODEL_IDS.has(draft.model)
-          ? true
-          : Boolean(draft.fastModeEnabled)
-
-  const resetDraft = useCallback(
-    (
-      provider: ProviderId,
-      roleSources: ReadonlyArray<Pick<EnsembleParticipant, 'role'>> = participants
-    ) => {
-      const nextDetails = createEnsembleParticipantAddDetails(
-        provider,
-        roleSources,
-        bossmanAutoApprovals
-      )
-      setDraft(
-        createEnsembleParticipantAddConfiguration(provider, undefined, availableProviderGroups)
-      )
-      setDetailsDraft(nextDetails)
-      setRolePresetId(resolveRolePresetId(nextDetails.role))
-      setDuplicateSourceId(null)
-    },
-    [availableProviderGroups, bossmanAutoApprovals, participants]
-  )
-
-  const handleOpenChange = useCallback(
-    (open: boolean) => {
-      if (open) resetDraft(resolvedInitialProvider)
-    },
-    [resetDraft, resolvedInitialProvider]
-  )
-  const handleProviderModelSelection = useCallback(
-    (provider: ProviderId, model: string) => {
-      setDuplicateSourceId(null)
-      if (provider !== draft.provider) {
-        setDetailsDraft((current) =>
-          retargetEnsembleParticipantAddDetails(
-            current,
-            draft.provider,
-            provider,
-            participants,
-            bossmanAutoApprovals
-          )
-        )
-      }
-      setDraft((current) =>
-        createEnsembleParticipantAddConfiguration(
-          provider,
-          model,
-          availableProviderGroups,
-          current
-        )
-      )
-    },
-    [availableProviderGroups, bossmanAutoApprovals, draft.provider, participants]
-  )
-  const handleReasoningSelection = useCallback(
-    (value: string) => {
-      setDuplicateSourceId(null)
-      setDraft((current) =>
-        applyEnsembleAddReasoningSelection(current, value, availableProviderGroups)
-      )
-    },
-    [availableProviderGroups]
-  )
-  const handleToggleFastMode = useCallback(() => {
-    setDuplicateSourceId(null)
-    setDraft((current) => {
-      if (current.provider === 'codex') {
-        const nextFast = current.serviceTier !== 'fast'
-        return {
-          ...current,
-          fastModeEnabled: nextFast,
-          serviceTier: nextFast ? 'fast' : ''
-        }
-      }
-      if (current.provider === 'cursor') {
-        if (current.model === 'composer-2.5' || current.model === 'composer-2.5-fast') {
-          const nextModel =
-            current.model === 'composer-2.5-fast' ? 'composer-2.5' : 'composer-2.5-fast'
-          return createEnsembleParticipantAddConfiguration(
-            'cursor',
-            nextModel,
-            availableProviderGroups
-          )
-        }
-        return { ...current, fastModeEnabled: !current.fastModeEnabled }
-      }
-      if (current.provider === 'kimi') {
-        const nextFast = !current.fastModeEnabled
-        return {
-          ...current,
-          fastModeEnabled: nextFast,
-          serviceTier: nextFast ? 'fast' : 'standard'
-        }
-      }
-      return { ...current, fastModeEnabled: !current.fastModeEnabled }
-    })
-  }, [availableProviderGroups])
-
-  const patchDetails = useCallback(
-    (patch: Partial<EnsembleParticipantAddDetails>) => {
-      setDuplicateSourceId(null)
-      setDetailsDraft((current) => {
-        const next = { ...current, ...patch }
-        if (patch.stageRole === 'background' && next.authority !== 'agent') {
-          next.authority = 'agent'
-          if (!hasLeadership) next.autoApprovalsEnabled = false
-        }
-        return next
-      })
-    },
-    [hasLeadership]
-  )
-
-  const handleAutoApprovalsChange = useCallback(
-    (enabled: boolean) => {
-      if (!enabled) {
-        patchDetails({ autoApprovalsEnabled: false })
-        return
-      }
-      if (detailsDraft.autoApprovalsConfirmedAt) {
-        patchDetails({ autoApprovalsEnabled: true })
-        return
-      }
-      const confirmed = window.confirm(BOSS_AUTO_APPROVAL_CONSENT_MESSAGE)
-      if (!confirmed) return
-      patchDetails({
-        autoApprovalsEnabled: true,
-        autoApprovalsConfirmedAt: new Date().toISOString()
-      })
-    },
-    [detailsDraft.autoApprovalsConfirmedAt, patchDetails]
-  )
-
-  const handleRolePresetIdChange = useCallback((nextRolePresetId: string) => {
-    setDuplicateSourceId(null)
-    setRolePresetId(nextRolePresetId)
-  }, [])
-
-  const commitDraft = useCallback((): boolean => {
-    if (addCommitDisabled) return false
-    const details = peerOnly
-      ? { ...createEnsembleParticipantAddDetails(draft.provider, participants), instructions: '' }
-      : detailsDraft
-    onAdd({ ...draft, ...details })
-    return true
-  }, [addCommitDisabled, detailsDraft, draft, onAdd, participants, peerOnly])
-
-  const handleAddAnother = useCallback(() => {
-    if (!commitDraft()) return
-    resetDraft(draft.provider, [...participants, { role: detailsDraft.role }])
-  }, [commitDraft, detailsDraft.role, draft.provider, participants, resetDraft])
-
-  const handleDuplicate = useCallback(
-    (participant: EnsembleParticipant) => {
-      if (!duplicableProviderIds.has(participant.provider)) return
-      const sourceAuthority: EnsembleParticipantAuthority =
-        participant.id === bossmanParticipantId
-          ? 'boss'
-          : captainParticipantIds.includes(participant.id) && !captainAssignmentDisabled
-            ? 'captain'
-            : 'agent'
-      const duplicateDraft = createEnsembleParticipantDuplicateDraft(
-        participant,
-        participants,
-        sourceAuthority,
-        bossmanAutoApprovals,
-        availableProviderGroups
-      )
-      setDraft({
-        provider: duplicateDraft.provider,
-        model: duplicateDraft.model,
-        reasoningEffort: duplicateDraft.reasoningEffort,
-        fastModeEnabled: duplicateDraft.fastModeEnabled,
-        thinkingEnabled: duplicateDraft.thinkingEnabled,
-        serviceTier: duplicateDraft.serviceTier
-      })
-      setDetailsDraft({
-        enabled: duplicateDraft.enabled,
-        authority: duplicateDraft.authority,
-        autoApprovalsEnabled: duplicateDraft.autoApprovalsEnabled,
-        autoApprovalsConfirmedAt: duplicateDraft.autoApprovalsConfirmedAt,
-        stageRole: duplicateDraft.stageRole,
-        role: duplicateDraft.role,
-        instructions: duplicateDraft.instructions
-      })
-      setRolePresetId(resolveRolePresetId(duplicateDraft.role))
-      setDuplicateSourceId(participant.id)
-    },
-    [
-      availableProviderGroups,
-      bossmanAutoApprovals,
-      bossmanParticipantId,
-      captainAssignmentDisabled,
-      captainParticipantIds,
-      duplicableProviderIds,
-      participants
-    ]
-  )
-
-  return (
-    <CombinedModelPicker
-      provider={draft.provider}
-      composerStyle={composerStyle}
-      modelOptions={selectedGroup?.modelOptions || selectedDefaults.modelOptions}
-      selectedModelId={draft.model}
-      onSelectModel={(model) => handleProviderModelSelection(draft.provider, model)}
-      providerGroups={displayProviderGroups}
-      onSelectProviderModel={handleProviderModelSelection}
-      reasoningOptions={reasoningOptions}
-      selectedReasoning={selectedReasoning}
-      onSelectReasoning={handleReasoningSelection}
-      codexReasoningEffort={draft.provider === 'codex' ? draft.reasoningEffort : undefined}
-      claudeReasoningEffort={draft.provider === 'claude' ? draft.reasoningEffort : undefined}
-      grokReasoningEffort={draft.provider === 'grok' ? draft.reasoningEffort : undefined}
-      cursorReasoningEffort={draft.provider === 'cursor' ? draft.reasoningEffort : undefined}
-      kimiThinkingEnabled={draft.provider === 'kimi' ? draft.thinkingEnabled : undefined}
-      kimiReasoningEffort={draft.provider === 'kimi' ? draft.reasoningEffort : undefined}
-      fastModeCapableModelIds={
-        selectedGroup?.fastModeCapableModelIds || selectedDefaults.fastModeCapableModelIds
-      }
-      fastModeEnabled={fastModeEnabled}
-      onToggleFastMode={
-        draft.provider === 'codex' ||
-        draft.provider === 'claude' ||
-        draft.provider === 'kimi' ||
-        draft.provider === 'cursor'
-          ? handleToggleFastMode
-          : undefined
-      }
-      disabled={pickerDisabled}
-      repositionOnScroll
-      topContent={peerOnly ? undefined : (
-        <EnsembleAddParticipantFields
-          provider={draft.provider}
-          participants={participants}
-          details={detailsDraft}
-          rolePresetId={rolePresetId}
-          hasLeadership={hasLeadership || detailsDraft.authority !== 'agent'}
-          captainAssignmentDisabled={captainAssignmentDisabled}
-          disabled={pickerDisabled}
-          onDetailsChange={patchDetails}
-          onRolePresetIdChange={handleRolePresetIdChange}
-          onAutoApprovalsChange={handleAutoApprovalsChange}
-        />
-      )}
-      bottomContent={
-        participants.length > 0 || managementContent ? (
-          <div className="ensemble-add-participant-bottom-row">
-            {participants.length > 0 ? (
-              <EnsembleParticipantDuplicateRow
-                participants={participants}
-                selectedSourceId={duplicateSourceId}
-                duplicableProviderIds={duplicableProviderIds}
-                disabled={pickerDisabled}
-                onDuplicate={handleDuplicate}
-              />
-            ) : null}
-            {managementContent ? (
-              <div className="ensemble-add-participant-management-action">{managementContent}</div>
-            ) : null}
-          </div>
-        ) : undefined
-      }
-      popoverClassName={`is-ensemble-add-participant${
-        popoverClassName ? ` ${popoverClassName}` : ''
-      }`}
-      dialogAriaLabel={`Configure and add ${peerOnly ? 'Team' : 'Panel'} participant`}
-      customTrigger={
-        customTrigger || {
-          className: 'ensemble-above-add-participant',
-          content: '+',
-          title:
-            !disabled && availableProviderGroups.length === 0
-              ? 'Connect a provider before adding a participant.'
-              : title,
-          ariaLabel: `Add ${peerOnly ? 'Team' : 'Panel'} participant`
-        }
-      }
-      confirmActions={[
-        {
-          label: 'Add',
-          onConfirm: handleAddAnother,
-          disabled: addCommitDisabled,
-          keepOpen: true
-        },
-        {
-          label: 'Done',
-          onConfirm: commitDraft,
-          disabled: pickerDisabled,
-          submitOnEnter: true
-        }
-      ]}
-      onOpenChange={handleOpenChange}
-    />
-  )
-}
-
-export function EnsembleParticipantDuplicateRow({
-  participants,
-  selectedSourceId,
-  duplicableProviderIds,
-  disabled,
-  onDuplicate
-}: {
-  participants: readonly EnsembleParticipant[]
-  selectedSourceId: string | null
-  duplicableProviderIds?: ReadonlySet<ProviderId>
-  disabled: boolean
-  onDuplicate: (participant: EnsembleParticipant) => void
-}): React.JSX.Element {
-  return (
-    <div className="ensemble-add-participant-duplicate-row">
-      <span className="ensemble-add-participant-duplicate-label">Duplicate</span>
-      <div
-        className="ensemble-add-participant-duplicate-list"
-        aria-label="Duplicate configuration from an existing participant"
-      >
-        {participants.map((participant) => {
-          const role = participant.role || getProviderName(participant.provider)
-          const model = participant.model
-            ? humaniseModelId(participant.provider, participant.model)
-            : getProviderName(participant.provider)
-          const selected = participant.id === selectedSourceId
-          const providerHue = resolveProviderHueClass(participant.provider, participant.model)
-          const providerUnavailable =
-            duplicableProviderIds !== undefined && !duplicableProviderIds.has(participant.provider)
-          return (
-            <button
-              key={participant.id}
-              type="button"
-              className={`ensemble-add-participant-duplicate-chip${selected ? ' is-selected' : ''}`}
-              data-participant-id={participant.id}
-              data-provider={participant.provider}
-              style={
-                {
-                  '--duplicate-participant-accent': `var(--provider-${providerHue}-color, var(--accent))`
-                } as React.CSSProperties
-              }
-              disabled={disabled || providerUnavailable}
-              aria-pressed={selected}
-              aria-label={
-                providerUnavailable
-                  ? `Cannot duplicate configuration from ${role}: provider unavailable`
-                  : `Duplicate configuration from ${role}`
-              }
-              title={
-                providerUnavailable
-                  ? `${getProviderName(participant.provider)} is not available for a new participant.`
-                  : `Copy ${role}'s picker configuration into this new participant draft.`
-              }
-              onClick={() => onDuplicate(participant)}
-            >
-              <ProviderBrandLogoIcon
-                provider={participant.provider}
-                accentProvider={providerHue}
-                wrapperClassName="ensemble-add-participant-duplicate-provider"
-              />
-              <span className="ensemble-add-participant-duplicate-role">{role}</span>
-              <span className="ensemble-add-participant-duplicate-model">{model}</span>
-            </button>
-          )
-        })}
-      </div>
-    </div>
-  )
-}
-
-export function EnsembleAddParticipantFields({
-  provider,
-  participants,
-  details,
-  rolePresetId,
-  hasLeadership,
-  captainAssignmentDisabled,
-  disabled,
-  onDetailsChange,
-  onRolePresetIdChange,
-  onAutoApprovalsChange
-}: {
-  provider: ProviderId
-  participants: EnsembleParticipant[]
-  details: EnsembleParticipantAddDetails
-  rolePresetId: string
-  hasLeadership: boolean
-  captainAssignmentDisabled: boolean
-  disabled: boolean
-  onDetailsChange: (patch: Partial<EnsembleParticipantAddDetails>) => void
-  onRolePresetIdChange: (presetId: string) => void
-  onAutoApprovalsChange: (enabled: boolean) => void
-}): React.JSX.Element {
-  const instructionsTextareaRef = useRef<HTMLTextAreaElement | null>(null)
-  const instructionsContextMenu = useComposerTextareaContextMenu()
-  const participantLabel = getProviderName(provider)
-
-  return (
-    <div className="ensemble-add-participant-fields">
-      <div className="ensemble-add-participant-fields-primary">
-        <EnsembleParticipantAuthorityControls
-          participantLabel={participantLabel}
-          enabled={details.enabled}
-          authority={details.authority}
-          backgroundRestricted={details.stageRole === 'background'}
-          captainAssignmentDisabled={captainAssignmentDisabled}
-          hasLeadership={hasLeadership}
-          autoApprovalsEnabled={details.autoApprovalsEnabled}
-          locked={disabled}
-          onEnabledChange={(enabled) => onDetailsChange({ enabled })}
-          onAuthorityChange={(authority) => onDetailsChange({ authority })}
-          onAutoApprovalsChange={onAutoApprovalsChange}
-        />
-        <EnsembleParticipantStageControl
-          participantLabel={participantLabel}
-          stageRole={details.stageRole}
-          locked={disabled}
-          onStageRoleChange={(stageRole) => onDetailsChange({ stageRole })}
-        />
-        <label className="ensemble-above-overflow-role">
-          <span className="ensemble-above-overflow-label">Role</span>
-          <select
-            className="ensemble-above-overflow-role-picker"
-            value={rolePresetId}
-            disabled={disabled}
-            onChange={(event) => {
-              const nextPresetId = event.target.value
-              onRolePresetIdChange(nextPresetId)
-              const presetLabel = roleLabelForPresetId(nextPresetId)
-              if (presetLabel) onDetailsChange({ role: presetLabel })
-            }}
-          >
-            {ENSEMBLE_ROLE_PRESETS.map((preset) => (
-              <option key={preset.id} value={preset.id} title={preset.description}>
-                {preset.label}
-              </option>
-            ))}
-            <option value={ENSEMBLE_ROLE_PRESET_CUSTOM}>Custom…</option>
-          </select>
-          {rolePresetId === ENSEMBLE_ROLE_PRESET_CUSTOM ? (
-            <input
-              type="text"
-              value={details.role}
-              disabled={disabled}
-              onChange={(event) => onDetailsChange({ role: event.target.value })}
-              placeholder={`${participantLabel} role`}
-            />
-          ) : null}
-        </label>
-      </div>
-      <EnsembleBriefEditor
-        label="Goal / brief"
-        value={details.instructions}
-        participants={participants}
-        disabled={disabled}
-        rows={5}
-        editorClassName="ensemble-above-overflow-instructions ensemble-add-participant-brief"
-        labelClassName="ensemble-above-overflow-label"
-        textareaClassName="ensemble-above-overflow-instructions-field"
-        textareaRef={instructionsTextareaRef}
-        syncEpoch={`add:${provider}:${participants.length}`}
-        onChange={(instructions) => onDetailsChange({ instructions })}
-        onContextMenu={instructionsContextMenu.handleContextMenu}
-        placeholder="Optional focus for this participant's turns…"
-      />
-      <ComposerTextareaContextMenu
-        anchor={instructionsContextMenu.anchor}
-        spellcheckContext={instructionsContextMenu.spellcheckContext}
-        textareaRef={instructionsTextareaRef}
-        onValueChange={(instructions) => onDetailsChange({ instructions })}
-        onOpenFromElectron={instructionsContextMenu.openContextMenu}
-        onClose={() => instructionsContextMenu.setAnchor(null)}
-      />
-    </div>
-  )
-}
-
 interface ParticipantChipProps {
-  peerOnly?: boolean
   participant: EnsembleParticipant
   mentionParticipants: EnsembleParticipant[]
   /** One-based order in the sorted roster; this is the normal dispatch order. */
@@ -2365,11 +1080,6 @@ interface ParticipantChipProps {
   isDragOver: boolean
   isDragging: boolean
   overflowOpen: boolean
-  /* 2026-08 tactile roles — compact permissions-style seat-role picker,
-   * opened by double-clicking the chip. Mutually exclusive with the
-   * (currently unused) legacy overflow popover. */
-  rolePickerOpen: boolean
-  onCloseRolePicker: () => void
   onClick: () => void
   /* 1.0.5-EW22 — `onToggleOverflow` removed; the parent now toggles
    * overflowOpenId directly when the user clicks an already-selected
@@ -2443,9 +1153,6 @@ function ParticipantChip({
   isDragOver,
   isDragging,
   overflowOpen,
-  rolePickerOpen,
-  peerOnly = false,
-  onCloseRolePicker,
   onClick,
   onCloseOverflow,
   onPatch,
@@ -2788,32 +1495,7 @@ function ParticipantChip({
         strip's overflow — app-global CSS tokens only, per the other
         body-portaled composer popovers.
       */}
-      {/*
-        2026-08 tactile roles — double-clicking a chip opens this compact
-        permissions-style seat-role picker (Enabled / Auto, then Boss /
-        Captain / Agent, a divider, then Scout / Work / Review / BG).
-        Rendered inside the chip like the legacy overflow popover so it
-        inherits the anchor + unmount-on-chip-unmount behavior.
-      */}
-      {rolePickerOpen && (
-        <EnsembleChipRolePicker
-          anchor={chipAnchor}
-          peerOnly={peerOnly}
-          participant={participant}
-          mentionParticipants={mentionParticipants}
-          isBossman={isBossman}
-          isSecondInCommand={isSecondInCommand}
-          captainAssignmentDisabled={captainAssignmentDisabled}
-          hasLeadership={hasLeadership}
-          autoApprovalsEnabled={autoApprovalsEnabled}
-          onPatch={onPatch}
-          onSetAuthority={onSetAuthority}
-          onToggleBossmanAutoApprovals={onToggleBossmanAutoApprovals}
-          locked={locked}
-          onClose={onCloseRolePicker}
-        />
-      )}
-      {tooltipPosition && !overflowOpen && !rolePickerOpen && !isDragging
+      {tooltipPosition && !overflowOpen && !isDragging
         ? createPortal(
             <div
               className={`ensemble-above-chip-tooltip provider-${providerClass}`}
@@ -3151,9 +1833,8 @@ export function resolveEnsembleChipRolePickerRows({
   }
 }
 
-interface EnsembleChipRolePickerProps {
+interface EnsembleSeatSettingsPanelProps {
   peerOnly?: boolean
-  anchor: HTMLElement | null
   participant: EnsembleParticipant
   /** Roster used to resolve @mentions typed into the brief editor. */
   mentionParticipants: EnsembleParticipant[]
@@ -3169,7 +1850,8 @@ interface EnsembleChipRolePickerProps {
   ) => void
   onToggleBossmanAutoApprovals: (enabled: boolean) => void
   locked: boolean
-  onClose: () => void
+  /** The roster strip owns the name in its own row; standalone uses may show it here. */
+  showNameField?: boolean
 }
 
 interface EnsembleChipNameFieldProps {
@@ -3178,6 +1860,10 @@ interface EnsembleChipNameFieldProps {
   providerLabel: string
   locked: boolean
   onPatch: (patch: Partial<EnsembleParticipant>) => void
+  /** `inline` is the roster strip's one-line "Name [field]" row. */
+  variant?: 'stacked' | 'inline'
+  /** Focus and select the name on mount (a chip double-click opened the picker). */
+  autoFocus?: boolean
 }
 
 interface EnsembleChipBriefFieldProps {
@@ -3209,7 +1895,9 @@ export function EnsembleChipNameField({
   name,
   providerLabel,
   locked,
-  onPatch
+  onPatch,
+  variant = 'stacked',
+  autoFocus = false
 }: EnsembleChipNameFieldProps): React.JSX.Element {
   const [nameDraft, setNameDraft] = useState(name)
   const onPatchRef = useRef(onPatch)
@@ -3246,12 +1934,20 @@ export function EnsembleChipNameField({
   }, [commitName])
 
   return (
-    <label className="ensemble-chip-role-picker-name">
-      <span className="ensemble-above-overflow-label">Edit name</span>
+    <label
+      className={
+        variant === 'inline' ? 'ensemble-roster-name-field' : 'ensemble-chip-role-picker-name'
+      }
+    >
+      <span className="ensemble-above-overflow-label">
+        {variant === 'inline' ? 'Name' : 'Edit name'}
+      </span>
       <input
         type="text"
         value={nameDraft}
         disabled={locked}
+        autoFocus={autoFocus && !locked}
+        onFocus={autoFocus ? (event) => event.currentTarget.select() : undefined}
         data-composer-control="participant-name"
         aria-label={`Edit name for ${providerLabel}`}
         placeholder={`${providerLabel} name`}
@@ -3421,83 +2117,18 @@ export function EnsembleChipBriefField({
 }
 
 /**
- * 2026-08 tactile roles — the compact seat-role picker that opens when the
- * user double-clicks a participant chip in the above row.
+ * A seat's settings: Enabled and Auto quick toggles (existing pill styles),
+ * then a vertical authority list (Boss / Captain / Agent), a divider, the
+ * stage list (Any / Scout / Work / Review / BG), and the seat's brief. A Team
+ * seat shows only Enabled and the brief.
  *
- * Visual contract: identical frosted-glass material to the composer's
- * permissions/approval popover. That is achieved by REUSING the
- * `.composer-combined-picker-popover` shell class (glass bg + backdrop
- * material tokens, sheen/refraction pseudo-elements, degrade chain, and the
- * 10060 portaled band all come along for free) with a narrow
- * `.ensemble-chip-role-picker` modifier for geometry. Rows reuse
- * `.composer-combined-picker-row` so hover/selected/disabled states match
- * the permissions list exactly.
- *
- * Layout: participant name, Enabled + Auto quick toggles (existing pill
- * styles), then a vertical authority list (Boss / Captain / Agent), a divider,
- * then the stage list (Any / Scout / Work / Review / BG).
+ * This used to be a flyout opened by double-clicking a chip. It now renders
+ * in place inside the composer model picker's roster strip ("Seat details"),
+ * so one picker edits a seat's name, model and settings. Rows reuse
+ * `.composer-combined-picker-row`, so hover/selected/disabled states match the
+ * picker they sit in.
  */
-export interface EnsembleChipRolePickerPlacement {
-  readonly left: number
-  readonly top: number
-  readonly above: boolean
-  /** The space available on the chosen side; the flyout is clamped to it. */
-  readonly maxHeight: number
-}
-
-/**
- * Where the compact picker's flyout opens, and how tall it may be.
- *
- * The flyout opens BELOW its chip (the strip sits above the composer, so
- * downward is the natural reading direction) and flips ABOVE when the space
- * underneath cannot hold its content — which is the common case now that the
- * picker also carries the participant's brief editor.
- *
- * Either way it must stay inside the viewport. The stylesheet's
- * `max-height: calc(100dvh - 16px)` bounds the flyout against the WINDOW, not
- * against the side it opens on, so a flip in a short window — or with a tall
- * composer holding the strip near the middle of it — pushes the top of the
- * flyout (name field, authority controls) off-screen, where scrolling the
- * flyout cannot bring it back. `maxHeight` is therefore the space actually
- * available on the chosen side: the far edge lands exactly on the viewport
- * margin and the content scrolls inside it.
- */
-export function resolveEnsembleChipRolePickerPlacement(input: {
-  readonly anchorTop: number
-  readonly anchorBottom: number
-  readonly anchorLeft: number
-  readonly viewportWidth: number
-  readonly viewportHeight: number
-  readonly flyoutWidth: number
-  readonly estimatedHeight: number
-}): EnsembleChipRolePickerPlacement {
-  const viewportMargin = 8
-  const belowGap = 6
-  const aboveGap = 8
-  const left = Math.max(
-    viewportMargin,
-    Math.min(input.viewportWidth - input.flyoutWidth - viewportMargin, input.anchorLeft)
-  )
-  // Room between the flyout's outer edge and the viewport edge, per side.
-  const spaceBelow = Math.max(
-    0,
-    input.viewportHeight - viewportMargin - (input.anchorBottom + belowGap)
-  )
-  const spaceAbove = Math.max(0, input.anchorTop - aboveGap - viewportMargin)
-  const fitsBelow = spaceBelow >= input.estimatedHeight
-  // Flip above when the content cannot fit underneath — but never into a gap
-  // with no room at all, which would leave a zero-height flyout.
-  const above = !fitsBelow && spaceAbove > 0
-  return {
-    left,
-    top: above ? input.anchorTop - aboveGap : input.anchorBottom + belowGap,
-    above,
-    maxHeight: above ? spaceAbove : spaceBelow
-  }
-}
-
-export function EnsembleChipRolePicker({
-  anchor,
+export function EnsembleSeatSettingsPanel({
   peerOnly = false,
   participant,
   mentionParticipants,
@@ -3510,75 +2141,8 @@ export function EnsembleChipRolePicker({
   onSetAuthority,
   onToggleBossmanAutoApprovals,
   locked,
-  onClose
-}: EnsembleChipRolePickerProps): React.JSX.Element | null {
-  const popoverRef = useRef<HTMLDivElement | null>(null)
-  const [position, setPosition] = useState<EnsembleChipRolePickerPlacement | null>(null)
-
-  // Anchor below the chip (the strip sits above the composer, so downward
-  // is the natural reading direction); flip above when there isn't room.
-  useEffect(() => {
-    let cancelled = false
-    queueMicrotask(() => {
-      if (cancelled || !anchor) return
-      const rect = anchor.getBoundingClientRect()
-      // Wide enough for the brief textarea's preset row, matching the legacy
-      // overflow popover's 296px shell.
-      const flyoutWidth = Math.min(288, window.innerWidth - 16)
-      // Name field + toggles + 8 list rows + the brief editor (label, preset
-      // row, textarea) ≈ 600px; only used for the flip test, never as an
-      // explicit height.
-      const estimatedHeight = 600
-      setPosition(
-        resolveEnsembleChipRolePickerPlacement({
-          anchorTop: rect.top,
-          anchorBottom: rect.bottom,
-          anchorLeft: rect.left,
-          viewportWidth: window.innerWidth,
-          viewportHeight: window.innerHeight,
-          flyoutWidth,
-          estimatedHeight
-        })
-      )
-    })
-    return () => {
-      cancelled = true
-    }
-  }, [anchor])
-
-  // Capture-phase outside-mousedown + Escape close, mirroring the legacy
-  // overflow popover. Anchor-chip clicks fall through so the chip's own tap
-  // pipeline owns the toggle gesture without close/reopen flicker.
-  useEffect(() => {
-    const handleClick = (event: MouseEvent): void => {
-      const target = event.target as Node
-      if (popoverRef.current?.contains(target)) return
-      // The brief's right-click composer menu is portaled outside the
-      // picker, so a click on one of its items would otherwise close the
-      // picker underneath it — the same escape hatch the overflow popover
-      // uses.
-      if (target instanceof Element && target.closest('.composer-textarea-context-menu')) {
-        return
-      }
-      if (anchor && anchor.contains(target)) return
-      onClose()
-    }
-    const handleKey = (event: KeyboardEvent): void => {
-      if (event.key === 'Escape') {
-        event.preventDefault()
-        onClose()
-      }
-    }
-    document.addEventListener('mousedown', handleClick, true)
-    document.addEventListener('keydown', handleKey, true)
-    return () => {
-      document.removeEventListener('mousedown', handleClick, true)
-      document.removeEventListener('keydown', handleKey, true)
-    }
-  }, [onClose, anchor])
-
-  if (!position) return null
-
+  showNameField = false
+}: EnsembleSeatSettingsPanelProps): React.JSX.Element {
   const providerLabel = getProviderName(participant.provider)
   const authority: EnsembleParticipantAuthority = isBossman
     ? 'boss'
@@ -3595,30 +2159,22 @@ export function EnsembleChipRolePicker({
     locked
   })
 
-  const content = (
+  return (
     <div
-      ref={popoverRef}
-      className={`composer-combined-picker-popover ensemble-chip-role-picker provider-${resolveProviderHueClass(participant.provider, participant.model)}`}
-      style={{
-        position: 'fixed',
-        left: `${position.left}px`,
-        top: `${position.top}px`,
-        // The flyout is bounded by the space on the side it opens on, so a
-        // flip cannot push its top off-screen.
-        maxHeight: `${position.maxHeight}px`,
-        transform: position.above ? 'translateY(-100%)' : undefined
-      }}
-      role="dialog"
+      className={`ensemble-seat-settings-panel provider-${resolveProviderHueClass(participant.provider, participant.model)}`}
+      role="group"
       aria-label={`${peerOnly ? 'Team participant settings' : 'Seat roles'} for ${participant.role || providerLabel}`}
     >
       <div className="composer-combined-picker-column ensemble-chip-role-picker-column">
-        <EnsembleChipNameField
-          participantId={participant.id}
-          name={participant.role}
-          providerLabel={providerLabel}
-          locked={locked}
-          onPatch={onPatch}
-        />
+        {showNameField && (
+          <EnsembleChipNameField
+            participantId={participant.id}
+            name={participant.role}
+            providerLabel={providerLabel}
+            locked={locked}
+            onPatch={onPatch}
+          />
+        )}
         <div
           className="ensemble-above-overflow-quick-toggles ensemble-chip-role-picker-toggles"
           role="group"
@@ -3743,8 +2299,6 @@ export function EnsembleChipRolePicker({
       </div>
     </div>
   )
-
-  return createPortal(content, document.body)
 }
 
 export function EnsembleParticipantOverflowPopover({
@@ -4043,35 +2597,6 @@ export function EnsembleParticipantOverflowPopover({
   )
 
   return createPortal(content, document.body)
-}
-
-function nextParticipantId(participants: EnsembleParticipant[]): string {
-  const existing = new Set(participants.map((participant) => participant.id))
-  for (let index = participants.length + 1; index < participants.length + 32; index += 1) {
-    const id = `ensemble-participant-${index}`
-    if (!existing.has(id)) return id
-  }
-  return `ensemble-participant-${Date.now().toString(36)}`
-}
-
-function nextRoleLabel(
-  baseRole: string,
-  participants: ReadonlyArray<Pick<EnsembleParticipant, 'role'>>
-): string {
-  const base = (baseRole || 'Participant').replace(/\s+\d+$/, '').trim() || 'Participant'
-  const existing = new Set(
-    participants.map((participant) =>
-      String(participant.role || '')
-        .trim()
-        .toLowerCase()
-    )
-  )
-  if (!existing.has(base.toLowerCase())) return base
-  for (let index = 2; index < 32; index += 1) {
-    const candidate = `${base} ${index}`
-    if (!existing.has(candidate.toLowerCase())) return candidate
-  }
-  return `${base} ${participants.length + 1}`
 }
 
 /*

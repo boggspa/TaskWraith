@@ -357,6 +357,20 @@ interface CombinedModelPickerProps {
    * already-selected row — which the caller reads as "no signal".
    */
   onCloseWithHighlight?: (highlighted: UnifiedModelEntry | null) => void
+  /**
+   * Open the popover from outside the trigger. Each new value opens it once;
+   * the initial value never does. The composer bumps it when a chip
+   * double-click or the above-row `+` hands a seat to the roster strip.
+   */
+  openRequest?: number
+  /**
+   * Unified picker only: content that replaces the provider bar, search, model
+   * list and reasoning slider while set (the roster strip's Seat details and
+   * Presets views). The seat strip and footer stay.
+   */
+  bodyOverride?: ReactNode
+  /** Unified picker only: a full-width row at the bottom of the card. */
+  footerContent?: ReactNode
 }
 
 type CombinedModelPickerColumn = 'provider' | 'model' | 'reasoning'
@@ -1481,7 +1495,10 @@ export function CombinedModelPicker({
   popoverClassName,
   dialogAriaLabel,
   onOpenChange,
-  onCloseWithHighlight
+  onCloseWithHighlight,
+  openRequest,
+  bodyOverride,
+  footerContent
 }: CombinedModelPickerProps): React.JSX.Element {
   const unifiedProviderGroups = providerGroups || NO_UNIFIED_PROVIDER_GROUPS
   const isUnifiedProviderPicker = unifiedProviderGroups.length > 0
@@ -1499,6 +1516,7 @@ export function CombinedModelPicker({
   const showReasoningSidecar = true
   const hasTopContent = Boolean(topContent)
   const hasBottomContent = Boolean(bottomContent)
+  const bodyOverrideActive = isUnifiedProviderPicker && Boolean(bodyOverride)
   const stackedConfirmActions = confirmActions?.length ? confirmActions : null
   const enterConfirmAction = resolveCombinedModelPickerEnterAction(
     confirmAction,
@@ -1518,6 +1536,14 @@ export function CombinedModelPicker({
   const onCloseWithHighlightRef = useRef(onCloseWithHighlight)
   const unifiedModelRowRefs = useRef<Map<number, HTMLElement>>(new Map())
   const [open, setOpen] = useState(false)
+  // Open on request from outside the trigger (see `openRequest`). Derived
+  // during render rather than in an effect, so the popover opens in the same
+  // pass that delivered the request.
+  const [handledOpenRequest, setHandledOpenRequest] = useState(openRequest)
+  if (openRequest !== handledOpenRequest) {
+    setHandledOpenRequest(openRequest)
+    if (openRequest !== undefined && !disabled) setOpen(true)
+  }
   const [position, setPosition] = useState<{ left: number; top: number } | null>(null)
   const [focusedColumn, setFocusedColumn] = useState<CombinedModelPickerColumn>('model')
   const [providerHighlight, setProviderHighlight] = useState(0)
@@ -2146,6 +2172,9 @@ export function CombinedModelPicker({
   useEffect(() => {
     if (!open) return
     const handleArrowKey = (event: KeyboardEvent) => {
+      // A details view replaces the model list; arrows must not move a
+      // selection the user cannot see.
+      if (bodyOverrideActive) return
       const target = event.target
       const targetInsidePopover =
         target instanceof Node && Boolean(popoverRef.current?.contains(target))
@@ -2278,6 +2307,7 @@ export function CombinedModelPicker({
     }
   }, [
     open,
+    bodyOverrideActive,
     focusedColumn,
     isOllamaProviderPicker,
     isUnifiedProviderPicker,
@@ -2310,7 +2340,9 @@ export function CombinedModelPicker({
         isOllamaProviderPicker ? 'is-ollama-model-picker' : ''
       } ${isUnifiedProviderPicker ? 'is-unified-provider-picker is-unified-card-picker' : ''} ${
         hasTopContent ? 'has-top-content' : ''
-      } ${hasBottomContent ? 'has-bottom-content' : ''} ${popoverClassName || ''}`}
+      } ${hasBottomContent ? 'has-bottom-content' : ''} ${
+        bodyOverrideActive ? 'has-body-override' : ''
+      } ${popoverClassName || ''}`}
       style={{
         position: 'fixed',
         left: `${position.left}px`,
@@ -2383,7 +2415,7 @@ export function CombinedModelPicker({
           })}
         </div>
       )}
-      {isUnifiedProviderPicker && (
+      {isUnifiedProviderPicker && !bodyOverrideActive && (
         <div
           ref={providerTabsRef}
           className={`tw-picker-provider-bar composer-combined-picker-provider-tabs ${
@@ -2460,7 +2492,7 @@ export function CombinedModelPicker({
           })}
         </div>
       )}
-      {isUnifiedProviderPicker && (
+      {isUnifiedProviderPicker && !bodyOverrideActive && (
         <div className="tw-picker-search-row">
           <svg
             className="tw-picker-search-icon"
@@ -2501,6 +2533,10 @@ export function CombinedModelPicker({
           )}
         </div>
       )}
+      {/* A details view stands in for the model list, which stays mounted
+          but hidden (49-picker-roster-strip.css) so closing the view keeps
+          its scroll position and highlight. */}
+      {bodyOverrideActive && <div className="tw-picker-body-override">{bodyOverride}</div>}
       <div
         className={`composer-combined-picker-column composer-combined-picker-models ${
           isUnifiedProviderPicker ? 'is-unified-model-list is-provider-tab-panel' : ''
@@ -2896,7 +2932,7 @@ export function CombinedModelPicker({
           </>
         )}
       </div>
-      {showReasoningSidecar && isUnifiedProviderPicker && (
+      {showReasoningSidecar && isUnifiedProviderPicker && !bodyOverrideActive && (
         <>
           <HorizontalReasoningSlider
             provider={provider}
@@ -3022,6 +3058,9 @@ export function CombinedModelPicker({
             />
           ) : null}
         </div>
+      )}
+      {isUnifiedProviderPicker && footerContent && (
+        <div className="tw-picker-card-footer tw-picker-roster-footer">{footerContent}</div>
       )}
       {hasBottomContent &&
         (!isUnifiedProviderPicker ||

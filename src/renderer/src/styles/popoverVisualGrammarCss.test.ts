@@ -53,7 +53,6 @@ describe('popover visual grammar inventory', () => {
       'components/ComposerVoiceInput.tsx',
       'components/ContextMeterPopover.tsx',
       'components/CopyTranscriptButton.tsx',
-      'components/EnsembleParticipantsAboveRow.tsx',
       'components/EnsembleRosterPresetPicker.tsx',
       'components/GitHubSatellitePopover.tsx',
       'components/MainPaneActionPill.tsx',

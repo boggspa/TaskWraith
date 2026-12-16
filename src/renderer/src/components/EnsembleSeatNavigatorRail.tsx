@@ -20,20 +20,34 @@
  *     host popovers own arrow-key navigation at the document level, so
  *     tablist arrow semantics could not be honoured here.
  */
+import type { ReactNode } from 'react'
 import type { EnsembleParticipant } from '../../../main/store/types'
 import { resolveProviderHueClass } from '../lib/ollamaDisplayBrand'
 import { humaniseModelId } from '../lib/modelDisplayName'
+import { providerModelWireId } from '../../../shared/providerModelRoute'
 import { getProviderName } from './Sidebar'
 import { ProviderBrandLogoIcon } from './icons/ProviderBrandLogo'
+
+/**
+ * Keeps the selected seat in view: a seat added, or selected, past the strip's
+ * edge scrolls into it. Stable identity, so React calls it only when a chip
+ * becomes the selected one, not on every render.
+ */
+function scrollSelectedSeatIntoView(chip: HTMLButtonElement | null): void {
+  chip?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })
+}
 
 export function EnsembleSeatNavigatorRail({
   participants,
   selectedParticipantId,
-  onSelectParticipant
+  onSelectParticipant,
+  trailing
 }: {
   participants: readonly EnsembleParticipant[]
   selectedParticipantId: string | null
   onSelectParticipant: (participantId: string) => void
+  /** Controls pinned after the scrolling seat list (the roster strip's `+`, Presets, Off). */
+  trailing?: ReactNode
 }): React.JSX.Element {
   return (
     <div className="ensemble-seat-navigator-rail">
@@ -44,14 +58,17 @@ export function EnsembleSeatNavigatorRail({
       >
         {participants.map((participant) => {
           const role = participant.role || getProviderName(participant.provider)
+          // A connection-routed id (`provider-route:…:<model>`) is labelled by
+          // the model it routes to, not the route.
           const model = participant.model
-            ? humaniseModelId(participant.provider, participant.model)
+            ? humaniseModelId(participant.provider, providerModelWireId(participant.model))
             : getProviderName(participant.provider)
           const selected = participant.id === selectedParticipantId
           const providerHue = resolveProviderHueClass(participant.provider, participant.model)
           return (
             <button
               key={participant.id}
+              ref={selected ? scrollSelectedSeatIntoView : undefined}
               type="button"
               className={`ensemble-seat-navigator-chip${selected ? ' is-selected' : ''}${
                 participant.enabled ? '' : ' is-disabled-seat'
@@ -85,6 +102,7 @@ export function EnsembleSeatNavigatorRail({
           )
         })}
       </div>
+      {trailing}
     </div>
   )
 }

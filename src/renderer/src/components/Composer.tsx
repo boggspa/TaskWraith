@@ -96,7 +96,8 @@ import type {
 } from '../components/ContinuousHopsLimitChip'
 import { EnsembleParticipantsAboveRow } from '../components/EnsembleParticipantsAboveRow'
 import { EnsembleRosterPresetPicker } from '../components/EnsembleRosterPresetPicker'
-import { EnsembleSeatNavigatorRail } from '../components/EnsembleSeatNavigatorRail'
+import { useEnsembleRosterPicker } from '../components/EnsembleRosterStrip'
+import { resolveSeatIdentityFollowingProvider } from '../lib/ensembleRosterEditing'
 import { ExternalPathAboveRow } from '../components/ExternalPathAboveRow'
 import { ExternalPathGrantPromptCard } from '../components/ExternalPathGrantPromptCard'
 import { GhostCompanion } from '../components/FxLayers'
@@ -1381,24 +1382,6 @@ function ComposerInner(props: ComposerProps): React.JSX.Element {
   const isCurrentTeamChat = currentChat?.ensemble?.collaborationMode === 'team'
   const collaborationLabel = isCurrentTeamChat ? 'Team' : 'Panel'
 
-  // Seat-navigator rail — the bottomContent of BOTH per-seat composer pickers
-  // (model/reasoning + permissions). Selecting a tab drives the SAME
-  // onSelectParticipant as the above-row chips, so the active chip follows and
-  // the open popover rebinds to the chosen seat in place. Built once here so
-  // the two picker mounts can never drift. Needs a second seat to navigate to;
-  // solo ensembles keep their popovers rail-free.
-  const renderEnsembleSeatNavigatorRail = (): React.JSX.Element | null => {
-    const seatParticipants = isCurrentEnsembleChat ? currentChat?.ensemble?.participants : undefined
-    if (!seatParticipants || seatParticipants.length < 2) return null
-    return (
-      <EnsembleSeatNavigatorRail
-        participants={seatParticipants}
-        selectedParticipantId={effectiveSelectedParticipantId || null}
-        onSelectParticipant={handleSelectParticipant}
-      />
-    )
-  }
-
   const agentApprovalCardRef = useRef<HTMLDivElement | null>(null)
   /*
    * Saved custom model IDs.
@@ -2373,6 +2356,39 @@ function ComposerInner(props: ComposerProps): React.JSX.Element {
       ? ' composer-surface--native-no-above-rows'
       : ''
 
+  // Roster strip — the model picker's seat-strip slot. Selecting a seat
+  // drives the SAME onSelectParticipant as the above-row chips, so the open
+  // picker rebinds to that seat in place; `+`, `−`, the name field, Team /
+  // Panel, Off, Seat details and Presets edit the roster through the same
+  // rules as the above-row (lib/ensembleRosterEditing.ts). A solo chat gets
+  // "+ Team" / "+ Panel" in the picker's footer instead. Keep this call below
+  // every binding it reads: building the provider catalogue reads the saved
+  // custom models, and calling it above their declaration blanks the composer.
+  const rosterPicker = useEnsembleRosterPicker({
+    chat: currentChat,
+    participantProjection: isCurrentEnsembleChat ? currentComposerMentionParticipants : null,
+    selectedParticipantId: effectiveSelectedParticipantId || null,
+    onSelectParticipant: handleSelectParticipant,
+    onChatChange: commitEnsembleRosterChange,
+    onPatchParticipant: (participantId, patch) => {
+      patchEnsembleParticipantById(participantId, patch)
+    },
+    onLiveRosterMutation: (mutation) => {
+      if (!currentChat) return
+      commitEnsembleLiveRosterMutation(currentChat.appChatId, mutation)
+    },
+    onCollapseToSolo: handleCollapseEnsembleToSolo,
+    onSetCollaboration: (enabled, mode) => {
+      void handleToggleWelcomeEnsemble(enabled, mode)
+    },
+    onApplyPreset: applyEnsembleRosterPreset,
+    modeAvailable: Boolean(
+      currentChat && !isCurrentChatLinkedChild && (isEnsembleModeEnabled || isCurrentEnsembleChat)
+    ),
+    modeChangeDisabled: Boolean(isCurrentChatRunning),
+    providerGroups: buildUnifiedProviderModelGroups(false)
+  })
+
   return (
     <div
       className={`composer-area interface-${interfaceStyle}${
@@ -2846,10 +2862,10 @@ function ComposerInner(props: ComposerProps): React.JSX.Element {
                         // no in-memory runtime (e.g. post-restart).
                         void window.api.cancelEnsembleParticipantWakeup(wakeupId)
                       }}
-                      composerStyle={appearance.composerStyle}
                       grokAvailable={grokProviderAvailable}
                       cursorAvailable={cursorProviderAvailable}
                       providerGroups={buildUnifiedProviderModelGroups(false)}
+                      onOpenSeatEditor={rosterPicker.openSeatEditor}
                     />
                   )}
                   {!aboveRowsFloatAboveStack && primaryWorkspaceAboveBar}
@@ -4391,14 +4407,21 @@ function ComposerInner(props: ComposerProps): React.JSX.Element {
                           const nextModelMetadata = getProviderModelOptions(nextProvider).find(
                             (model: CodexModelOption) => model.id === nextModel
                           )
-                          updateSelectedParticipant(
-                            buildProviderModelChangeParticipantPatch(
+                          updateSelectedParticipant({
+                            ...buildProviderModelChangeParticipantPatch(
                               nextProvider,
                               nextModel,
                               nextModelMetadata,
                               selectedParticipant
+                            ),
+                            // A seat still named after its provider takes the
+                            // new provider's name; a typed name is kept.
+                            ...resolveSeatIdentityFollowingProvider(
+                              selectedParticipant,
+                              nextProvider,
+                              currentChat?.ensemble?.participants || []
                             )
-                          )
+                          })
                           return
                         }
                         void handleProviderChange(nextProvider, nextModel)
@@ -4640,7 +4663,11 @@ function ComposerInner(props: ComposerProps): React.JSX.Element {
                             fastModeEnabled={fastModeEnabledForProvider}
                             onToggleFastMode={handleToggleFastMode}
                             disabled={false}
-                            bottomContent={renderEnsembleSeatNavigatorRail()}
+                            bottomContent={rosterPicker.stripContent}
+                            bodyOverride={rosterPicker.bodyOverride}
+                            footerContent={rosterPicker.footerContent}
+                            openRequest={rosterPicker.openRequest}
+                            onOpenChange={rosterPicker.onOpenChange}
                           />
                           {!ensembleBinding &&
                             effectiveSelectedModel === 'custom' &&
