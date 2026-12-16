@@ -6,6 +6,21 @@ TaskWraith's orchestration, local history, and workspace authority stay on your
 machine, while selected cloud providers still receive the prompt and run
 context needed to answer.
 
+## 0.1.3 - 2026-12-16
+
+### Desktop
+
+- The sidebar's Code | Terminal picker adds Home, which opens Thread Home (or
+  the primary pane's Home in a split view).
+- Panel and Team rounds no longer freeze the app before the first seat runs
+  in a workspace holding a very large number of untracked files.
+- GPT-6.3 Astra shows its own usage cost estimate.
+
+### macOS download
+
+- The universal macOS installer supports Apple Silicon and Intel Macs. Download
+  the DMG and install it manually.
+
 ## 0.1.2 - 2026-12-11
 
 ### Desktop performance
