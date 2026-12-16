@@ -80,7 +80,22 @@ function toGitPath(filePath: string): string {
   return filePath.split(path.sep).join('/')
 }
 
-type SpawnGitResult = { stdout: string; stderr: string; code: number; truncated?: boolean }
+type SpawnGitResult = {
+  stdout: string
+  stderr: string
+  code: number
+  truncated?: boolean
+  timedOut?: boolean
+}
+
+/**
+ * Optional bounds for an async git child. Exceeding either kills the child and
+ * resolves with `code: -1` plus the matching flag, never with partial stdout.
+ */
+interface SpawnGitBounds {
+  maxStdoutBytes?: number
+  timeoutMs?: number
+}
 
 function gitCommandMayApplyRepositoryFilters(args: readonly string[]): boolean {
   return args[0] === 'status' || args[0] === 'diff'
@@ -101,7 +116,8 @@ function repositoryLocalFilterFailure(result: SpawnGitResult): string | null {
 
 async function spawnGitRaw(
   cwd: string,
-  args: readonly string[]
+  args: readonly string[],
+  bounds: SpawnGitBounds = {}
 ): Promise<SpawnGitResult> {
   return new Promise((resolve) => {
     const proc = spawn('git', hardenedGitCommandArgs('git', args), {
@@ -111,28 +127,62 @@ async function spawnGitRaw(
     })
     let stdout = ''
     let stderr = ''
-    proc.stdout?.on('data', (data) => {
+    let stdoutBytes = 0
+    let settled = false
+    let deadline: ReturnType<typeof setTimeout> | undefined
+    const settle = (result: SpawnGitResult): void => {
+      if (settled) return
+      settled = true
+      if (deadline) clearTimeout(deadline)
+      resolve(result)
+    }
+    const abandon = (reason: 'truncated' | 'timedOut'): void => {
+      if (settled) return
+      proc.kill()
+      settle({
+        stdout: '',
+        stderr: reason === 'truncated' ? 'git output exceeded its bound' : 'git timed out',
+        code: -1,
+        [reason]: true
+      })
+    }
+    if (bounds.timeoutMs !== undefined) {
+      deadline = setTimeout(() => abandon('timedOut'), bounds.timeoutMs)
+    }
+    proc.stdout?.on('data', (data: Buffer) => {
+      if (settled) return
+      stdoutBytes += data.length
+      if (bounds.maxStdoutBytes !== undefined && stdoutBytes > bounds.maxStdoutBytes) {
+        abandon('truncated')
+        return
+      }
       stdout += data.toString()
     })
     proc.stderr?.on('data', (data) => {
       stderr += data.toString()
     })
     proc.on('close', (code) => {
-      resolve({ stdout, stderr, code: code ?? 0 })
+      settle({ stdout, stderr, code: code ?? 0 })
     })
     proc.on('error', (err) => {
-      resolve({ stdout, stderr: err.message, code: -1 })
+      settle({ stdout, stderr: err.message, code: -1 })
     })
   })
 }
 
-async function spawnGit(cwd: string, args: readonly string[]): Promise<SpawnGitResult> {
+async function spawnGit(
+  cwd: string,
+  args: readonly string[],
+  bounds: SpawnGitBounds = {}
+): Promise<SpawnGitResult> {
   if (gitCommandMayApplyRepositoryFilters(args)) {
-    const filterCheck = await spawnGitRaw(cwd, LOCAL_GIT_FILTER_CONFIG_QUERY_ARGS)
+    const filterCheck = await spawnGitRaw(cwd, LOCAL_GIT_FILTER_CONFIG_QUERY_ARGS, {
+      ...(bounds.timeoutMs !== undefined ? { timeoutMs: bounds.timeoutMs } : {})
+    })
     const filterFailure = repositoryLocalFilterFailure(filterCheck)
     if (filterFailure) return { stdout: '', stderr: filterFailure, code: -1 }
   }
-  return spawnGitRaw(cwd, args)
+  return spawnGitRaw(cwd, args, bounds)
 }
 
 function spawnGitSyncRaw(
@@ -1030,10 +1080,23 @@ export async function captureWorkspaceSnapshot(workspace: string): Promise<Works
  * a repository, has no commit to diff against, or git errors. A missing stanza
  * is honest; a stanza reading `+0/-0` because git failed is a lie the panel
  * would act on.
+ *
+ * The sample is BOUNDED and its file reads are async, because it runs on
+ * Electron main before every Ensemble seat dispatch. It used to read every
+ * untracked file synchronously with no cap: a workspace holding 632k untracked
+ * playtest captures froze the whole app for minutes before the Boss's first
+ * turn could even launch. Past any limit in `WORKSPACE_CHURN_SAMPLE_LIMITS` the
+ * sample is declined (`null`) rather than truncated — a partial untracked set
+ * subtracted against a later sample would invent "decreased" paths.
  */
 export async function sampleWorkspaceChurn(
-  workspace: string
+  workspace: string,
+  limitOverrides: Partial<WorkspaceChurnSampleLimits> = {}
 ): Promise<WorkspaceChurnSample | null> {
+  const limits: WorkspaceChurnSampleLimits = {
+    ...WORKSPACE_CHURN_SAMPLE_LIMITS,
+    ...limitOverrides
+  }
   let scope: Awaited<ReturnType<typeof resolveGitWorkspaceScope>>
   try {
     scope = await resolveGitWorkspaceScope(workspace)
@@ -1042,44 +1105,122 @@ export async function sampleWorkspaceChurn(
   }
   if (!scope) return null
   const pathspec = workspacePathspec(scope.workspacePrefix)
+  const gitBounds: SpawnGitBounds = {
+    maxStdoutBytes: limits.maxGitOutputBytes,
+    timeoutMs: limits.gitTimeoutMs
+  }
 
-  const numstat = await spawnGit(scope.repoRoot, [
-    'diff',
-    '--numstat',
-    '--no-ext-diff',
-    '--no-textconv',
-    'HEAD',
-    ...pathspec
-  ])
+  const numstat = await spawnGit(
+    scope.repoRoot,
+    ['diff', '--numstat', '--no-ext-diff', '--no-textconv', 'HEAD', ...pathspec],
+    gitBounds
+  )
   // An unborn HEAD (no commits yet) fails here rather than reporting the whole
   // tree as additions. Nothing to baseline against, so decline the sample.
   if (numstat.code !== 0) return null
 
-  const status = await spawnGit(scope.repoRoot, [
-    'status',
-    '--porcelain=v1',
-    '-z',
-    '--untracked-files=all',
-    ...pathspec
-  ])
-  const untracked: WorkspaceChurnSample['untracked'] = {}
-  if (status.code === 0) {
-    for (const entry of parseGitStatusZ(status.stdout)) {
-      if (classifyStatus(entry.statusCode) !== 'untracked') continue
-      if (!entry.filePath || isNoiseFile(entry.filePath)) continue
-      untracked[entry.filePath] = countUntrackedFileLines(path.join(scope.repoRoot, entry.filePath))
-    }
+  const status = await spawnGit(
+    scope.repoRoot,
+    ['status', '--porcelain=v1', '-z', '--untracked-files=all', ...pathspec],
+    gitBounds
+  )
+  // Without the status read the untracked set is unknown, and an empty set
+  // would subtract as every baseline file having vanished.
+  if (status.code !== 0) return null
+
+  const untrackedPaths: string[] = []
+  for (const entry of parseGitStatusZ(status.stdout)) {
+    if (classifyStatus(entry.statusCode) !== 'untracked') continue
+    if (!entry.filePath || isNoiseFile(entry.filePath)) continue
+    untrackedPaths.push(entry.filePath)
+    if (untrackedPaths.length > limits.maxUntrackedFiles) return null
   }
+  const untracked = await countUntrackedFilesLines(
+    scope.repoRoot,
+    untrackedPaths,
+    limits.maxUntrackedBytes
+  )
+  if (!untracked) return null
 
   return { tracked: parseNumstatByPath(numstat.stdout), untracked }
 }
 
+export interface WorkspaceChurnSampleLimits {
+  /** More untracked (non-noise) files than this declines the sample. */
+  maxUntrackedFiles: number
+  /** Reading more than this many bytes across untracked files declines it. */
+  maxUntrackedBytes: number
+  /** Either git command printing more than this declines it. */
+  maxGitOutputBytes: number
+  /** Either git command running longer than this declines it. */
+  gitTimeoutMs: number
+}
+
+/**
+ * Defaults sized for an ordinary working tree. A seat dispatch waits on the
+ * sample, and the stanza is evidence rather than a gate, so a workspace past
+ * any of these simply gets no stanza for the round.
+ */
+export const WORKSPACE_CHURN_SAMPLE_LIMITS: Readonly<WorkspaceChurnSampleLimits> = Object.freeze({
+  maxUntrackedFiles: 2_000,
+  maxUntrackedBytes: 32 * 1024 * 1024,
+  maxGitOutputBytes: 8 * 1024 * 1024,
+  gitTimeoutMs: 15_000
+})
+
 /** Bound on untracked files we will read to count lines. */
 const UNTRACKED_LINE_COUNT_MAX_BYTES = 512 * 1024
 
+/** Concurrent untracked reads; libuv's default thread pool has four threads. */
+const UNTRACKED_LINE_COUNT_CONCURRENCY = 4
+
+/**
+ * Line counts for untracked paths, keyed in the order given, or `null` once the
+ * bytes read would pass `maxTotalBytes` (the remaining reads are skipped).
+ */
+async function countUntrackedFilesLines(
+  repoRoot: string,
+  filePaths: readonly string[],
+  maxTotalBytes: number
+): Promise<WorkspaceChurnSample['untracked'] | null> {
+  const counts: WorkspaceChurnFileStat[] = new Array(filePaths.length)
+  let nextIndex = 0
+  let reservedBytes = 0
+  let overBudget = false
+  const reserveBytes = (size: number): boolean => {
+    if (overBudget || reservedBytes + size > maxTotalBytes) {
+      overBudget = true
+      return false
+    }
+    reservedBytes += size
+    return true
+  }
+  const drain = async (): Promise<void> => {
+    while (!overBudget && nextIndex < filePaths.length) {
+      const index = nextIndex
+      nextIndex += 1
+      const counted = await countUntrackedFileLines(
+        path.join(repoRoot, filePaths[index]),
+        reserveBytes
+      )
+      if (!counted) return
+      counts[index] = counted
+    }
+  }
+  const lanes = Math.min(UNTRACKED_LINE_COUNT_CONCURRENCY, filePaths.length)
+  await Promise.all(Array.from({ length: lanes }, () => drain()))
+  if (overBudget) return null
+  const untracked: WorkspaceChurnSample['untracked'] = {}
+  filePaths.forEach((filePath, index) => {
+    untracked[filePath] = counts[index]
+  })
+  return untracked
+}
+
 /**
  * Line count for a file git is not tracking, expressed as `additions` so it
- * subtracts cleanly against a later sample.
+ * subtracts cleanly against a later sample, or `null` when `reserveBytes`
+ * refuses the read because the sample's byte budget is spent.
  *
  * Anything unreadable, oversized, or binary comes back flagged `binary` rather
  * than as a zero: a real zero means "empty file", and conflating the two would
@@ -1087,25 +1228,26 @@ const UNTRACKED_LINE_COUNT_MAX_BYTES = 512 * 1024
  * the usual NUL-in-the-first-chunk heuristic, which keeps a newly added PNG from
  * being reported as a few thousand stray lines.
  */
-function countUntrackedFileLines(absolutePath: string): {
-  additions: number
-  deletions: number
-  binary?: boolean
-} {
+async function countUntrackedFileLines(
+  absolutePath: string,
+  reserveBytes: (size: number) => boolean
+): Promise<WorkspaceChurnFileStat | null> {
   try {
-    const stat = fs.statSync(absolutePath)
+    // Stat before opening: opening a FIFO would park a thread-pool worker.
+    const stat = await fs.promises.stat(absolutePath)
     if (!stat.isFile()) return { additions: 0, deletions: 0, binary: true }
     if (stat.size > UNTRACKED_LINE_COUNT_MAX_BYTES) {
       return { additions: 0, deletions: 0, binary: true }
     }
-    const buffer = fs.readFileSync(absolutePath)
+    if (!reserveBytes(stat.size)) return null
+    const buffer = await fs.promises.readFile(absolutePath)
     if (buffer.subarray(0, 8192).includes(0)) {
       return { additions: 0, deletions: 0, binary: true }
     }
     if (buffer.length === 0) return { additions: 0, deletions: 0 }
     let lines = 0
-    for (const byte of buffer) {
-      if (byte === 0x0a) lines += 1
+    for (let at = buffer.indexOf(0x0a); at !== -1; at = buffer.indexOf(0x0a, at + 1)) {
+      lines += 1
     }
     // A trailing byte that is not a newline still terminates a line.
     if (buffer[buffer.length - 1] !== 0x0a) lines += 1
