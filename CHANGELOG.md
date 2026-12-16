@@ -10,6 +10,8 @@ context needed to answer.
 
 ### Desktop
 
+- The model picker edits the whole Team or Panel roster in place: add,
+  remove and rename seats, change each seat's mode, and apply presets.
 - The sidebar's Code | Terminal picker adds Home, which opens Thread Home (or
   the primary pane's Home in a split view).
 - Panel and Team rounds no longer freeze the app before the first seat runs
