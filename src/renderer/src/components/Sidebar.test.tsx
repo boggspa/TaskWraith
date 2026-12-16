@@ -221,6 +221,9 @@ type RenderSidebarOptions = {
   activeChatIdentityGitIndicators?: string | null
   onSetChatHiddenFromMainList?: (chatId: string, hidden: boolean) => void
   onClearChatGitWorkflow?: (chatId: string) => void
+  homeOpen?: boolean
+  onOpenHome?: () => void
+  onCloseHome?: () => void
 }
 
 function createSidebarElement(chats: ChatRecord[], options: RenderSidebarOptions = {}) {
@@ -275,6 +278,9 @@ function createSidebarElement(chats: ChatRecord[], options: RenderSidebarOptions
       activeChatIdentityGitIndicators={options.activeChatIdentityGitIndicators}
       onSetChatHiddenFromMainList={options.onSetChatHiddenFromMainList}
       onClearChatGitWorkflow={options.onClearChatGitWorkflow}
+      homeOpen={options.homeOpen}
+      onOpenHome={options.onOpenHome}
+      onCloseHome={options.onCloseHome}
     />
   )
 }
@@ -457,21 +463,62 @@ describe('Sidebar primary views', () => {
   })
   const mixedChats = [workspacePinned, workspaceRecent, globalPinned, globalRecent]
 
-  it('renders only Code and Terminal tabs (Chat and Work folded into Code)', () => {
+  it('renders Code | Terminal | Home (Chat and Work folded into Code)', () => {
     stubSidebarStorage({})
 
-    const html = renderSidebar([workspaceRecent])
+    const html = renderSidebar([workspaceRecent], { onOpenHome: () => {} })
     const codeTabIndex = html.indexOf('id="sidebar-threads-tab"')
     const terminalTabIndex = html.indexOf('id="sidebar-terminal-tab"')
+    const homeTabIndex = html.indexOf('id="sidebar-home-tab"')
 
     expect(codeTabIndex).toBeGreaterThanOrEqual(0)
     expect(codeTabIndex).toBeLessThan(terminalTabIndex)
+    expect(terminalTabIndex).toBeLessThan(homeTabIndex)
     expect(html).not.toContain('id="sidebar-chat-tab"')
     expect(html).not.toContain('id="sidebar-projects-tab"')
     expect(html).toContain('>Code</button>')
     expect(html).toContain('>Terminal</button>')
+    expect(html).toContain('>Home</button>')
     expect(html).not.toContain('>Chat</button>')
     expect(html).not.toContain('>Work</button>')
+  })
+
+  it('lights Home, not Code, while Thread Home is open', () => {
+    stubSidebarStorage({})
+
+    const html = renderSidebar([workspaceRecent], { homeOpen: true, onOpenHome: () => {} })
+    const homeTab = html.match(/<button[^>]*id="sidebar-home-tab"[^>]*>/)?.[0] ?? ''
+    const codeTab = html.match(/<button[^>]*id="sidebar-threads-tab"[^>]*>/)?.[0] ?? ''
+
+    expect(homeTab).toContain('aria-selected="true"')
+    expect(homeTab).toContain('is-active')
+    expect(homeTab).toContain('tabindex="0"')
+    expect(codeTab).toContain('aria-selected="false"')
+    expect(codeTab).not.toContain('is-active')
+    // The sidebar keeps listing Code threads underneath Home.
+    expect(html).toContain('id="sidebar-threads-panel"')
+  })
+
+  it('keeps Code lit and Home enabled but unselected when Thread Home is closed', () => {
+    stubSidebarStorage({})
+
+    const html = renderSidebar([workspaceRecent], { onOpenHome: () => {} })
+    const homeTab = html.match(/<button[^>]*id="sidebar-home-tab"[^>]*>/)?.[0] ?? ''
+    const codeTab = html.match(/<button[^>]*id="sidebar-threads-tab"[^>]*>/)?.[0] ?? ''
+
+    expect(codeTab).toContain('aria-selected="true"')
+    expect(homeTab).toContain('aria-selected="false"')
+    expect(homeTab).not.toContain('disabled')
+    expect(homeTab).not.toContain('aria-controls')
+  })
+
+  it('disables Home when the host offers no Home to open', () => {
+    stubSidebarStorage({})
+
+    const html = renderSidebar([workspaceRecent])
+    const homeTab = html.match(/<button[^>]*id="sidebar-home-tab"[^>]*>/)?.[0] ?? ''
+
+    expect(homeTab).toContain('disabled')
   })
 
   it('lists workspace and no-workspace threads together in Code', () => {

@@ -95,6 +95,13 @@ import {
   type SidebarActiveTab
 } from '../lib/startupNewChatTarget'
 import {
+  SIDEBAR_VIEW_SEGMENTS,
+  SIDEBAR_VIEW_SEGMENT_LABELS,
+  planSidebarViewSegmentSelect,
+  selectedSidebarViewSegment,
+  type SidebarViewSegment
+} from '../lib/sidebarViewSegments'
+import {
   findSurvivableUnstartedDraftId,
   isHideableUnstartedDraft
 } from '../lib/unstartedDraftFilter'
@@ -198,6 +205,12 @@ interface SidebarProps {
    * pristine welcome draft to the selected surface.
    */
   onPrimarySurfaceSelect?: (surface: SidebarPrimarySurface) => void
+  /** Thread Home is showing in the main pane — lights the picker's Home segment. */
+  homeOpen?: boolean
+  /** Open Thread Home (the close-X destination). Absent = Home segment disabled. */
+  onOpenHome?: () => void
+  /** Leave Thread Home back to its thread; fired when Code/Terminal is picked from Home. */
+  onCloseHome?: () => void
   /** Reports the active sidebar tab (initial mount value included) so the
    * host can key surface-scoped state — e.g. the contextual dock memory.
    * Fires for EVERY tab change regardless of source (click, arrow keys, the
@@ -472,8 +485,8 @@ const getLinkedChildRouteLabel = (chat: ChatRecord, parentChat: ChatRecord | nul
 // a collapsed Code section with References reachable from the inspector. The
 // retired 'chat' / 'projects' ids stay in SidebarActiveTab only so persisted
 // tab memory from older builds still parses; normalizeSidebarActiveTab maps
-// them onto Code.
-const SIDEBAR_ACTIVE_TABS: readonly SidebarActiveTab[] = ['threads', 'terminal']
+// them onto Code. The picker's third segment, Home, is not a tab — it opens
+// Thread Home in the main pane (see lib/sidebarViewSegments.ts).
 
 function getChatSidebarTab(_chat: ChatRecord): Exclude<SidebarActiveTab, 'projects' | 'terminal'> {
   return 'threads'
@@ -2764,6 +2777,9 @@ export function Sidebar({
   onNewEnsemble,
   ensembleModeEnabled = true,
   onPrimarySurfaceSelect,
+  homeOpen = false,
+  onOpenHome,
+  onCloseHome,
   onActiveSidebarTabChange,
   onSelectChat,
   onStartProjectHome,
@@ -3796,6 +3812,15 @@ export function Sidebar({
     setActiveSidebarTab(nextTab)
     if (surface) onPrimarySurfaceSelect?.(surface)
   }
+  const selectedViewSegment = selectedSidebarViewSegment(activeSidebarTab, homeOpen)
+  const selectViewSegment = (segment: SidebarViewSegment): void => {
+    const plan = planSidebarViewSegmentSelect(segment, activeSidebarTab, homeOpen)
+    if (plan.closeHome) onCloseHome?.()
+    if (plan.tab) selectSidebarTab(plan.tab)
+    if (plan.openHome) onOpenHome?.()
+  }
+  const viewSegmentEnabled = (segment: SidebarViewSegment): boolean =>
+    segment !== 'home' || Boolean(onOpenHome)
   const currentScopeTitle =
     currentWorkspace?.displayName || (currentChat?.scope === 'global' ? null : 'TaskWraith')
   const runningCount =
@@ -5036,36 +5061,35 @@ export function Sidebar({
           role="tablist"
           aria-label="Sidebar view"
         >
-          {SIDEBAR_ACTIVE_TABS.map((tab) => (
+          {SIDEBAR_VIEW_SEGMENTS.map((segment) => (
             <button
-              key={tab}
+              key={segment}
               type="button"
               role="tab"
-              aria-selected={activeSidebarTab === tab}
-              aria-controls={`sidebar-${tab}-panel`}
+              aria-selected={selectedViewSegment === segment}
+              aria-controls={segment === 'home' ? undefined : `sidebar-${segment}-panel`}
               className={`segmented-control-segment sidebar-view-tab ${
-                activeSidebarTab === tab ? 'is-active' : ''
+                selectedViewSegment === segment ? 'is-active' : ''
               }`}
-              id={`sidebar-${tab}-tab`}
-              onClick={() => selectSidebarTab(tab)}
+              id={`sidebar-${segment}-tab`}
+              disabled={!viewSegmentEnabled(segment)}
+              onClick={() => selectViewSegment(segment)}
               onKeyDown={(event) => {
                 if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return
                 event.preventDefault()
                 const direction = event.key === 'ArrowRight' ? 1 : -1
-                const currentIndex = SIDEBAR_ACTIVE_TABS.indexOf(tab)
-                const nextTab =
-                  SIDEBAR_ACTIVE_TABS[
-                    (currentIndex + direction + SIDEBAR_ACTIVE_TABS.length) %
-                      SIDEBAR_ACTIVE_TABS.length
-                  ]
-                selectSidebarTab(nextTab)
+                const enabled = SIDEBAR_VIEW_SEGMENTS.filter(viewSegmentEnabled)
+                const currentIndex = enabled.indexOf(segment)
+                const nextSegment =
+                  enabled[(currentIndex + direction + enabled.length) % enabled.length]
+                selectViewSegment(nextSegment)
                 window.requestAnimationFrame(() => {
-                  document.getElementById(`sidebar-${nextTab}-tab`)?.focus()
+                  document.getElementById(`sidebar-${nextSegment}-tab`)?.focus()
                 })
               }}
-              tabIndex={activeSidebarTab === tab ? 0 : -1}
+              tabIndex={selectedViewSegment === segment ? 0 : -1}
             >
-              {tab === 'terminal' ? 'Terminal' : 'Code'}
+              {SIDEBAR_VIEW_SEGMENT_LABELS[segment]}
             </button>
           ))}
         </div>

@@ -1515,6 +1515,20 @@ export function MainAppLayout(props: MainAppLayoutProps): ReactNode {
               onNewEnsemble={handleNewEnsemble}
               ensembleModeEnabled={isEnsembleModeEnabled}
               onPrimarySurfaceSelect={handleSidebarPrimarySurfaceSelect}
+              // Picker's Home segment: same destination as the main pane's
+              // close X (Thread Home, or the primary pane's Home in a split);
+              // leaving it reuses Thread Home's own close (reselect its thread).
+              homeOpen={threadHomeOpen && !isMultiviewSplit}
+              onOpenHome={
+                currentChat
+                  ? isMultiviewSplit
+                    ? dismissPrimaryMultiviewPane
+                    : openThreadHome
+                  : undefined
+              }
+              onCloseHome={
+                currentChatAppChatId ? () => selectThreadFromHome(currentChatAppChatId) : undefined
+              }
               onActiveSidebarTabChange={handleActiveSidebarTabChange}
               onSelectChat={handleSelectChat}
               onStartProjectHome={handleStartProjectHome}
